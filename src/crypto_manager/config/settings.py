@@ -44,6 +44,19 @@ class Settings(BaseSettings):
     enable_banking_aspsp_country: str = "ES"
     enable_banking_redirect_url: str = "http://127.0.0.1:8888/"
 
+    # Carteras propias y redes iniciales (direcciones públicas, solo lectura).
+    own_wallet_addresses: str = (
+        "0x99786fb0c8A42562F339A0675db82edD3415Ab56,"
+        "0x3efBd6A1dAbEB972920119b8411492D8Bee765FE"
+    )
+    initial_chain_ids: str = "8453,137"
+
+    def wallet_addresses(self) -> tuple[str, ...]:
+        return tuple(a.strip() for a in self.own_wallet_addresses.split(",") if a.strip())
+
+    def chain_ids(self) -> tuple[int, ...]:
+        return tuple(int(c.strip()) for c in self.initial_chain_ids.split(",") if c.strip())
+
     def allowed_extensions(self) -> frozenset[str]:
         """Extensiones permitidas normalizadas en minúsculas con punto inicial."""
         extensions = frozenset(

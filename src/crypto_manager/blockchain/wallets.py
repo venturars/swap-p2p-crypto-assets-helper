@@ -7,16 +7,19 @@ from sqlalchemy.orm import Session
 from web3 import Web3
 
 from crypto_manager.blockchain.networks import NETWORKS
-from crypto_manager.config.constants import INITIAL_CHAIN_IDS, OWN_WALLET_ADDRESSES
+from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.models import Wallet
 
 
-def seed_default_wallets(session: Session) -> list[Wallet]:
-    """Registra las direcciones propias en las redes iniciales sin duplicar filas."""
+def seed_default_wallets(session: Session, settings: Settings | None = None) -> list[Wallet]:
+    """Registra las direcciones propias configuradas sin duplicar filas."""
+    cfg = settings or get_settings()
     wallets: list[Wallet] = []
-    for chain_id in INITIAL_CHAIN_IDS:
+    for chain_id in cfg.chain_ids():
+        if chain_id not in NETWORKS:
+            raise ValueError(f"Red no soportada en configuración: chain_id={chain_id}")
         network = NETWORKS[chain_id]
-        for idx, address in enumerate(OWN_WALLET_ADDRESSES, start=1):
+        for idx, address in enumerate(cfg.wallet_addresses(), start=1):
             normalized = address.lower()
             existing = session.scalars(
                 select(Wallet).where(

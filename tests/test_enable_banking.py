@@ -230,3 +230,18 @@ def test_seed_default_wallets_idempotente(session: Session) -> None:
         (137, "0x3efbd6a1dabeb972920119b8411492d8bee765fe"),
     }
     assert all(w.display_address.startswith("0x") and w.is_own_wallet for w in second)
+
+
+def test_seed_wallets_usa_direcciones_de_settings(tmp_path, settings: Settings, session: Session) -> None:
+    from crypto_manager.blockchain.wallets import seed_default_wallets
+
+    custom = settings.model_copy(
+        update={
+            "own_wallet_addresses": "0x1111111111111111111111111111111111111111",
+            "initial_chain_ids": "8453",
+        }
+    )
+    wallets = seed_default_wallets(session, custom)
+    assert len(wallets) == 1
+    assert wallets[0].address == "0x1111111111111111111111111111111111111111"
+    assert wallets[0].chain_id == 8453

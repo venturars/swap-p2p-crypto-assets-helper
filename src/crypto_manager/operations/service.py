@@ -351,10 +351,11 @@ class BankSyncService:
 class WalletService:
     """Registro de carteras propias de solo lectura para la capa de UI."""
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, settings: Any = None) -> None:
         self.session = session
+        self.settings = settings
 
     def register_default_wallets(self) -> int:
         from crypto_manager.blockchain.wallets import seed_default_wallets
 
-        return len(seed_default_wallets(self.session))
+        return len(seed_default_wallets(self.session, self.settings))

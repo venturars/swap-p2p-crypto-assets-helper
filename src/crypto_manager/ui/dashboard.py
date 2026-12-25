@@ -82,7 +82,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         description="Tipo",
     )
     with session_scope() as session:
-        WalletService(session).register_default_wallets()
+        WalletService(session, settings).register_default_wallets()
         available_assets = AccountingService(session).list_assets()
     op_date = widgets.DatePicker(description="Fecha", value=date.today())
     op_eur = widgets.Text(description="EUR", placeholder="0.00")
