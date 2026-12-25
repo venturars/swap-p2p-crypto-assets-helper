@@ -16,6 +16,6 @@ src/crypto_manager/blockchain/     Redes, contratos verificados, RPC y registro 
 src/crypto_manager/reconciliation/ Motor de conciliación (Fase 4, pendiente)
 src/crypto_manager/taxation/       Lotes y eventos fiscales (Fase 5, pendiente)
 src/crypto_manager/config/         Settings, constantes y RedactingFilter
-tests/                             96 tests en ficheros planos test_*.py
+tests/                             97 tests en ficheros planos test_*.py
 docs/                              Arquitectura, ERD, plan, seguridad, estado y estructura
 ```

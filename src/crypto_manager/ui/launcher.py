@@ -55,6 +55,30 @@ def ensure_jupyter_token(settings: Settings | None = None, *, env_path: Path | N
     return token
 
 
+def ui_root() -> Path:
+    """Directorio que JupyterLab sirve como raíz: la capa de presentación."""
+    return project_root() / "src" / "crypto_manager" / "ui"
+
+
+def jupyter_command(settings: Settings, token: str) -> list[str]:
+    """Comando de arranque con raíz en `ui/` y token inyectado por entorno."""
+    return [
+        sys.executable,
+        "-m",
+        "jupyterlab",
+        "--ip=127.0.0.1",
+        f"--port={settings.jupyter_port}",
+        f"--ServerApp.token={token}",
+        f"--ServerApp.root_dir={ui_root()}",
+        "--no-browser",
+    ]
+
+
+def dashboard_url(port: int, token: str) -> str:
+    """URL local que abre directamente `dashboard.ipynb` con el token."""
+    return f"http://127.0.0.1:{port}/lab/tree/dashboard.ipynb?token={token}"
+
+
 def _server_ready(port: int, timeout: float = 30.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -73,7 +97,7 @@ def _server_ready(port: int, timeout: float = 30.0) -> bool:
 def start_jupyterlab(*, open_browser: bool = True, settings: Settings | None = None) -> int:
     """Lanza JupyterLab solo en 127.0.0.1 con el token de .env.
 
-    El token nunca se imprime ni se guards en la salida del cuaderno; solo se
+    El token nunca se imprime ni se guarda en la salida del cuaderno; solo se
     pasa al proceso en su entorno y, si se abre el navegador, en la URL local.
     """
     cfg = settings or get_settings()
@@ -81,18 +105,10 @@ def start_jupyterlab(*, open_browser: bool = True, settings: Settings | None = N
     port = cfg.jupyter_port
     env = os.environ.copy()
     env["JUPYTER_TOKEN"] = token
-    cmd = [
-        sys.executable,
-        "-m",
-        "jupyterlab",
-        "--ip=127.0.0.1",
-        f"--port={port}",
-        f"--ServerApp.token={token}",
-        "--no-browser",
-    ]
+    root = ui_root()
     process = subprocess.Popen(
-        cmd,
-        cwd=project_root(),
+        jupyter_command(cfg, token),
+        cwd=root,
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -104,8 +120,11 @@ def start_jupyterlab(*, open_browser: bool = True, settings: Settings | None = N
             f"JupyterLab no respondió en 127.0.0.1:{port}; revisa el puerto o el entorno local"
         )
     if open_browser:
-        webbrowser.open(f"http://127.0.0.1:{port}/lab?token={token}")
-    print(f"JupyterLab activo en http://127.0.0.1:{port}/lab (token cargado desde .env)")
+        webbrowser.open(dashboard_url(port, token))
+    print(
+        f"JupyterLab activo en http://127.0.0.1:{port}/lab/tree/dashboard.ipynb "
+        "(raíz: src/crypto_manager/ui, token cargado desde .env)"
+    )
     return process.pid
 
 

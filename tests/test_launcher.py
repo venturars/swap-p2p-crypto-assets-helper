@@ -39,3 +39,14 @@ def test_filtro_de_secreto_no_imprime_token(tmp_path: Path, settings: Settings) 
     record = logging.LogRecord("test", logging.INFO, __file__, 1, "token=%s", (token,), None)
     assert RedactingFilter().filter(record) is True
     assert re.search(re.escape(token), record.getMessage()) is None
+
+
+def test_comando_y_url_abren_directamente_en_ui(settings: Settings) -> None:
+    from crypto_manager.ui.launcher import dashboard_url, jupyter_command, ui_root
+
+    cmd = jupyter_command(settings, "token-de-prueba")
+    assert f"--ServerApp.root_dir={ui_root()}" in cmd
+    assert ui_root().name == "ui" and ui_root().parts[-3:] == ("src", "crypto_manager", "ui")
+    assert dashboard_url(8888, "token-de-prueba") == (
+        "http://127.0.0.1:8888/lab/tree/dashboard.ipynb?token=token-de-prueba"
+    )
