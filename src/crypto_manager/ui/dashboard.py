@@ -652,9 +652,5 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
 
 def show_dashboard(settings: Settings | None = None) -> widgets.Tab:
-    """Muestra el tablero en el cuaderno; la configuración vive en `.env`."""
-    from IPython.display import display
-
-    dashboard = build_dashboard(settings)
-    display(dashboard)
-    return dashboard
+    """Devuelve el tablero; Jupyter lo muestra una sola vez como resultado de la celda."""
+    return build_dashboard(settings)
