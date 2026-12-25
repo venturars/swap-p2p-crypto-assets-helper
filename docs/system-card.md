@@ -1,0 +1,48 @@
+<!-- setup-compliance sha256=43e76b0bdd7662f80f6b32ca77f3302e1b11f044e2f145b07c028a0da9b8ea1d -->
+# System card
+
+Fecha: 2026-12-25.
+
+## Descripción del sistema
+
+Aplicación local-first de gestión de activos fiat euro y criptoactivos personales, justificantes y fiscalidad orientativa del IRPF español. Está formada por una base SQLite (`data/app.db`) con 17 tablas ORM con `Decimal`, migraciones Alembic, servicios de operaciones, efectivo, documentos, contrapartes, valoración, respaldos y exportación CSV/XLSX, integraciones aisladas de solo lectura (Enable Banking AIS para Revolut y Web3.py para consultas on-chain) y una interfaz JupyterLab con ipywidgets en `src/crypto_manager/ui/dashboard.ipynb`. El arranque (`src/crypto_manager/ui/launcher.py`) sirve solo en `127.0.0.1` con token de `.env`, sin servidor ni cuentas de usuario. No incluye modelos de IA propios ni de terceros y el coste recurrente es €0/mes.
+
+Fuente: README.md; docs/CONSTITUTION.md, secciones «Objetivo», «Alcance» y «Principios»; docs/ARCHITECTURE.md; docs/SECURITY.md; docs/status.md; entrevista (2026-12-25)
+
+> **Hueco:** la Fase 5 (cálculo fiscal) y parte de las fases 2, 3, 4 y 6 están pendientes; la descripción refleja el estado actual documentado en `docs/status.md`.
+
+## Uso previsto y fuera de uso
+
+- **Uso previsto:** registro, consulta y corrección auditada de operaciones y movimientos de efectivo; almacenamiento privado local de justificantes con SHA-256; importación manual y sincronización de solo lectura; exportación y copias de seguridad locales verificadas; preparación de información fiscal para revisión de un profesional cualificado.
+- **Usuarios:** únicamente el titular persona física, en su propio equipo y en ámbito estrictamente personal y doméstico.
+- **Fuera de uso:** acceso automatizado a cuentas bancarias con credenciales, Open Banking con credenciales propias o scraping, envío de transacciones o firma de mensajes, custodia de claves privadas, presentación de declaraciones o modelos informativos (172, 173, 721), asesoramiento fiscal vinculante, servicios de pago, almacenamiento cloud, envío de datos a IA externa y uso por terceros o menores de 14 años.
+
+Fuente: docs/CONSTITUTION.md, secciones «Objetivo», «Alcance» y «Datos personales»; docs/SECURITY.md; entrevista (2026-12-25)
+
+> **Hueco:** la documentación de seguridad aún dice que no se usa Open Banking, frente a `README.md` y `docs/status.md`, que documentan `EnableBankingProvider` en Fase 3; conviene alinear `docs/SECURITY.md` antes de cerrar esa fase.
+
+## Modelos y datos
+
+No hay modelos propios ni de terceros, pesos de modelo ni datos de entrenamiento; por eso no se generan `model-card.md` ni `data-card.md`. Los datos proceden de registros manuales del titular, justificantes locales, contrapartes como alias sin NIF, direcciones públicas propias en Base y Polygon PoS, tipos EUR/USD de Frankfurter/BCE cacheados y lectura AIS de solo lectura de Revolut mediante Enable Banking. Todo permanece en el equipo salvo las consultas de solo lectura a RPC y a la API de tipos de cambio, sin envío de datos personales a IA externa ni a la nube.
+
+Fuente: README.md; docs/CONSTITUTION.md, sección «Alcance» y «Principios»; docs/SECURITY.md; detect de setup-compliance (2026-12-25), `aiSignals: []`, `datasetFiles: []`; entrevista (2026-12-25)
+
+> **Hueco:** no se han documentado todavía los extremos RPC concretos ni la política de retención de las respuestas de Enable Banking y de Frankfurter más allá del caché local en `exchange_rates`.
+
+## Evaluación
+
+La verificación actual se apoya en 99 tests con Pytest, Ruff (linter y formateador), `import-linter` con dos contratos de fronteras en verde y `alembic check`, además de la comprobación de hashes SHA-256 en documentos y respaldos y la validación de permisos y rutas. La supervisión humana se ejerce en la confirmación manual de borrados, restauraciones y conciliaciones, y en la revisión profesional de la información fiscal. No hay registro local de trazas declarado ni activo: no se activa ni configura monitoreo en esta ficha, y la política de retención de 30 días y los límites conocidos de Phoenix (sin autenticación, acceso solo desde `127.0.0.1`, licencia Elastic 2.0 y descarga de PyPI en la primera ejecución) no aplican al estado actual.
+
+Fuente: README.md, «Comprobaciones» y «Capacidades implementadas»; docs/status.md; docs/SECURITY.md; detect de setup-compliance (2026-12-25), `traceMonitoring.declared: false`, `traceMonitoring.active: false`, `source: null`; entrevista (2026-12-25)
+
+> **Hueco:** si se activa un registro local de trazas, documentar su alcance, ubicación `.phoenix/`, retención de 30 días, acceso y límites conocidos como dato a revisar y no como prueba de conformidad.
+
+## Limitaciones y riesgos
+
+La aplicación no calcula impuestos ni presenta declaraciones y no sustituye al asesor cualificado; la fiscalidad del proyecto se apoya en decisiones orientativas documentadas en `docs/status.md`. Entre las limitaciones técnicas abiertas están la redacción de importes y rutas absolutas en logs, la ausencia de bloqueo RGPD y de asientos de exportación, `PRAGMA integrity_check` y cifrado de copias, y la fijación del bloque inicial de sincronización on-chain. No toma decisiones automatizadas sobre personas ni hace perfilado. En el entorno de desarrollo se usan agentes con modelos remotos (`opencode-go`, con base de transferencia `clausulas` declarada), por lo que debe revisarse que las sesiones no reciban datos personales del proyecto, conforme a la prohibición de `docs/SECURITY.md`. Ver `ai-act.md`, `dpia.md` y `security.md` para la clasificación propuesta, los riesgos de protección de datos y las amenazas de seguridad.
+
+Fuente: docs/CONSTITUTION.md, sección «Principios»; docs/SECURITY.md; docs/status.md; opencode.json; entrevista (2026-12-25)
+
+> **Hueco:** completar las medidas de la Fase 6 y revisar la exposición de datos en las sesiones de desarrollo con modelos remotos. Los documentos de compliance son una base orientativa que la persona debe revisar y no certifican cumplimiento.
+
+Documento orientativo: no certifica cumplimiento ni es asesoramiento jurídico.
