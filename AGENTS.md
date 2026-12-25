@@ -15,7 +15,6 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 | [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) | Fases 1 a 6, entregables, criterios de aceptación, tests y orden de implementación. |
 | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | Dependencias, licencias, versiones mínimas, propósito y ausencia de cuentas o pagos. |
 | [docs/SECURITY.md](docs/SECURITY.md) | Seguridad local, Jupyter en loopback, documentos, secretos, borrado, respaldos y criterio RGPD/LOPDGDD orientativo. |
-| [docs/ZERO-COST-AUDIT.md](docs/ZERO-COST-AUDIT.md) | Auditoría €0/mes de cada dependencia e integración y límites de los RPC públicos. |
 | [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) | Supuestos, huecos pendientes de respuesta, consultas legales y fuentes oficiales verificadas. |
 | [docs/tree.md](docs/tree.md) | Estructura del proyecto. |
 | [docs/status.md](docs/status.md) | Estado de las fases. |

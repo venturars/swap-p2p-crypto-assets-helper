@@ -1,5 +1,5 @@
 # All dependencies are open source, free, and require no account, API key or payment.
-# See docs/DEPENDENCIES.md and docs/ZERO-COST-AUDIT.md for the full audit.
+# See docs/DEPENDENCIES.md for the full dependency and cost audit.
 sqlalchemy>=2.0.30,<3
 alembic>=1.13.0,<2
 pydantic>=2.7.0,<3

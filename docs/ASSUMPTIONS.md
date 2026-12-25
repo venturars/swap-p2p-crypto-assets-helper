@@ -94,7 +94,7 @@ Estas dudas no las resuelve la guía orientativa `data-protection-guideline` ni 
 - Orden HFP/887/2023, de 26 de julio (BOE-A-2023-17430), modelos 172 y 173: <https://www.boe.es/buscar/doc.php?id=BOE-A-2023-17430>.
 - Ley 11/2021, de 9 de julio (modelo 721) y FAQ de la AEAT sobre modelos 172 y 173: <https://sede.agenciatributaria.gob.es/Sede/procedimientoini/GI55.shtml>, <https://sede.agenciatributaria.gob.es/Sede/normativa-criterios-interpretativos/analisis/Obligaciones_informativas_nacionales_e_internacionales_y_sus_modelos.html>.
 
-**Integraciones técnicas** (detalle y enlaces en `docs/ZERO-COST-AUDIT.md`)
+**Integraciones técnicas** (detalle en `docs/DEPENDENCIES.md`)
 
 - Revolut Open Banking, acceso TPP y límites: <https://developer.revolut.com/docs/guides/build-banking-apps/introduction-to-the-open-banking-api/who-can-access-the-api>, <https://developer.revolut.com/docs/guides/build-banking-apps/usage-and-limits>.
 - Base, conexión y RPC: <https://docs.base.org/get-started/connect-to-base>, <https://docs.base.org/base-chain/api-reference/rpc-overview>.

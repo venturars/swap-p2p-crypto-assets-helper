@@ -30,11 +30,11 @@ Todas las dependencias son de código abierto y se instalan localmente con `uv` 
 
 | Integración | Endpoint o formato | Cuenta | API key | Pago | Detalle |
 | --- | --- | --- | --- | --- | --- |
-| Revolut España | Exportación manual CSV/XLSX desde la app web | No para importar | No | No | Sin credenciales bancarias ni Open Banking; ver `docs/ZERO-COST-AUDIT.md`. |
+| Revolut España | Exportación manual CSV/XLSX desde la app web | No para importar | No | No | Sin credenciales bancarias ni Open Banking (fase 3). |
 | Base Mainnet | `https://mainnet.base.org` (HTTP, chain 8453) | No | No | No | RPC público gratuito, con límites y sin SLA; configurable a otro RPC público o nodo local. |
 | Polygon PoS | `https://polygon.drpc.org` (HTTP, chain 137) | No | No | No | RPC público listado en la documentación oficial; configurable a otro proveedor público o nodo local. |
-| Frankfurter (BCE) | `https://api.frankfurter.dev/v2/rate/usd/eur?providers=ecb` | No | No | No | Opcional y autohospedable; la app funciona sin red con tipos manuales o cacheados. |
+| Frankfurter (BCE) | `https://api.frankfurter.dev/v2/rate/usd/eur?providers=ecb` | No | No | No | Opcional y autohospedable; previsto para la fase 5, hoy no se consulta ni se cachea. |
 
 ## Criterio de incorporación de dependencias
 
-Toda dependencia nueva debe ser open source, no exigir cuenta ni pago para el uso personal y quedar registrada en `docs/ZERO-COST-AUDIT.md` antes de añadirse a `pyproject.toml`. Quedan excluidos los servicios de pago, las bases de datos hosted, el almacenamiento cloud y los SDK de IA externa.
+Toda dependencia nueva debe ser open source, no exigir cuenta ni pago para el uso personal y quedar registrada en esta tabla antes de añadirse a `pyproject.toml`. Quedan excluidos los servicios de pago, las bases de datos hosted, el almacenamiento cloud y los SDK de IA externa.

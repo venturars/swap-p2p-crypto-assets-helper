@@ -2,7 +2,7 @@
 
 Aplicación local-first para gestionar EUR/USDC personales.
 
-La interfaz principal es JupyterLab con ipywidgets, sobre Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic, Pandas, Web3.py, Pydantic, python-dotenv, Pytest, openpyxl e import-linter. Pandas y Web3.py están declarados para fases posteriores. Ver [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) y [docs/ZERO-COST-AUDIT.md](docs/ZERO-COST-AUDIT.md).
+La interfaz principal es JupyterLab con ipywidgets, sobre Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic, Pandas, Web3.py, Pydantic, python-dotenv, Pytest, openpyxl e import-linter. Pandas y Web3.py están declarados para fases posteriores. Ver [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
 
 ## Requisitos
 
@@ -35,10 +35,6 @@ uv run lint-imports  # 2 contratos de fronteras, 0 incumplimientos
 uv run alembic upgrade head  # migración 238fe829d9b3 sobre base limpia
 ```
 
-## Estado de las fases
-
-El estado de las fases está en [docs/status.md](docs/status.md).
-
 ## Documentación
 
 - [docs/CONSTITUTION.md](docs/CONSTITUTION.md) — objetivo, alcance, principios y datos personales.
@@ -48,7 +44,6 @@ El estado de las fases está en [docs/status.md](docs/status.md).
 - [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) — fases 1 a 6, criterios de aceptación y tests.
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) — dependencias, licencias y versiones mínimas.
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.
-- [docs/ZERO-COST-AUDIT.md](docs/ZERO-COST-AUDIT.md) — auditoría €0/mes y límites verificados de las integraciones.
 - [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) — supuestos, huecos, consultas legales y fuentes oficiales.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.
 - [docs/status.md](docs/status.md) — estado de las fases.
