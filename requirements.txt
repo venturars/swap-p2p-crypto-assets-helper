@@ -1,18 +1,18 @@
-# All dependencies are open source, free, and require no account, API key or payment.
-# All dependencies are open source and free; see pyproject.toml for version ranges.
-sqlalchemy>=2.0.30,<3
-alembic>=1.13.0,<2
-pydantic>=2.7.0,<3
-pydantic-settings>=2.3.0,<3
-python-dotenv>=1.0.0,<2
-pandas>=2.2.0,<3
-web3>=7.0.0,<8
-openpyxl>=3.1.0,<4
-ipywidgets>=8.1.0,<9
-jupyterlab>=4.2.0,<5
-ipykernel>=6.29.0,<7
-requests>=2.32.0,<3
-pycryptodome>=3.20.0,<4
-tzdata>=2024.1; sys_platform == "win32"
-pytest>=8.2.0,<9
-import-linter>=2.0,<3
+# Versiones exactas resueltas en uv.lock (entorno Python 3.12).
+# Todas las dependencias son open source, gratuitas y no requieren cuenta, API key ni pago.
+sqlalchemy==2.1.10
+alembic==1.20.1
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+pandas==2.3.3
+web3==7.16.0
+openpyxl==3.1.5
+ipywidgets==8.1.9
+jupyterlab==4.7.0
+ipykernel==6.31.0
+requests==2.34.2
+pycryptodome==3.24.1
+tzdata==2026.6; sys_platform == "win32"
+pytest==8.4.2
+import-linter==2.18
