@@ -1,101 +1,100 @@
 # Mapa de capas
 
-Este fichero recoge las decisiones estables y transversales de `swap-p2p-crypto-assets-helper`. Los detalles de cada fase (nombres de operaciones concretas, ficheros que toca y pasos de implementación) van en `docs/IMPLEMENTATION-PLAN.md`.
+Este fichero describe la arquitectura implementada en Fase 1 y las decisiones estables del proyecto. Los detalles por fase están en `docs/IMPLEMENTATION-PLAN.md` y el esquema en `docs/ERD.md`.
 
-El proyecto es una aplicación local-first de gestión patrimonial personal en EUR y USDC, con JupyterLab e ipywidgets como interfaz, SQLite como almacén y Python 3.12+. No tiene servidor, usuarios externos ni servicios de pago.
+La aplicación es local-first y se ejecuta en el equipo del titular con Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic e ipywidgets sobre JupyterLab. No tiene servidor, usuarios externos ni servicios de pago.
 
 ## Mapa de capas
 
+Los cuatro niveles coinciden con los contratos de `import-linter` en `pyproject.toml`:
+
 | Rol | Ruta o glob | Notas |
 | --- | --- | --- |
-| Presentación (UI) | `src/crypto_manager/ui/**`, `notebooks/**` | Tablero ipywidgets y cuadernos: validación de forma, mapeo a esquemas y presentación de resultados. Sin reglas de negocio ni acceso directo a SQLAlchemy. |
-| Aplicación y servicios | `src/crypto_manager/operations/**`, `reconciliation/**`, `taxation/**`, `documents/**`, `backup/**`, `reports/**` | Orquestación, esquemas Pydantic y reglas de negocio (conciliación, FIFO, imputación temporal, auditoría, respaldo, exportación). |
-| Repositorios y acceso a datos | `src/crypto_manager/repositories/**`, `database/**`, `models/**`, `migrations/**` | Repositorios, sesión SQLite, 17 entidades ORM y migraciones Alembic. |
-| Integraciones aisladas | `src/crypto_manager/banking/**`, `blockchain/**` | Adaptadores de extractos Revolut y RPC on-chain de solo lectura. Exponen interfaces consumidas por los servicios; el resto del proyecto no importa Web3.py ni cabeceras RPC. |
-| Shared | `src/crypto_manager/models/types.py`, `config/constants.py` | Tipos `UTCDateTime`, serialización JSON, formateo de fechas y constantes sin negocio. |
-| Platform | `src/crypto_manager/config/**` | Ajustes locales (`.env`), redacción de secretos en logging y arranque de JupyterLab. |
-| Raíz de composición | `notebooks/dashboard.ipynb`, `src/crypto_manager/ui/dashboard.py` | Construyen y conectan ajustes, sesión, repositorios, servicios e integraciones. |
-| Pruebas | `tests/**` | Espejo de `src/crypto_manager/`: dominio, servicios, repositorios, UI, arquitectura y extremo a extremo. |
+| Presentación (UI) | `src/crypto_manager/ui/`, `notebooks/dashboard.ipynb` | `build_dashboard` construye 8 pestañas ipywidgets, valida la forma y muestra resultados. No importa `models`, `banking`, `blockchain` ni `web3` (contrato `forbidden`). |
+| Servicios y reglas de negocio | `src/crypto_manager/operations/`, `reconciliation/`, `taxation/`, `documents/`, `backup/`, `reports/` | Reciben una `Session` de SQLAlchemy inyectada. Hoy están implementados `operations`, `documents`, `backup` y `reports`; `reconciliation` y `taxation` son módulos de fases pendientes. |
+| Integraciones aisladas | `src/crypto_manager/banking/`, `blockchain/` | Contratos y clientes aislados del resto de la aplicación. `banking/base.py` define `BankProvider` (7 métodos abstractos) y `revolut_statements.py` no usa credenciales ni scraping; la importación efectiva llega en Fase 3. `blockchain/networks.py` y `rpc.py` preparan la lectura de Fase 2. |
+| Repositorios y base de datos | `src/crypto_manager/repositories/`, `database/`, `models/`, `migrations/` | `record_audit`, utilidades de repositorio, `session_scope`, 17 entidades ORM, `UTCDateTime` y migración `238fe829d9b3_initial_schema.py`. |
+| Configuración y platform | `src/crypto_manager/config/` | `Settings` (pydantic-settings sobre `.env`), constantes de red/USDC y `RedactingFilter` para logging. No contiene arranque de JupyterLab: el arranque está documentado en `README.md` y en `notebooks/dashboard.ipynb`. |
+| Raíz de composición | `src/crypto_manager/ui/dashboard.py`, `notebooks/dashboard.ipynb` | `build_dashboard` y las callbacks abren `session_scope()`, instancian `OperationService`, `CashService`, `AccountingService` y `DocumentService`, y cierran la transacción. El cuaderno llama a `get_settings()`, `ensure_directories()`, `init_db()` y `build_dashboard(settings)`. |
+| Pruebas | `tests/*.py` (planos) | 70 tests sobre configuración, modelos, operaciones, documentos, exportación/respaldo y UI. |
 
-La cadena de dependencias exigida es **UI → servicios/repositorios → modelos/base de datos**, con las integraciones externas aisladas en `banking/` y `blockchain/` y sin llamadas desde los modelos hacia las capas superiores.
+**Invariantes de frontera**
 
-**Invariantes de frontera** (R-GEN-04, R-FLU-01, R-FLU-02, R-DOM-01, R-PRE-04, R-SHR-01, R-FLU-08):
-
-1. Las dependencias apuntan solo hacia dentro y sin ciclos: `ui` → servicios (`operations`, `reconciliation`, `taxation`, `documents`, `backup`, `reports`) → `repositories`/`database`/`models`; `config` y `models/types.py` son transversales y no importan servicios ni UI.
-2. `ui` no importa `models` ni `blockchain` para cálculos: recibe resultados de los servicios y muestra mensajes saneados.
-3. La lógica fiscal y de conciliación no depende de Web3.py, Pandas ni del reloj del sistema; la fecha y el tipo de cambio entran por parámetro o por servicio inyectado.
-4. Ningún modelo ORM cruza la frontera de UI sin mapeo a esquema Pydantic o DTO (R-FLU-03, R-INF-02).
-5. Las dependencias concretas (motor SQLite, `RpcClient`, proveedor de extractos) se instancian en la raíz de composición y se inyectan a los servicios (R-FLU-08).
-6. Los adaptadores externos son de solo lectura frente a bancos y blockchains; no existe código de firma, envío de transacciones ni credenciales bancarias.
+1. La dependencia apunta siempre hacia dentro, según el contrato `layers` de `import-linter`: `ui` → servicios → `banking`/`blockchain` → `repositories`/`database`/`models`/`config`. No hay ciclos.
+2. El contrato `forbidden` impide que `ui` importe `crypto_manager.models`, `crypto_manager.blockchain`, `crypto_manager.banking` o `web3`, ni de forma indirecta.
+3. Los servicios reciben `Session` por inyección y traducen los fallos de negocio a `DomainError`; la UI no contiene cálculo fiscal ni acceso directo a los modelos.
+4. Los importes y cantidades viajan como `Decimal`; los esquemas Pydantic rechazan `float` y los exportadores rechazan cualquier `float` antes de escribir CSV/XLSX.
+5. Las integraciones externas son de solo lectura: no hay credenciales bancarias, claves privadas ni envío de transacciones on-chain.
 
 ## Framework
 
 | Ruta impuesta | Rol | Restricción |
 | --- | --- | --- |
-| `notebooks/` | Cuadernos JupyterLab e ipywidgets | Arranque local en `127.0.0.1` con token o contraseña; sin celdas que impriman secretos ni datos personales en texto plano al exportar. |
-| `src/crypto_manager/models/`, `migrations/` | Modelos SQLAlchemy 2.x y migraciones Alembic | Alembic es la única vía para cambiar el esquema; SQLite con `PRAGMA foreign_keys=ON`. |
-| `src/crypto_manager/ui/` | Widgets ipywidgets | Valida forma y traduce errores a mensajes visibles; sin cálculo fiscal ni acceso directo a SQLite. |
+| `src/crypto_manager/ui/dashboard.py` | Tablero ipywidgets (`build_dashboard`) | 8 pestañas: Dashboard, Operaciones, Banca, Wallets, Efectivo, Conciliación, Fiscalidad y Documentos. Las pestañas de fases pendientes muestran paneles informativos, sin datos simulados. |
+| `src/crypto_manager/models/`, `migrations/` | SQLAlchemy 2.x y Alembic | `alembic.ini` en la raíz; `uv run alembic upgrade head` sin `-c`. `PRAGMA foreign_keys=ON` y `journal_mode=WAL` en cada conexión SQLite. |
+| `notebooks/dashboard.ipynb` | Punto de entrada interactivo | Arranque en `127.0.0.1` con token; sin credenciales ni secretos en celdas. |
 
-JupyterLab y SQLAlchemy se tratan como capas exteriores: dominio y aplicación no los importan.
+JupyterLab, SQLAlchemy, Pydantic y Web3.py se tratan como capas exteriores: el núcleo de reglas no depende de la UI ni del protocolo.
 
 ## Intensidad y organización
 
-- Intensidad: `completa`. El proyecto aplica reglas de negocio (FIFO sobre lotes homogéneos, imputación al ejercicio de la entrega, idempotencia de importaciones, inmutabilidad de registros financieros, conciliación entre pagos y operaciones).
-- Organización: un único paquete de dominio (`src/crypto_manager`) dividido en subdominios funcionales (`ui`, `operations`, `reconciliation`, `taxation`, `documents`, `backup`, `reports`, `repositories`, `database`, `models`, `banking`, `blockchain`, `config`), con dependencia siempre hacia `models`/`database` y sin ciclos. No se crea una carpeta `modules/` adicional.
-- Nombres de archivo: `snake_case` en Python; `NN_nombre.ipynb` en `notebooks/`.
-- Unidades por archivo: un servicio o conjunto de entidades relacionadas por archivo; los value objects y reglas comunes en `src/crypto_manager/models/types.py` y `operations/schemas.py`.
-- Estilo de los casos de uso: funciones fábrica o clases de caso de uso con un único método `ejecutar(comando)`, todas con la misma forma (R-PAR-08). El comando es inmutable y devuelve resultado o error de dominio.
+- Intensidad: completa. Hay reglas de negocio verificables: validación `Decimal` y signos, saldos con `Decimal`, contraintes únicas, auditoría `before`/`after`, confirmación de borrado y verificación de integridad de respaldos.
+- Organización: un único paquete `src/crypto_manager` dividido por subdominios, con dependencia siempre hacia `repositories`/`database`/`models`/`config` y sin ciclos.
+- Nombres de archivo: `snake_case`; un servicio o familia de entidades por fichero.
+- Estilo de los casos de uso: servicios con métodos explícitos sobre `Session` inyectada, esquemas Pydantic para entrada y resultados en `Decimal` o listas de entidades mapeadas en UI.
 
 ## Vocabulario de operaciones
 
-Los nombres usan términos del negocio, no CRUD ni verbos de protocolo (R-EST-09, R-EST-10):
+**Implementado en Fase 1** (nombres reales en el código):
 
-- `registrar_importacion` — dar de alta un lote de extracto o documentos.
-- `conciliar_operacion` — vincular pagos, movimientos de efectivo y transacciones on-chain a una operación.
-- `sincronizar_cadena` — leer transferencias USDC de una red con RPC de solo lectura.
-- `valorar_en_euros` — convertir un importe usando un tipo de cambio con fecha y fuente.
-- `calcular_lotes_fiscales` — asignar adquisiciones a transmisiones por FIFO.
-- `informar_ganancias` — generar el detalle de eventos fiscales para revisión profesional.
-- `archivar_documento` — guardar un justificante en almacenamiento privado con metadatos y hash.
-- Verbo de lectura: `obtener` (por ejemplo `obtener_saldo`, `obtener_operaciones`, `obtener_lotes`).
+- `OperationService.create_operation`, `update_operation`, `link_bank_transaction`, `link_blockchain_transaction`, `get_operation`, `list_operations`.
+- `CashService.add_movement`, `update_movement`, `cash_balance`, `list_movements`.
+- `AccountingService.dashboard_summary`.
+- `DocumentService.upload`, `resolve_path`, `read_preview`, `read_bytes`, `get_document`, `associate`, `unassociate`, `update_description`, `delete_document`, `list_documents`, `inventory_rows`.
+- `BackupService.create_backup`, `restore_backup`.
+- `export_operations`, `export_cash_movements`, `export_documents_inventory`, `export_rows`.
+- `record_audit`, `build_dashboard`, `session_scope`, `init_db`, `get_settings`, `redact_text`.
+
+**Lenguaje de diseño previsto para fases posteriores** (no existe todavía en el código): `sincronizar_cadena` (Fase 2), `registrar_importacion` y `clasificar_transaccion` (Fase 3), `conciliar_operacion` (Fase 4), `calcular_lotes_fiscales`, `informar_ganancias` y `valorar_en_euros` (Fase 5), y el verbo de lectura `obtener` para consultas futuras.
 
 ## Errores de dominio
 
-- Cómo se entregan: excepciones tipadas derivadas de `DomainError`, con `code`, `kind` y `message` (R-ERR-05).
-- Dónde vive el catálogo: `src/crypto_manager/operations/errors.py` (o módulo de errores de `src/crypto_manager/operations/`), con la misma forma en todos los servicios.
-- `kind` además de `VALIDATION`, `NOT_FOUND` y `CONFLICT`: `INTEGRIDAD` (vulneración de inmutabilidad, auditoría o integridad financiera) y `EXTERNO` (fallo de un adaptador, traducido por infraestructura).
-- Fuera del dominio: `src/crypto_manager/ui/dashboard.py` convierte `code` en mensaje legible mediante `redact_text` sin detalles internos; `src/crypto_manager/config/logging.py` aplica `RedactingFilter` y no registra secretos ni importes de operaciones (R-ERR-12, R-ERR-04, R-ERR-16).
-- Infraestructura traduce errores de SQLite, RPC y ficheros a códigos del catálogo conservando la causa; ningún fallo se silencia (R-INF-03, R-ERR-03, R-ERR-09).
+- Catálogo en `src/crypto_manager/operations/errors.py`: `ErrorKind` (`VALIDATION`, `NOT_FOUND`, `CONFLICT`, `INTEGRIDAD`, `EXTERNO`) y `DomainError(ValueError)` con `code`, `kind` y `message`.
+- `NotFoundError` hereda de `DomainError` y `LookupError`; `ConflictError`, `IntegrityError` y `ExternalError` están definidos para fases posteriores y hoy no se lanzan desde los servicios.
+- La UI captura excepciones en `_run` y muestra `redact_text(str(exc))`; todavía no mapea `code` a mensajes específicos (mejora prevista para Fase 6).
+- `redact_text` y `RedactingFilter` (`src/crypto_manager/config/logging.py`) ocultan tokens, contraseñas, claves, `Bearer`, claves `0x` de 64 hex y patrones `sk-`/`ghp_`/JWT. No redactan importes ni rutas absolutas (mejora prevista).
 
 ## Verificación de fronteras
 
-- Herramienta: `import-linter` (MIT, sin cuenta ni API key), configurado en `pyproject.toml` con contratos de capas sobre las rutas del mapa.
-- Comando: `uv run lint-imports` (equivalente con pip: `lint-imports`). Comprueba R-GEN-04, R-DOM-01, R-PRE-04, R-SHR-01 y R-EST-02.
-- Instalación y configuración: se añade como dependencia de desarrollo en la fase 1 junto con la sección `[tool.importlinter]`; `code-tester` ejecuta el comando en cada cierre.
+- Herramienta: `import-linter`, en dependencias de desarrollo de `pyproject.toml`, sin cuenta ni pago.
+- Contratos: 2 en `pyproject.toml` — `Capas de la aplicación local` (`layers`) y `UI sin acceso directo a modelos ni Web3` (`forbidden`).
+- Comando: `uv run lint-imports`. Resultado verificado: **2 kept, 0 broken** (71 ficheros y 175 dependencias analizados).
 
-## Flujos de datos
+## Flujos de datos implementados en Fase 1
 
-1. **Importación bancaria y efectivo.** El usuario exporta CSV/XLSX desde Revolut España o introduce movimientos de efectivo en un cuaderno → adaptador de `src/crypto_manager/banking/revolut_statements.py` valida cabeceras, tipos y fechas → calcula `sha256` de cada fila → caso de uso `registrar_importacion` aplica idempotencia por hash y fecha, crea `import_batches`, `bank_transactions` o `cash_movements`, y registra `audit_log`. El extracto original se conserva en `data/imports/`; nunca se sobrescribe.
-2. **Sincronización on-chain.** El usuario configura direcciones propias y bloque inicial por red → `src/crypto_manager/blockchain/rpc.py` y `networks.py` consultan con Web3.py los eventos `Transfer` del contrato USDC nativo de Base y Polygon mediante RPC público HTTP de solo lectura → guarda `blockchain_transactions` y `sync_history` → los errores de red se registran sin reintentos infinitos ni exposición de claves.
-3. **Registro y conciliación de operaciones.** Cada hecho patrimonial se registra en `operations` con cantidades y fechas en `Decimal`; `payments` vincula el medio de pago con `bank_transactions`, `cash_movements` o `blockchain_transactions`. `conciliar_operacion` detecta duplicados y descuadres, y emite un error de dominio antes de escribir.
-4. **Valoración y fiscalidad.** `obtener_tipo_cambio` consulta `exchange_rates` (Frankfurter/BCE o introducción manual); si no hay tipo para la fecha, el caso de uso exige uno manual y no inventa un valor. `calcular_lotes_fiscales` aplica FIFO sobre `tax_lots` y genera `tax_events` por operación, con ejercicio de la entrega y gastos asociados. La salida es un informe para revisión de profesional cualificado, no una declaración.
-5. **Documentos.** `archivar_documento` valida tipo por cabecera de bytes y tamaño máximo, escribe el fichero con nombre UUID bajo `private_documents/` (configurable en `Settings.documents_dir`), comprueba que la ruta resuelta permanece dentro de esa carpeta y guarda metadatos y `sha256` en `documents`.
+1. **Operaciones.** El formulario de la pestaña Operaciones construye `OperationCreate` con `Decimal` y fecha UTC; `build_dashboard` abre `session_scope()` y llama a `OperationService.create_operation`, que genera UUID, escribe `operations` y registra `audit_log` con `after_json`. `update_operation` aplica `UPDATE` con `updated_at` y deja `before_json`/`after_json`.
+2. **Efectivo.** `CashService.add_movement` y `update_movement` validan esquemas Pydantic y auditan; `cash_balance` suma entradas menos salidas en `Decimal`.
+3. **Resumen del tablero.** `AccountingService.dashboard_summary` devuelve saldos `Decimal` de efectivo y de USDC confirmado por red (Base y Polygon), contadores del mes en `Europe/Madrid`, movimientos sin vincular y último estado de `sync_history`; `eur_revolut_balance` es `Decimal("0.00")` hasta la Fase 3.
+4. **Documentos.** `DocumentService.upload` valida extensión permitida, tamaño máximo y cabecera mágica de `.pdf/.jpg/.jpeg/.png`, escribe con `open("xb")` y `chmod(0o600)` bajo `private_documents/<uuid>.<ext>`, calcula SHA-256 y registra `audit_log`. `resolve_path` impide rutas absolutas y `..`. `delete_document` exige `confirm_delete=True`, registra `before_json` y elimina fichero y fila.
+5. **Exportación.** `reports/exporter.py` escribe CSV (UTF-8 BOM) o XLSX con `Decimal` convertido a cadena y rechazo explícito de `float`.
+6. **Respaldo y restauración.** `BackupService.create_backup` confirma la sesión, copia SQLite con `sqlite3.Connection.backup()`, empaqueta `app.db`, `private_documents/` y `manifest.json` con SHA-256 en un ZIP `0600`. `restore_backup` exige `confirm=True`, comprueba rutas seguras del ZIP, hashes del manifiesto y la cabecera `SQLite format 3\x00` antes de reemplazar ficheros.
+
+**Flujos pendientes (no implementados hoy):** importación de extractos bancarios y `sync_history` de banca (Fase 3), registro y sincronización on-chain de carteras y eventos USDC (Fase 2), motor de conciliación (Fase 4), cálculo de lotes FIFO, eventos IRPF y tipos de cambio (Fase 5), y bloqueo RGPD, mapeo de códigos de error y endurecimiento final (Fase 6). `SYNC_ON_STARTUP` en `.env.example` está reservado para esas futuras sincronizaciones y hoy no activa ninguna tarea.
 
 ## Decisiones y límites
 
 | Decisión | Detalle | Límite |
 | --- | --- | --- |
-| Local-first y €0 recurrente | Todo se ejecuta en el equipo del usuario; SQLite y ficheros en `data/`. Sin SaaS, sin base de datos hosted, sin almacenamiento cloud. | Los RPC públicos no garantizan disponibilidad ni historial de bloques ilimitado; se permite configurar otro RPC público o un nodo local. |
-| Revolut sin Open Banking | Importación manual de CSV/XLSX. El acceso Open Banking de Revolut exige TPP regulado con certificado eIDAS/OBIE; no es aplicable al uso personal sin licencia. | No se almacenan credenciales bancarias ni se automatiza el acceso a Revolut. |
-| Precisión monetaria | `Decimal` en todos los importes y cantidades; redondeo explícito y documentado por operación. Nunca `float` para valores financieros. | Los tipos de cambio son referencias diarias, no cotizaciones en tiempo real; para fiscalidad se verifica la fuente oficial. |
-| Auditoría e inmutabilidad | Los registros financieros originales no se borran ni se editan: las correcciones se registran como asientos nuevos y se ligan al original; `audit_log` es solo de inserción. | La supresión de datos personales se resuelve con bloqueo y conservación de los registros exigidos fiscalmente, previa confirmación explícita y revisión profesional. |
-| USDC multired | Un mismo `asset` USDC con despliegues distintos en `tokens` por `chain_id` y dirección nativa de Circle. | Tratamiento fiscal de USDC como mismo bien económico: pendiente de confirmación del titular y del asesor (ver `docs/ASSUMPTIONS.md`). |
-| Alcance fiscal | Cálculo orientativo de ganancias y pérdidas patrimoniales del IRPF con FIFO, gastos e imputación por entrega. | La aplicación no presenta declaraciones ni modelos 172/173/721 y no sustituye a un profesional cualificado. |
-| Privacidad | Sin envío de datos a IA externa ni a terceros; solo consultas anonymous a RPC públicos y, si se activa, a Frankfurter para pares de divisas y fechas. | Sin certificación legal de cumplimiento; `docs/SECURITY.md` y `docs/CONSTITUTION.md` son orientativos en materia de protección de datos. |
+| Local-first y €0/mes | Todo se ejecuta en el equipo del titular; SQLite y ficheros en local. Sin SaaS ni almacenamiento cloud. | Los RPC públicos no garantizan disponibilidad ni SLA en fases futuras; se permite otro RPC público o nodo local. |
+| Revolut sin Open Banking | La importación de extractos CSV/XLSX pertenece a Fase 3, sin credenciales bancarias. | El acceso Open Banking de Revolut exige TPP regulado con eIDAS/OBIE; no aplicable a uso personal sin licencia. |
+| Precisión | `Decimal`, `Numeric(20,2)` EUR, `Numeric(38,6)` USDC, `Numeric(20,10)` tipos; rechazo de `float` en esquemas y exports. | Ningún cálculo fiscal está implementado todavía. |
+| Auditoría | Corrección mediante `UPDATE` con `updated_at` y `audit_log` `before_json`/`after_json`; conservación de `raw_payload` y ficheros originales. | Sin bloqueo RGPD ni exportación auditada todavía (previsto para Fase 6, ligado a H-05 y CL-01). |
+| USDC multired | `assets` y `tokens` separan el activo económico de cada despliegue; `constants.py` fija las direcciones nativas de Circle. | El tratamiento fiscal de USDC en dos cadenas es un hueco abierto (H-04). |
+| Alcance fiscal | Las tablas `tax_lots` y `tax_events` existen en el esquema; la lógica llega en Fase 5. | La aplicación no presenta declaraciones ni modelos 172/173/721. |
 
 ## Excepciones y decisiones
 
 | Fecha | Regla | Decisión | Motivo |
 | --- | --- | --- | --- |
-| 2026-12-25 | R-EST-01 | `notebooks/dashboard.ipynb` y `src/crypto_manager/ui/dashboard.py` actúan como raíz de composición | JupyterLab es la interfaz principal; la construcción del tablero recibe ajustes y servicios concretos sin que la lógica de negocio conozca la UI. |
-| 2026-12-25 | R-INF-01 | Adaptadores de importación, RPC y FX implementan puertos de aplicación | Permite pruebas unitarias y de aplicación con *fakes* en memoria y sin red. |
+| 2026-12-25 | R-INF-01 | Los servicios reciben `Session` inyectada y `ui/dashboard.py` usa `session_scope()` como raíz de composición | El tablero abre y cierra la transacción en cada callback; los servicios no crean motores ni sesiones propias. |
+| 2026-12-25 | R-ERR-05 | `DomainError` con `code`, `kind` y `message`; UI muestra `redact_text(str(exc))` | La redacción de mensajes por `code` y la redacción de importes en logs quedan previstas para Fase 6. |

@@ -1,8 +1,8 @@
 # swap-p2p-crypto-assets-helper
 
-Aplicación local-first para gestionar EUR/USDC personales: Revolut España, efectivo, USDC nativo en Base y Polygon PoS, justificantes y fiscalidad orientativa del IRPF español. Coste recurrente objetivo: **€0/mes**. Sin credenciales bancarias, sin claves privadas, sin servicios de pago y sin envío de datos a IA externa.
+Aplicación local-first para gestionar EUR/USDC personales (Revolut España, efectivo, USDC nativo en Base y Polygon PoS), justificantes y fiscalidad orientativa del IRPF español. Coste recurrente: **€0/mes**. Sin credenciales bancarias, sin claves privadas, sin servicios de pago y sin envío de datos a IA externa.
 
-La interfaz principal es JupyterLab con ipywidgets, sobre Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic, Pandas, Web3.py, Pydantic, python-dotenv, Pytest y openpyxl. Ver [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) y [docs/ZERO-COST-AUDIT.md](docs/ZERO-COST-AUDIT.md).
+La interfaz principal es JupyterLab con ipywidgets, sobre Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic, Pandas, Web3.py, Pydantic, python-dotenv, Pytest, openpyxl e import-linter. Pandas y Web3.py están declarados para fases posteriores. Ver [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) y [docs/ZERO-COST-AUDIT.md](docs/ZERO-COST-AUDIT.md).
 
 ## Requisitos
 
@@ -26,34 +26,36 @@ alembic upgrade head
 jupyter lab --ip=127.0.0.1 --port=8888 --ServerApp.token="<token-local>"
 ```
 
-Abrir la URL que muestra JupyterLab e introducir el token local. No usar `--no-token`, `--ip=0.0.0.0` ni `--allow-root`. El token se guarda en `.env` sin versionar; la base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, fuera del control de versiones y con permisos restrictivos.
+Abrir la URL que muestra JupyterLab e introducir el token local, y abrir `notebooks/dashboard.ipynb`. No usar `--no-token`, `--ip=0.0.0.0` ni `--allow-root`. La configuración se carga desde `.env` (plantilla en `.env.example`, sin versionar); la base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado para futuras sincronizaciones y hoy no activa ninguna tarea.
 
-Comprobaciones:
+Comprobaciones de Fase 1 (verificadas):
 
 ```bash
-uv run pytest        # o pytest dentro del venv
-uv run lint-imports  # verificación de fronteras de capas
+uv run pytest        # 70 tests
+uv run lint-imports  # 2 contratos de fronteras, 0 incumplimientos
+uv run alembic upgrade head  # migración 238fe829d9b3 sobre base limpia
 ```
 
-## Estructura prevista
+## Estructura
 
 ```text
-notebooks/                         Cuadernos JupyterLab y raíz de composición
-src/crypto_manager/ui/             Tablero ipywidgets, validación de forma
-src/crypto_manager/operations/     Servicios y esquemas de operaciones y efectivo
-src/crypto_manager/reconciliation/ Conciliación de movimientos y pagos
-src/crypto_manager/taxation/       Lotes FIFO y eventos del IRPF
-src/crypto_manager/documents/      Archivado privado de justificantes
-src/crypto_manager/backup/         Copia local y restauración
-src/crypto_manager/reports/        Exportación XLSX/CSV para revisión
-src/crypto_manager/repositories/   Acceso a datos y auditoría
-src/crypto_manager/database/       Sesión SQLite
-src/crypto_manager/models/         17 entidades ORM y tipos Decimal
-src/crypto_manager/banking/        Importación de extractos Revolut
-src/crypto_manager/blockchain/     RPC de solo lectura para Base y Polygon
-src/crypto_manager/config/         Ajustes locales y logging sin secretos
-migrations/                        Migraciones Alembic
-tests/                             Pruebas por capa y extremo a extremo
+alembic.ini                        Configuración de Alembic (script_location = migrations)
+migrations/                        Migración inicial 238fe829d9b3_initial_schema.py
+notebooks/                         Cuadernos JupyterLab; dashboard.ipynb es el punto de entrada
+src/crypto_manager/ui/             Tablero ipywidgets (build_dashboard) y raíz de composición
+src/crypto_manager/operations/     Servicios de operaciones/efectivo, esquemas y DomainError
+src/crypto_manager/documents/      Carga, validación y baja confirmada de justificantes
+src/crypto_manager/backup/         Copia ZIP y restauración verificada por manifiesto
+src/crypto_manager/reports/        Exportación CSV/XLSX con Decimal como texto
+src/crypto_manager/repositories/   Escritura de audit_log y utilidades de acceso
+src/crypto_manager/database/       Motor SQLite, PRAGMA foreign_keys=ON y session_scope
+src/crypto_manager/models/         17 entidades ORM, Base.created_at y UTCDateTime
+src/crypto_manager/banking/        Interfaz BankProvider y proveedor sin credenciales (Fase 3)
+src/crypto_manager/blockchain/     Constantes y cliente RPC de solo lectura (Fase 2)
+src/crypto_manager/reconciliation/ Motor de conciliación (Fase 4, pendiente)
+src/crypto_manager/taxation/       Lotes y eventos fiscales (Fase 5, pendiente)
+src/crypto_manager/config/         Settings, constantes y RedactingFilter
+tests/                             70 tests en ficheros planos test_*.py
 docs/                              Arquitectura, ERD, plan, dependencias, seguridad, coste y supuestos
 ```
 
@@ -61,12 +63,12 @@ docs/                              Arquitectura, ERD, plan, dependencias, seguri
 
 | Fase | Estado | Contenido |
 | --- | --- | --- |
-| 1 · Fundación y notebook funcional | Documentada; base en el árbol, verificación pendiente | Esquema SQLite de 17 tablas, Alembic, fronteras de capas y `notebooks/dashboard.ipynb` |
-| 2 · Importación bancaria, efectivo y documentos | Pendiente | CSV/XLSX de Revolut, efectivo y justificantes privados |
-| 3 · Sincronización on-chain | Pendiente | USDC nativo de Base y Polygon PoS en solo lectura |
-| 4 · Valoración y conciliación | Pendiente | Tipos EUR, Frankfurter/BCE con modo manual, pagos |
-| 5 · Lotes fiscales e informe | Pendiente | FIFO, eventos IRPF y exportación para revisión profesional |
-| 6 · Seguridad, respaldo y cierre | Pendiente | Confirmación de borrado, copia local y auditoría de coste |
+| 1 · Fundación y notebook funcional | **Implementada y verificada** | Configuración `.env`, 17 tablas ORM con `Decimal`/UTC, migración `238fe829d9b3`, servicios de operaciones, efectivo, documentos, exportación CSV/XLSX, respaldo/restauración, tablero de 8 pestañas en `notebooks/dashboard.ipynb`, 70 tests y `uv run lint-imports` (2 contratos en verde) |
+| 2 · Blockchain | Pendiente | Registro de carteras, USDC nativo de Base y Polygon PoS en solo lectura, sincronización histórica e incremental |
+| 3 · Banca | Pendiente | Importación CSV/XLSX de Revolut, clasificación, detección de duplicados e incrementales |
+| 4 · Conciliación | Pendiente | Motor de sugerencias, confirmación manual y comprobaciones contables |
+| 5 · Fiscalidad e informes | Pendiente | FIFO, lotes, eventos IRPF, tipos EUR/USD y exportación para revisión profesional |
+| 6 · Hardening | Parcial (base en Fase 1) | Logging con redacción de credenciales, `.gitignore`, permisos restrictivos, confirmación de borrado y respaldo verificado; restan bloqueo RGPD, `PRAGMA integrity_check`, mapeo de códigos de error, cifrado de copias y revisión final |
 
 Antes de implementar las fases 2 a 5 deben resolverse los huecos y consultas legales de [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md).
 

@@ -9,9 +9,9 @@ Este fichero recoge lo que el proyecto no responde y lo que se ha supuesto para 
 | S-01 | El titular es persona física con residencia fiscal en España y sin actividad económica vinculada a las operaciones con monedas virtuales. | Encargo: fiscalidad española y gestión personal EUR/USDC. | De existir actividad económica, cambia el régimen fiscal y la fase 5. |
 | S-02 | El titular conserva la custodia de sus propias claves y no usa exchanges custodios para las posiciones on-chain que se registran. | Encargo: Revolut + efectivo + Base/Polygon personales. | Si hay custodia de terceros, cambia el alcance de `wallets` y las obligaciones informativas a revisar. |
 | S-03 | Se registran solo importes en EUR y USD/USDC; no se prevén otras divisas ni otros tokens en la fase 1. | Encargo: EUR/USDC personales. | Añadir activos y pares de cambio en `assets` y `exchange_rates`. |
-| S-04 | Precisión de `NUMERIC(20,2)` para importes en EUR y `NUMERIC(38,18)` para cantidades de activo. | Requisito de exactitud con `Decimal` y 6 decimales de USDC. | Ajustar la migración inicial antes de cargar datos reales. |
-| S-05 | Límite de 10 MB por justificante y formatos `.pdf`, `.jpg`, `.jpeg`, `.png`, `.csv`, `.xlsx`, `.txt`. | Ajustes por defecto en `src/crypto_manager/config/settings.py` y `docs/SECURITY.md`. | Parámetro configurable en `.env` (`max_document_size_bytes`, `allowed_document_extensions`). |
-| S-06 | Plazo de conservación de los registros financieros originales ligado a la obligación fiscal, con bloqueo posterior. | Política de auditoría de `docs/ERD.md`; revisión profesional pendiente. | Ajustar la política de bloqueo y destrucción. |
+| S-04 | Precisión `Numeric(20,2)` para importes EUR y `Numeric(38,6)` para cantidades USDC, con `Numeric(20,10)` para tipos de cambio. | `src/crypto_manager/models/entities.py` y migración `238fe829d9b3_initial_schema.py`. | Ajustar mediante una migración nueva antes de cargar datos reales. |
+| S-05 | Límite de 10 MB por justificante y formatos `.pdf`, `.jpg`, `.jpeg`, `.png`, `.csv`, `.xlsx`, `.txt`; cabecera mágica solo para PDF/JPEG/PNG. | Ajustes por defecto en `src/crypto_manager/config/settings.py` y validación en `documents/service.py`. | Parámetro configurable en `.env` (`max_document_size_bytes`, `allowed_document_extensions`). |
+| S-06 | Plazo de conservación de los registros financieros originales ligado a la obligación fiscal, con bloqueo posterior previsto para la Fase 6. | `docs/ERD.md` y `docs/SECURITY.md`; revisión profesional pendiente. | Ajustar la política de bloqueo y destrucción. |
 
 ## Huecos
 
@@ -20,28 +20,28 @@ Este fichero recoge lo que el proyecto no responde y lo que se ha supuesto para 
 - **Dato que falta:** Columnas, separador, codificación, formato de fecha e importe, y si el titular descarga CSV o XLSX (y si existe variante entre cuenta EUR y multidivisa).
 - **Pregunta:** ¿Qué fichero exporta Revolut España y cómo se llaman sus columnas?
 - **Respuesta recomendada:** Adjuntar un extracto de muestra con los campos ocultados para fijar el mapa de columnas en `src/crypto_manager/banking/revolut_statements.py`; mantener `CSV` y `XLSX` como formatos soportados.
-- **Efecto:** Sin muestra no se puede cerrar el criterio de aceptación de la fase 2.
+- **Efecto:** Sin muestra no se puede cerrar el criterio de aceptación de la fase 3.
 
 ### H-02 · Uso de USDC en ambas redes y bloque inicial
 
 - **Dato que falta:** Si el titular tiene USDC en Base, en Polygon PoS o en ambas; direcciones propias que deben sincronizarse; bloque o fecha desde el que existe actividad.
 - **Pregunta:** ¿En qué cadenas y desde qué bloque o fecha se sincroniza cada dirección?
 - **Respuesta recomendada:** Configurar ambas redes con las direcciones nativas de Circle verificadas y fijar `bloque_desde` en el primer bloque con actividad conocida o en el despliegue del token, con aviso de que los RPC públicos no garantizan historial de archivo completo.
-- **Efecto:** Define `wallets`, `tokens`, `sync_history` y el coste de lectura de la fase 3.
+- **Efecto:** Define `wallets`, `tokens`, `sync_history` y el coste de lectura de la fase 2.
 
 ### H-03 · Criterio de valoración EUR y existencia de actividad económica
 
 - **Dato que falta:** Criterio de conversión a euros que usará el titular para cada operación (tipo del BCE de la fecha de entrega, valor real de la transacción o bien contravalor otro) y confirmación de que no hay actividad económica.
 - **Pregunta:** ¿Qué valor en euros debe registrarse por operación y las operaciones se realizan al margen de cualquier actividad empresarial o profesional?
 - **Respuesta recomendada:** Registrar el contravalor EUR real de cada transacción cuando exista; para permutas y operaciones sin contravalor directo usar el tipo de referencia del BCE de la fecha de entrega vía Frankfurter (`providers=ecb`), con opción manual y fuente auditada. Confirmar ausencia de actividad económica.
-- **Efecto:** Determina `valor_eur`, `exchange_rates` y el régimen de la fase 5.
+- **Efecto:** Determina `eur_amount`, `exchange_rates` y el régimen de la Fase 5.
 
 ### H-04 · Tratamiento de USDC en Base y Polygon como mismo bien económico
 
 - **Dato que falta:** Criterio fiscal del titular y de su asesor sobre si el USDC nativo de Base y el USDC nativo de Polygon son el mismo bien homogéneo a efectos de FIFO y de la regla de permutas.
 - **Pregunta:** ¿Se agrupan los saldos de USDC de ambas cadenas en un único lote FIFO por activo o se tratan por separado?
 - **Respuesta recomendada:** Modelar un único `asset` USDC con varios `tokens` (uno por cadena, ver `docs/ERD.md`) y aplicar FIFO global sobre `tax_lots` del activo, dejando explícita la decisión para revisión profesional antes de presentar cualquier declaración.
-- **Efecto:** Cambia `calcular_lotes_fiscales` y los `tax_events` de permutas entre cadenas.
+- **Efecto:** Cambia el cálculo previsto de lotes y los `tax_events` de permutas entre cadenas en la Fase 5.
 
 ### H-05 · Datos personales de contrapartes
 
@@ -50,12 +50,10 @@ Este fichero recoge lo que el proyecto no responde y lo que se ha supuesto para 
 - **Respuesta recomendada:** Guardar solo un alias elegido por el titular en `counterparties` y no almacenar NIF ni datos de menores; mínimo por defecto conforme a DP-01 y DP-09 (RGPD 5 y 25).
 - **Efecto:** Afecta al esquema y a la información al interesado (RGPD 14), además de la consulta legal CL-01.
 
-### H-06 · Ausencia de `FORGE_TOKEN` para el flujo de entrega
+### H-06 · Token de entrega (resuelto)
 
-- **Dato que falta:** No existe `.env` con `FORGE_TOKEN` en la raíz del repositorio; `issue-spec` responde que falta ese fichero. No se ha podido leer la issue 1, crear la issue ni abrir la PR con `delivery-workflow`.
-- **Pregunta:** ¿Se facilita un token con permisos de lectura y escritura en el forge para publicar `docs/ISSUE-01-SPEC.md` en la issue y continuar el ciclo?
-- **Respuesta recomendada:** Configurar `.env` con `FORGE_TOKEN` (excluido de git) y reanudar el ciclo; mientras tanto, la spec, el plan y las tasks permanecen en `docs/ISSUE-01-SPEC.md`.
-- **Efecto:** Sin token no se pueden marcar tasks ni publicar comentarios de ronda en el forge.
+- **Estado:** Resuelto. El token de acceso está configurado en `.env` (excluido del control de versiones) y el ciclo de entrega funciona con la spec, el plan y las tasks publicados.
+- **Pregunta pendiente:** Ninguna. Mantener el token fuera del repositorio y rotarlo si se expone.
 
 ### H-07 · Exclusión de `data/`, `.env` y cuadernos del control de versiones (resuelto en el árbol actual)
 
@@ -69,7 +67,7 @@ Estas dudas no las resuelve la guía orientativa `data-protection-guideline` ni 
 
 - **CL-01 · Datos personales de contrapartes en extractos propios.**
   - *Pregunta:* ¿Cuál es la base jurídica (RGPD 6) y el alcance de la obligación de información (RGPD 14) cuando el titular registra en su gestor local los alias o nombres de terceros que aparecen en sus propios extractos bancarios y justificantes?
-  - *Contexto:* `counterparties`, `bank_transactions.concepto` y `documents` pueden contener datos de terceros sin relación contractual con el proyecto.
+  - *Contexto:* `counterparties`, `bank_transactions.description`, `bank_transactions.counterparty_name` y `documents` pueden contener datos de terceros sin relación contractual con el proyecto.
   - *Artículos candidatos:* RGPD 6.1.f (interés legítimo), RGPD 14, RGPD 5.1.c (minimización), LOPDGDD 11.
 
 - **CL-02 · Regla anti-recompra del art. 33.5.e LIRPF aplicada a monedas virtuales.**

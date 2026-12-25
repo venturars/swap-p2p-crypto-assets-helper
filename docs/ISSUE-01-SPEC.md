@@ -2,80 +2,85 @@
 
 > Estado: **Borrador** · Creada: 2026-12-25 · Aprobada: —
 
-Este documento recoge la spec, el plan y las tasks de la primera tarea, siguiendo las plantillas de `issue-spec`. El alcance cubre la documentación técnica previa y la fase 1 del plan (`docs/IMPLEMENTATION-PLAN.md`): fundación del proyecto, esquema SQLite versionado y notebook funcional en JupyterLab. El resto de fases se abren en tareas posteriores. Las rutas de diseño se corresponden con el árbol `src/crypto_manager/` y `migrations/` según el mapa vigente de `docs/ARCHITECTURE.md`.
+Este documento recoge la spec, el plan y las tasks de la primera tarea, siguiendo las plantillas de `issue-spec`. El alcance cubre la documentación técnica previa y la Fase 1 del plan (`docs/IMPLEMENTATION-PLAN.md`), implementada y verificada: fundación del proyecto, esquema SQLite versionado y tablero funcional en JupyterLab. Las fases 2 a 6 quedan descritas como trabajo pendiente.
 
 ### Metadata
 
-- **Componente(s) Afectado(s):** `docs/`, `AGENTS.md`, `README.md`, `src/crypto_manager/ui`, `src/crypto_manager/operations`, `src/crypto_manager/repositories`, `src/crypto_manager/database`, `src/crypto_manager/models`, `src/crypto_manager/config`, `migrations/`, `notebooks/`, `tests/`, `pyproject.toml`
+- **Componente(s) Afectado(s):** `docs/`, `AGENTS.md`, `README.md`, `alembic.ini`, `migrations/`, `notebooks/`, `src/crypto_manager/{config,models,database,repositories,operations,documents,backup,reports,ui,banking,blockchain,reconciliation,taxation}`, `tests/`, `pyproject.toml`
 - **Impacto:** Alto
 
 ### Requerimientos funcionales
 
-- [ ] **RF-01:** Crear los documentos `docs/ARCHITECTURE.md`, `docs/ERD.md`, `docs/IMPLEMENTATION-PLAN.md`, `docs/DEPENDENCIES.md`, `docs/SECURITY.md`, `docs/ZERO-COST-AUDIT.md`, `docs/ASSUMPTIONS.md`, `docs/CONSTITUTION.md`, `AGENTS.md` y `README.md`, con el contenido descrito en `docs/IMPLEMENTATION-PLAN.md` y los huecos de `docs/ASSUMPTIONS.md`.
-- [ ] **RF-02:** Instalar el proyecto en local con Python 3.12+, `uv` o `pip`, y las dependencias de `docs/DEPENDENCIES.md`, sin cuenta, API key ni pago.
-- [ ] **RF-03:** Crear el esquema SQLite de las 17 tablas de `docs/ERD.md` con `Alembic`, incluidos FKs, índices, constraints únicas, columnas `NUMERIC` para importes y cantidades, y `PRAGMA foreign_keys=ON` en cada conexión.
-- [ ] **RF-04:** Permitir registrar y leer una operación desde el cuaderno `notebooks/dashboard.ipynb` mediante widgets de `ipywidgets`, con `audit_log` de solo inserción y manejo de errores de dominio.
-- [ ] **RF-05:** Verificar las fronteras de capas con `import-linter` mediante `uv run lint-imports`, según el mapa de `docs/ARCHITECTURE.md`.
+- [ ] **RF-01:** Tener los documentos `docs/ARCHITECTURE.md`, `docs/ERD.md`, `docs/IMPLEMENTATION-PLAN.md`, `docs/DEPENDENCIES.md`, `docs/SECURITY.md`, `docs/ZERO-COST-AUDIT.md`, `docs/ASSUMPTIONS.md`, `docs/CONSTITUTION.md`, `AGENTS.md` y `README.md`, con contenido coincidente con el código de Fase 1 y los huecos recogidos en `docs/ASSUMPTIONS.md`.
+- [ ] **RF-02:** Instalar el proyecto en local con Python 3.12+, `uv` o `pip`, y las dependencias de `pyproject.toml`, sin cuenta, API key ni pago.
+- [ ] **RF-03:** Crear el esquema SQLite de las 17 tablas de `docs/ERD.md` con `uv run alembic upgrade head` (sin `-c`), incluidos FKs, índices y constraints únicas, `UTCDateTime` (`String(40)` ISO-8601 UTC `Z`), `created_at` en todas las tablas, `Numeric(20,2)` EUR, `Numeric(38,6)` USDC, `Numeric(20,10)` tipos y `PRAGMA foreign_keys=ON`.
+- [ ] **RF-04:** Registrar, corregir y leer operaciones y movimientos de efectivo desde `notebooks/dashboard.ipynb` mediante `build_dashboard` (`src/crypto_manager/ui/dashboard.py`) y `session_scope`, con `Decimal`, y dejar `audit_log` con `before_json`/`after_json` en cada alta o corrección.
+- [ ] **RF-05:** Verificar las fronteras de capas con `import-linter` mediante `uv run lint-imports` (2 contratos en `pyproject.toml`: capas y prohibición de imports de `models`/`banking`/`blockchain`/`web3` desde `ui`).
 - [ ] **RF-06:** Mantener excluidos `.env`, `data/`, `private_documents/`, `backups/` y `.ipynb_checkpoints/` del control de versiones en `.gitignore`.
-- [ ] **RF-07 (DP-01; RGPD 5):** Asignar una finalidad documentada a cada campo de datos personales, recoger solo los campos necesarios y fijar la política de conservación y bloqueo de `docs/ERD.md`.
-- [ ] **RF-08 (DP-02; RGPD 6):** Declarar en `docs/CONSTITUTION.md` la base jurídica del tratamiento local del titular; los datos de contrapartes quedan sujetos a la consulta legal CL-01 y no se amplían campos hasta resolverla.
-- [ ] **RF-09 (DP-09; RGPD 25):** Aplicar valores por defecto restrictivos: sin IBAN completo, sin NIF de contrapartes, permisos `0700` en `data/` y sin telemetría.
-- [ ] **RF-10 (DP-11; RGPD 32, LOPDGDD 5):** Impedir que los logs y los cuadernos contengan secretos, tokens, IBAN completos ni importes de operaciones, y conservar copia local verificada y restaurable para guardarla en un medio cifrado bajo control del titular.
-- [ ] **RF-11 (DP-12; RGPD 33, RGPD 34):** Registrar altas, rectificaciones, bloqueos y exportaciones en `audit_log`, de solo inserción, sin secretos.
-- [ ] **RF-12 (DP-13; LOPDGDD 32):** Bloquear los datos personales antes de destruirlos al terminar el plazo fiscal, tras confirmación explícita del titular.
+- [ ] **RF-07 (DP-01; RGPD 5):** Asignar una finalidad documentada a cada campo de datos personales, recoger solo los campos necesarios y fijar la política de conservación de `docs/ERD.md`; el plazo y el bloqueo quedan previstos para Fase 6.
+- [ ] **RF-08 (DP-02; RGPD 6, RGPD 2.2.c):** Declarar en `docs/CONSTITUTION.md` la base jurídica del tratamiento local (consentimiento del titular y ejercicio de derechos sobre datos propios en ámbito estrictamente personal); los datos de contrapartes quedan sujetos a la consulta legal CL-01.
+- [ ] **RF-09 (DP-09; RGPD 25):** Aplicar valores por defecto restrictivos: sin IBAN completo, sin NIF de contrapartes, directorios `0700`, fichero SQLite y documentos/respaldos `0600`, y sin telemetría.
+- [ ] **RF-10 (DP-11; RGPD 32, LOPDGDD 5):** Redactar tokens, contraseñas y claves en logs y mensajes de UI mediante `redact_text`/`RedactingFilter`, y conservar copia local ZIP verificada por `manifest.json` y SHA-256. La redacción de importes y rutas absolutas queda prevista para Fase 6.
+- [ ] **RF-11 (DP-12; RGPD 33, RGPD 34):** Registrar altas, correcciones, vinculaciones y bajas confirmadas en `audit_log` con `before_json`/`after_json`, sin secretos; los asientos de bloqueo y exportación quedan previstos para Fase 6.
+- [ ] **RF-12 (DP-13; LOPDGDD 32, previsto para Fase 6):** Bloquear los datos personales antes de destruirlos al terminar el plazo fiscal, tras confirmación explícita. Hoy no existe mecanismo de bloqueo; solo baja confirmada de documentos.
 
 ### Requerimientos no funcionales (límites)
 
 - [ ] **RNF-01:** Coste recurrente €0/mes; sin SaaS, sin base de datos hosted, sin almacenamiento cloud y sin envío de datos a IA externa (`docs/ZERO-COST-AUDIT.md`).
-- [ ] **RNF-02:** JupyterLab solo en `127.0.0.1` con token o contraseña; sin `--no-token`, `--ip=0.0.0.0` ni `--allow-root`.
-- [ ] **RNF-03:** Aritmética exacta con `Decimal`; ningún campo financiero usa `float` o `REAL`.
-- [ ] **RNF-04:** Inmutabilidad de registros financieros originales; las correcciones crean asientos nuevos y `audit_log` solo admite inserción.
-- [ ] **RNF-05:** Dominio sin entrada/salida ni frameworks; integraciones aisladas tras puertos y de solo lectura; dependencias concretas solo en la raíz de composición.
+- [ ] **RNF-02:** JupyterLab solo en `127.0.0.1` con token o contraseña, según `README.md` y `notebooks/dashboard.ipynb`; sin `--no-token`, `--ip=0.0.0.0` ni `--allow-root`.
+- [ ] **RNF-03:** Aritmética exacta con `Decimal`; los esquemas Pydantic y los exportadores rechazan `float` y no hay columnas `FLOAT`/`REAL`.
+- [ ] **RNF-04:** Corrección auditada: `UPDATE` sobre la fila con `updated_at` y `audit_log` `before_json`/`after_json`; se conservan `raw_payload`, los ficheros originales importados y los justificantes cargados. El estado previo queda conservado en `audit_log` y en los payloads `raw_payload`.
+- [ ] **RNF-05:** `ui` no importa `models`, `banking`, `blockchain` ni `web3`; los servicios reciben `Session` inyectada y las integraciones externas quedan aisladas y son de solo lectura.
 - [ ] **RNF-06:** Sin credenciales bancarias, sin Open Banking, sin claves privadas ni envío de transacciones on-chain.
-- [ ] **RNF-07:** La fiscalidad se calcula como información para revisión profesional; la aplicación no presenta declaraciones ni modelos 172/173/721.
+- [ ] **RNF-07:** La fiscalidad es información para revisión profesional; hoy no hay cálculo fiscal (Fase 5) ni presentación de declaraciones o modelos 172/173/721.
 
 ### Criterios de aceptación
 
 - **Escenario 1: Documentación inicial completa**
-  - **Dado que:** El repositorio contiene solo `LICENSE`, `README.md` y la configuración de APM.
-  - **Cuando:** Se revisan los ficheros creados y sus enlaces desde `AGENTS.md` y `README.md`.
-  - **Entonces:** Existen los diez documentos del alcance, todos los enlaces resuelven a ficheros presentes, `docs/ERD.md` incluye el diagrama Mermaid y las 17 tablas con tipos `Decimal`, índices, FKs y constraints únicas, y los huecos aparecen recogidos en `docs/ASSUMPTIONS.md`.
+  - **Dado que:** El proyecto dispone de la Fase 1 implementada.
+  - **Cuando:** Se revisan los ficheros de documentación y sus enlaces desde `AGENTS.md` y `README.md`.
+  - **Entonces:** Existen los documentos del alcance, todos los enlaces resuelven, `docs/ERD.md` coincide con `src/crypto_manager/models/entities.py` y la migración `238fe829d9b3`, y `docs/IMPLEMENTATION-PLAN.md` marca las fases pendientes como previstas.
 
 - **Escenario 2: Esquema y migración inicial**
   - **Dado que:** El entorno local tiene Python 3.12+ y las dependencias instaladas.
-  - **Cuando:** Se ejecuta `alembic upgrade head` sobre una base SQLite nueva.
-  - **Entonces:** Se crean las 17 tablas, las claves foráneas y las constraints únicas declaradas en `docs/ERD.md`, `PRAGMA foreign_keys=ON` está activo y los campos monetarios tienen tipo `NUMERIC`.
+  - **Cuando:** Se ejecuta `uv run alembic upgrade head` sobre una base SQLite nueva.
+  - **Entonces:** Se crean las 17 tablas con FKs, índices, constraints únicas y `created_at`, `PRAGMA foreign_keys=ON` está activo y no existe ninguna columna `FLOAT`/`REAL`.
 
-- **Escenario 3: Registro y lectura desde el cuaderno**
+- **Escenario 3: Tablero funcional**
   - **Dado que:** El esquema está migrado y JupyterLab arranca en `127.0.0.1` con token.
-  - **Cuando:** Se ejecuta `notebooks/dashboard.ipynb` y se registra una operación con importe en `Decimal` a través de los widgets.
-  - **Entonces:** La operación se lee desde la tabla, existe un asiento en `audit_log`, la salida no muestra secretos y el flujo funciona sin conexión a servicios externos.
+  - **Cuando:** Se ejecuta `notebooks/dashboard.ipynb` y se usan las pestañas Operaciones, Efectivo y Documentos de `build_dashboard`.
+  - **Entonces:** Las altas y correcciones usan `Decimal` y escriben `audit_log` con `before_json`/`after_json`, las cuatro pestañas de fases pendientes muestran paneles informativos sin datos simulados, y la salida de errores pasa por `redact_text`.
 
 - **Escenario 4: Fronteras de capas**
-  - **Dado que:** `pyproject.toml` contiene los contratos de `import-linter` del mapa de capas.
+  - **Dado que:** `pyproject.toml` contiene los 2 contratos de `import-linter`.
   - **Cuando:** Se ejecuta `uv run lint-imports`.
-  - **Entonces:** El comando termina sin incumplimientos de los contratos de capas definidos en `docs/ARCHITECTURE.md`.
+  - **Entonces:** Ambos contratos quedan `kept` y `0 broken`.
 
 - **Escenario 5: Aislamiento local y de secretos**
-  - **Dado que:** `.env` y `data/` contienen valores de prueba sensibles.
-  - **Cuando:** Se comprueba `.gitignore`, la configuración de arranque de Jupyter y los registros de logging.
-  - **Entonces:** Git ignora `.env` y `data/`, el arranque documentado exige token en `127.0.0.1` y ni los logs ni los cuadernos contienen tokens, IBAN completos ni importes de operaciones.
+  - **Dado que:** `.env` y `data/` contienen valores locales sensibles.
+  - **Cuando:** Se comprueba `.gitignore`, la configuración de arranque de Jupyter y `RedactingFilter`.
+  - **Entonces:** Git ignora `.env`, `data/`, `private_documents/` y `backups/`; el arranque documentado exige token en `127.0.0.1`; y `redact_text` sustituye credenciales por `***` en logs y mensajes de la UI.
 
 ### Casos de borde y errores
 
-- [ ] **CB-01:** Un importe con coma decimal o valor no numérico devuelve error `VALIDATION` y no escribe en `operations` ni en `audit_log`.
-- [ ] **CB-02:** Una operación duplicada por `hash_canonical` dentro del mismo `origen` devuelve `CONFLICT` y conserva la fila original.
-- [ ] **CB-03:** Una inserción con `bank_transaction_id` inexistente falla por clave foránea y la transacción se revierte sin dejar asiento de auditoría.
-- [ ] **CB-04:** Un intento de `UPDATE` o `DELETE` sobre registros financieros originales o `audit_log` se rechaza en la capa de aplicación y no altera las filas.
-- [ ] **CB-05:** Falta `FORGE_TOKEN` para publicar la spec en el forge: se entrega `docs/ISSUE-01-SPEC.md` y se registra el hueco H-06 en `docs/ASSUMPTIONS.md`.
+- [ ] **CB-01:** Un `float` en `OperationCreate` o en la exportación se rechaza; los importes se validan como `Decimal` o cadena.
+- [ ] **CB-02:** Un documento con extensión no permitida, tamaño superior a 10 MB, cabecera mágica incoherente o nombre con `..` se rechaza sin escribir fichero ni fila.
+- [ ] **CB-03:** `delete_document` sin `confirm_delete=True` lanza `DomainError` y conserva fichero y fila; con confirmación registra `before_json` y `after_json=None`.
+- [ ] **CB-04:** `restore_backup` sin `confirm=True` o con un ZIP manipulado falla antes de reemplazar la base o los documentos.
+- [ ] **CB-05:** Un contrato de USDC puente (USDbC) o desconocido se rechaza frente a las direcciones nativas de Circle.
+- [ ] **CB-06:** Una corrección de `operations` o `cash_movements` actualiza `updated_at` y conserva el estado previo en `audit_log` (`before_json`/`after_json`).
 
 ### Huecos
 
-Los huecos H-01 a H-07 y las consultas legales CL-01 a CL-03 están detallados en `docs/ASSUMPTIONS.md`. Los que afectan a la fase 1 son:
+Los huecos H-01 a H-07 y las consultas legales CL-01 a CL-03 están detallados en `docs/ASSUMPTIONS.md`. H-06 y H-07 están resueltos; H-01 a H-05 y CL-01 a CL-03 siguen abiertos y afectan a las fases posteriores, no a la Fase 1:
 
-- **H-06:** Falta `FORGE_TOKEN` para leer la issue, publicar la spec y gestionar la PR con `delivery-workflow`.
-- **H-07 (resuelto en el árbol actual):** `.gitignore` ya excluye `.env`, `data/`, `private_documents/`, `backups/` y `.ipynb_checkpoints/`; solo queda mantener la exclusión en fases posteriores.
-- **H-01, H-02, H-03, H-04, H-05:** Bloquean las fases 2 a 5, no la fase 1.
+- **H-01:** Formato exacto de los extractos Revolut España (Fase 3).
+- **H-02:** Cadenas con USDC, direcciones propias y bloque inicial (Fase 2).
+- **H-03:** Criterio de valoración EUR y confirmación de ausencia de actividad económica (Fase 5).
+- **H-04:** Tratamiento de USDC en Base y Polygon como mismo bien económico (Fase 5).
+- **H-05:** Datos de contrapartes y ausencia de menores de 14 años (Fase 6 y CL-01).
+- **H-06 (resuelto):** Token de entrega configurado; ciclo operativo.
+- **H-07 (resuelto):** `.gitignore` excluye `.env`, `data/`, `private_documents/`, `backups/` y `.ipynb_checkpoints/`.
 - **CL-01, CL-02, CL-03:** Consultas legales sobre contrapartes, art. 33.5.e LIRPF y modelos 172/173/721; no se codifica ninguna regla automática sobre ellas hasta su respuesta.
 
 ### Documentos que mandan
@@ -99,96 +104,91 @@ Los huecos H-01 a H-07 y las consultas legales CL-01 a CL-03 están detallados e
   - `README.md`
   - `.gitignore`
 - **Archivos a crear:**
-  - `AGENTS.md`
-  - `docs/CONSTITUTION.md`
-  - `docs/ARCHITECTURE.md`
-  - `docs/ERD.md`
-  - `docs/IMPLEMENTATION-PLAN.md`
-  - `docs/DEPENDENCIES.md`
-  - `docs/SECURITY.md`
-  - `docs/ZERO-COST-AUDIT.md`
-  - `docs/ASSUMPTIONS.md`
-  - `docs/ISSUE-01-SPEC.md`
-  - `pyproject.toml`
-  - `src/crypto_manager/config/settings.py`, `src/crypto_manager/config/logging.py`, `src/crypto_manager/config/constants.py`
-  - `src/crypto_manager/models/types.py`
-  - `src/crypto_manager/operations/errors.py`, `src/crypto_manager/operations/schemas.py`, `src/crypto_manager/models/entities.py`
-  - `migrations/` (Alembic), `src/crypto_manager/database/session.py`
-  - `src/crypto_manager/operations/service.py`, `src/crypto_manager/reconciliation/engine.py`, `src/crypto_manager/taxation/engine.py`
-  - `src/crypto_manager/repositories/base.py`, `src/crypto_manager/repositories/audit.py`
+  - `AGENTS.md`, `alembic.ini`, `pyproject.toml`, `requirements.txt`, `.env.example`
+  - `docs/CONSTITUTION.md`, `docs/ARCHITECTURE.md`, `docs/ERD.md`, `docs/IMPLEMENTATION-PLAN.md`, `docs/DEPENDENCIES.md`, `docs/SECURITY.md`, `docs/ZERO-COST-AUDIT.md`, `docs/ASSUMPTIONS.md`, `docs/ISSUE-01-SPEC.md`
+  - `migrations/env.py`, `migrations/versions/238fe829d9b3_initial_schema.py`
+  - `src/crypto_manager/config/{settings,logging,constants}.py`
+  - `src/crypto_manager/models/{base,types,entities}.py`
+  - `src/crypto_manager/database/session.py`, `src/crypto_manager/repositories/{base,audit}.py`
+  - `src/crypto_manager/operations/{errors,schemas,service}.py`
+  - `src/crypto_manager/documents/service.py`, `src/crypto_manager/backup/service.py`, `src/crypto_manager/reports/exporter.py`
   - `src/crypto_manager/ui/dashboard.py`, `notebooks/dashboard.ipynb`
-  - `tests/domain/`, `tests/application/`, `tests/infrastructure/`, `tests/presentation/`, `tests/e2e/`, `tests/architecture/`
+  - `src/crypto_manager/banking/{base,revolut_statements}.py`, `src/crypto_manager/blockchain/{networks,rpc}.py`, `src/crypto_manager/reconciliation/engine.py`, `src/crypto_manager/taxation/engine.py` (esqueletos o contratos para fases posteriores)
+  - `tests/conftest.py` y `tests/test_*.py` planos (70 tests)
 
 ### Diseño técnico
 
-- `pyproject.toml`: Python `>=3.12`, dependencias de `docs/DEPENDENCIES.md`, sección `[tool.importlinter]` con contratos sobre las rutas de `docs/ARCHITECTURE.md` y configuración de `pytest`.
-- `src/crypto_manager/operations/errors.py`: `DomainError` con `code`, `kind` (`VALIDATION`, `NOT_FOUND`, `CONFLICT`, `INTEGRIDAD`, `EXTERNO`) y catálogo de códigos estables.
-- `src/crypto_manager/models/types.py` y `src/crypto_manager/operations/schemas.py`: validación y aritmética `Decimal`, sin `float`.
-- `src/crypto_manager/models/entities.py`: 17 entidades SQLAlchemy 2.x inmutables en sus campos financieros, con `Numeric(precision, scale)` y constraints de `docs/ERD.md`.
-- `src/crypto_manager/repositories/` y `database/session.py`: acceso a datos, `audit_log` de solo inserción, traducción de errores de SQLite a códigos de dominio conservando la causa; `migrations/env.py` gestiona Alembic.
-- `src/crypto_manager/operations/service.py`: `OperationService`, `AccountingService` y `CashService` como casos de uso de registro y lectura, con esquemas Pydantic inmutables.
-- `src/crypto_manager/ui/dashboard.py` y `notebooks/dashboard.ipynb`: raíz de composición que instancia ajustes, sesión, repositorios y servicios, valida forma y traduce errores mediante `redact_text`.
+- `pyproject.toml`: Python `>=3.12`, dependencias y extra `dev`, 2 contratos de `import-linter`, `pytest` con `testpaths=["tests"]` y `pythonpath=["src"]`.
+- `src/crypto_manager/operations/errors.py`: `ErrorKind` (`VALIDATION`, `NOT_FOUND`, `CONFLICT`, `INTEGRIDAD`, `EXTERNO`), `DomainError(ValueError)` con `code`, `kind` y `message`; `NotFoundError` hereda también de `LookupError`; `ConflictError`, `IntegrityError` y `ExternalError` quedan definidos para fases posteriores.
+- `src/crypto_manager/models/types.py` y `operations/schemas.py`: `UTCDateTime` (`String(40)` ISO-8601 UTC `Z`), `dumps_json`, Pydantic v2 con rechazo de `float` y validación de signos.
+- `src/crypto_manager/models/entities.py`: 17 entidades ORM con `Base.created_at`, `Numeric` y constraints de `docs/ERD.md`; `database/session.py` aporta `PRAGMA foreign_keys=ON`, `journal_mode=WAL` y `session_scope`.
+- `src/crypto_manager/repositories/audit.py`: `record_audit` escribe `audit_log` con `before_json` y `after_json`; las correcciones aplican `UPDATE` con `updated_at` y conservan `raw_payload` y ficheros originales.
+- `src/crypto_manager/operations/service.py`: `OperationService`, `CashService` y `AccountingService` con `Session` inyectada; `create_operation`, `update_operation`, `add_movement`, `update_movement`, `cash_balance`, `dashboard_summary` y funciones de listado/filtrado.
+- `src/crypto_manager/documents/service.py`: `DocumentService.upload` con `open("xb")`, `chmod(0o600)`, cabecera mágica para PDF/JPEG/PNG, `resolve_path` contenido a `documents_dir` y `delete_document` con `confirm_delete=True`.
+- `src/crypto_manager/backup/service.py` y `reports/exporter.py`: ZIP con `manifest.json` y hashes, restauración con `confirm=True` y comprobación de cabecera SQLite; CSV/XLSX con `Decimal` como texto y rechazo de `float`.
+- `src/crypto_manager/ui/dashboard.py` y `notebooks/dashboard.ipynb`: `build_dashboard` construye 8 pestañas, usa `session_scope()` como raíz de composición y muestra `redact_text(str(exc))`.
 
 ### Estrategia de testing
 
-- **Unitarios:** `pytest` sobre funciones y tipos de `src/crypto_manager/models/types.py` y reglas de negocio, sin dobles.
-- **Lógica de negocio:** `pytest` sobre `operations`, `reconciliation` y `taxation` con *fakes* en memoria de los repositorios; una prueba por regla nueva y una por cada código de error esperado (`VALIDATION`, `CONFLICT`, `INTEGRIDAD`).
-- **UI:** contrato de `src/crypto_manager/ui/dashboard.py` con los servicios sustituidos por *stubs*; validación de forma y traducción de errores.
-- **Punta a punta:** `tests/e2e/test_fundacion_notebook.py` ejecuta el flujo de `notebooks/dashboard.ipynb` sobre SQLite efímero.
-- **Comando:** `uv run pytest` y `uv run lint-imports` (verificación de fronteras declarada en `docs/ARCHITECTURE.md`).
+- **Unitarios:** `pytest` sobre `models/types.py`, esquemas Pydantic, `config` y validaciones de documentos sin red.
+- **Lógica de negocio:** `pytest` sobre `operations`, `documents`, `backup` y `reports` con SQLite efímero y *fakes* de `Settings`.
+- **UI:** `pytest` sobre `build_dashboard` y sus callbacks con base temporal.
+- **Punta a punta:** `tests/test_ui.py` y `tests/test_exports_and_backup.py` cubren el flujo completo de alta, corrección, documento, exportación y respaldo/restauración; `notebooks/dashboard.ipynb` es ejecutable en local.
+- **Arquitectura:** `uv run lint-imports` (2 contratos).
+- **Comando:** `uv run pytest` (70 tests) y `uv run lint-imports`.
 
 ### Riesgos y mitigaciones
 
-- **Riesgo:** Los huecos H-01 a H-05 cambien el esquema después de la migración inicial → **Mitigación:** la fase 1 solo fija catálogos y campos comunes; los campos específicos de extracto se añaden en una migración nueva en la fase 2.
-- **Riesgo:** Secretos o datos reales entren en el historial de git → **Mitigación:** verificar las exclusiones ya presentes en `.gitignore` y probar el filtro de logging antes de usar datos reales.
-- **Riesgo:** La verificación de fronteras se posponga y permita acoplamiento → **Mitigación:** `import-linter` se configura en TASK-02 y se ejecuta desde la primera ronda de código.
+- **Riesgo:** Los huecos H-01 a H-05 cambien el esquema en fases posteriores → **Mitigación:** la migración inicial fija catálogos y campos comunes; los cambios de extracto se añaden en una migración nueva en la fase correspondiente.
+- **Riesgo:** Secretos o datos reales entren en el historial de git → **Mitigación:** exclusiones verificadas en `.gitignore` y filtro `RedactingFilter` probado antes de usar datos reales.
+- **Riesgo:** Acoplamiento de UI con modelos o Web3 → **Mitigación:** 2 contratos de `import-linter` ejecutados con `uv run lint-imports`.
 
 ### Capas
 
 | Archivo o ruta | Capa | Llama a |
 | --- | --- | --- |
-| `src/crypto_manager/ui/dashboard.py`, `notebooks/dashboard.ipynb` | Presentación y raíz de composición | Servicios de `operations`, `documents`, `taxation` |
-| `src/crypto_manager/operations/`, `reconciliation/`, `taxation/`, `documents/`, `backup/`, `reports/` | Aplicación y reglas de negocio | `repositories/`, `models/`, integraciones por interfaz |
+| `src/crypto_manager/ui/dashboard.py`, `notebooks/dashboard.ipynb` | Presentación y raíz de composición | Servicios de `operations`, `documents`, `backup`, `reports`; `session_scope` |
+| `src/crypto_manager/operations/`, `documents/`, `backup/`, `reports/` | Aplicación y reglas de negocio | `repositories/`, `models/`, `config/` |
+| `src/crypto_manager/reconciliation/`, `taxation/`, `banking/`, `blockchain/` | Integraciones y módulos de fases pendientes | `config/`, `models/` (según contratos) |
 | `src/crypto_manager/repositories/`, `database/`, `models/`, `migrations/` | Repositorios y modelo de datos | `config/`, `models/types.py` |
-| `src/crypto_manager/banking/`, `blockchain/` | Integraciones aisladas | `config/`, `models/` |
-| `src/crypto_manager/models/types.py`, `config/constants.py` | Shared | Ninguna |
-| `src/crypto_manager/config/` | Platform | Shared |
+| `src/crypto_manager/config/` | Configuración y platform | `models/types.py` |
 
 ### Traducción a tests
 
 - **Escenario 1: Documentación inicial completa** → Comprobación de concepto
-- **Escenario 2: Esquema y migración inicial** → `tests/infrastructure/test_migrations.py::test_alembic_upgrade_crea_17_tablas_y_constraints`
-- **Escenario 3: Registro y lectura desde el cuaderno** → `tests/e2e/test_fundacion_notebook.py::test_registrar_y_leer_operacion`
-- **Escenario 4: Fronteras de capas** → `uv run lint-imports` → `tests/architecture/test_boundaries.py::test_import_linter_sin_incumplimientos`
-- **Escenario 5: Aislamiento local y de secretos** → `tests/infrastructure/test_gitignore_y_logging.py::test_secretos_y_datos_fuera_de_git_y_logs`
-- **CB-01** → `tests/application/test_registrar_operacion.py::test_importe_invalido_devuelve_validation`
-- **CB-02** → `tests/application/test_registrar_operacion.py::test_hash_duplicado_devuelve_conflict`
-- **CB-03** → `tests/infrastructure/test_repositories.py::test_fk_inexistente_revierte_transaccion`
-- **CB-04** → `tests/infrastructure/test_migrations.py::test_originales_y_audit_log_solo_insercion`
-- **CB-05** → Comprobación de concepto
+- **Escenario 2: Esquema y migración inicial** → `tests/test_models.py::test_metadatos_tienen_17_tablas_con_fk_indices_y_unicidades`, `tests/test_models.py::test_utc_datetime_guarda_iso_utc_z_y_devuelve_aware_utc`, `tests/test_models.py::test_columnas_financieras_son_numeric_y_no_float`; comando `uv run alembic upgrade head`
+- **Escenario 3: Tablero funcional** → `tests/test_ui.py::test_build_dashboard_devuelve_tab_con_8_pestanas_y_controles`, `tests/test_ui.py::test_callbacks_actualizacion_funcionan_con_bd_temporal`; ejecución de `notebooks/dashboard.ipynb`
+- **Escenario 4: Fronteras de capas** → `uv run lint-imports` (2 contratos kept, 0 broken)
+- **Escenario 5: Aislamiento local y de secretos** → `tests/test_config.py::test_env_example_existe_y_no_contiene_secretos`, `tests/test_config.py::test_redacting_filter_oculta_tokens_y_secretos_en_log`
+- **CB-01** → `tests/test_operations.py::test_schemas_rechazan_float`, `tests/test_exports_and_backup.py::test_export_operations_conserva_decimal_e_ids`
+- **CB-02** → `tests/test_documents.py::test_upload_rechaza_entradas_invalidas`, `tests/test_documents.py::test_upload_rechaza_tamano_superior_al_maximo`, `tests/test_documents.py::test_resolve_path_rechaza_rutas_absolutas_y_traversal`
+- **CB-03** → `tests/test_documents.py::test_delete_document_exige_confirmacion_y_deja_auditoria`
+- **CB-04** → `tests/test_exports_and_backup.py::test_restore_sin_confirm_falla_y_no_modifica_datos`, `tests/test_exports_and_backup.py::test_restore_rechaza_zip_manipulado_sin_destruir_datos`
+- **CB-05** → `tests/test_config.py::test_valida_usdc_nativo_rechaza_bridged_y_desconocidos`
+- **CB-06** → `tests/test_operations.py::test_update_operation_conserva_original_y_deja_before_after`, `tests/test_operations.py::test_cash_service_movimientos_saldo_decimal_y_auditoria`
 
 ### Comprobación de concepto
 
 - **Documento:** `README.md`, `AGENTS.md`, `docs/CONSTITUTION.md`
-  - **Tiene que decir:** qué hace la aplicación, cómo se instala y se arranca JupyterLab en `127.0.0.1` con token, qué documentos responden a cada pregunta y el estado de las fases.
-  - **Código:** `src/crypto_manager/config/settings.py`, `src/crypto_manager/ui/dashboard.py`
+  - **Tiene que decir:** qué hace la aplicación, cómo se instala y arranca JupyterLab en `127.0.0.1` con token, qué documentos responden a cada pregunta, la base jurídica declarada y el estado real de las fases.
+  - **Código:** `src/crypto_manager/config/settings.py`, `src/crypto_manager/ui/dashboard.py`, `notebooks/dashboard.ipynb`
 - **Documento:** `docs/ARCHITECTURE.md`
-  - **Tiene que decir:** las capas, los invariantes de frontera, los flujos de datos, la herramienta `import-linter` y su comando, y el verbo de lectura `obtener`.
-  - **Código:** `pyproject.toml`, `src/crypto_manager/ui/dashboard.py`
+  - **Tiene que decir:** capas según los 2 contratos de `import-linter`, `session_scope` como raíz de composición, nombres reales de operaciones, vocabulario previsto marcado como tal, y flujos de fases pendientes sin afirmar que existen.
+  - **Código:** `pyproject.toml`, `src/crypto_manager/ui/dashboard.py`, `src/crypto_manager/operations/service.py`
 - **Documento:** `docs/ERD.md`
-  - **Tiene que decir:** el diagrama Mermaid, las 17 tablas con tipos `Decimal`, índices, FKs y constraints únicas, y la política de no borrar registros financieros originales.
-  - **Código:** `src/crypto_manager/models/entities.py`, `migrations/`
+  - **Tiene que decir:** diagrama Mermaid y 17 tablas idénticas a `entities.py` y la migración `238fe829d9b3`, `UTCDateTime`, `created_at`, precisión `Numeric`, y corrección con `UPDATE` y `audit_log` `before`/`after`.
+  - **Código:** `src/crypto_manager/models/entities.py`, `migrations/versions/238fe829d9b3_initial_schema.py`
 - **Documento:** `docs/IMPLEMENTATION-PLAN.md`
-  - **Tiene que decir:** las fases 1 a 6 en orden, con entregables, criterios de aceptación y tests, siendo la fase 1 fundación más notebook funcional.
-  - **Código:** `notebooks/dashboard.ipynb`
+  - **Tiene que decir:** Fase 1 implementada y verificada (70 tests, 2 contratos, notebook ejecutable, migración sobre base limpia) y fases 2 a 6 como pendientes, con Fase 2 = Blockchain y Fase 3 = Banca.
+  - **Código:** `tests/*.py`, `notebooks/dashboard.ipynb`
 - **Documento:** `docs/DEPENDENCIES.md` y `docs/ZERO-COST-AUDIT.md`
-  - **Tiene que decir:** licencia, versión mínima, propósito y ausencia de cuenta, API key y pago de cada dependencia e integración, con los límites verificados de Revolut Open Banking, Base, Polygon y Frankfurter.
-  - **Código:** `pyproject.toml`, `requirements.txt`
+  - **Tiene que decir:** versiones mínimas iguales a `pyproject.toml`, licencias, ausencia de cuenta/API key/pago, límites verificados de Revolut Open Banking, Base, Polygon y Frankfurter, y que el guardado de bloques en `sync_history` es diseño de Fase 2.
+  - **Código:** `pyproject.toml`, `requirements.txt`, `.env.example`
 - **Documento:** `docs/SECURITY.md`
-  - **Tiene que decir:** arranque local con token, almacenamiento privado de documentos, validación de tipo y tamaño, path traversal, sin secretos en logs ni cuadernos, backups, confirmación de borrado, auditoría, read-only blockchain, sin credenciales bancarias, prohibición de IA externa y criterio RGPD/LOPDGDD orientativo.
-  - **Código:** `src/crypto_manager/config/logging.py`, `.gitignore`
+  - **Tiene que decir:** permisos `0700`/`0600`, `RedactingFilter` para credenciales (sin redactar importes ni rutas aún), cabecera mágica solo para PDF/JPEG/PNG, baja confirmada, restauración verificada por manifiesto y cabecera SQLite, y ausencia de bloqueo RGPD implementado.
+  - **Código:** `src/crypto_manager/config/logging.py`, `src/crypto_manager/documents/service.py`, `src/crypto_manager/backup/service.py`
 - **Documento:** `docs/ASSUMPTIONS.md`
-  - **Tiene que decir:** los huecos H-01 a H-07, las consultas legales CL-01 a CL-03 y las fuentes oficiales verificadas, sin presentar los huecos como decisiones cerradas.
+  - **Tiene que decir:** H-06 y H-07 resueltos, huecos H-01 a H-05 y consultas legales CL-01 a CL-03 abiertos, sin rastros del forge en la prosa.
   - **Código:** `src/crypto_manager/models/entities.py`
 
 ### Estilo
@@ -197,15 +197,15 @@ No aplica (no existe `docs/STYLE.md`; se aplica `say-it-straight` y prosa en esp
 
 ### Ronda 1
 
-Fundación del proyecto, configuración, dominio base y esquema SQLite versionado. Incluye los contratos de `import-linter` y las entradas de `.gitignore`. Entrega verificable: `alembic upgrade head` y `uv run lint-imports`.
+Configuración local, `UTCDateTime`, esquema de 17 tablas y migración `238fe829d9b3`, 2 contratos de `import-linter` y exclusiones de `.gitignore`. Verificado con `uv run alembic upgrade head` y `uv run lint-imports`.
 
 ### Ronda 2
 
-Puertos, repositorios SQLAlchemy y casos de uso `registrar_operacion` y `obtener_operaciones`, con fachada de aplicación y traducción de errores. Entrega verificable: tests unitarios y de integración de aplicación e infraestructura.
+`DomainError`, esquemas Pydantic, `record_audit`, servicios de operaciones/efectivo, documentos, exportación y respaldo/restauración. Verificado con la suite de `tests/`.
 
 ### Ronda 3
 
-Presentación ipywidgets en `src/crypto_manager/ui/dashboard.py`, `notebooks/dashboard.ipynb` y filtro de logging sin secretos. Entrega verificable: el cuaderno registra y lee una operación con asiento en `audit_log` y sin exponer secretos.
+Tablero ipywidgets de 8 pestañas en `ui/dashboard.py`, `notebooks/dashboard.ipynb` y logging con `RedactingFilter`. Verificado con `tests/test_ui.py` y ejecución del cuaderno en local.
 
 ## Tasks
 
@@ -217,19 +217,19 @@ Presentación ipywidgets en `src/crypto_manager/ui/dashboard.py`, `notebooks/das
 
 ### Fase 2: Implementación
 
-- [ ] **TASK-02:** Mantener `pyproject.toml`, `.gitignore`, `src/crypto_manager/config/` y `src/crypto_manager/models/types.py`, añadir los contratos de `import-linter` y verificar los 17 modelos SQLAlchemy con la migración inicial de Alembic en `migrations/`
+- [ ] **TASK-02:** Crear `pyproject.toml`, `alembic.ini`, `migrations/`, configuración y logging de `src/crypto_manager/config/`, `models/types.py`, `models/entities.py` y los 2 contratos de `import-linter`
   - **Agente:** `code-developer`
   - **Ronda:** 1
-- [ ] **TASK-03:** Implementar puertos, repositorios SQLAlchemy, fachada y casos de uso `registrar_operacion` y `obtener_operaciones`, con inmutabilidad de originales, `audit_log` y traducción de errores de dominio
+- [ ] **TASK-03:** Implementar `operations/errors.py`, `schemas.py`, `service.py`, `repositories/audit.py`, `documents/service.py`, `backup/service.py` y `reports/exporter.py`, con `Decimal`, `audit_log` `before`/`after` y confirmación de borrado
   - **Agente:** `code-developer`
   - **Ronda:** 2
-- [ ] **TASK-04:** Implementar `src/crypto_manager/ui/dashboard.py` y `notebooks/dashboard.ipynb` como raíz de composición, con validación de forma, mensajes de error legibles y salida sin secretos
+- [ ] **TASK-04:** Implementar `ui/dashboard.py` y `notebooks/dashboard.ipynb` como raíz de composición con `session_scope`, validación de forma y salida de errores mediante `redact_text`
   - **Agente:** `code-developer`
   - **Ronda:** 3
 
 ### Fase 3: Verificación
 
-- [ ] **TASK-05:** Escribir y ejecutar la suite completa de la fase 1 (`uv run pytest` y `uv run lint-imports`), cubriendo los escenarios y casos de borde de la spec
+- [ ] **TASK-05:** Ejecutar la suite de 70 tests (`uv run pytest`), `uv run lint-imports` y `uv run alembic upgrade head`, y comprobar el cuaderno ejecutable
   - **Agente:** `code-tester`
 - [ ] **TASK-06:** Al cerrar el bloque, actualizar la documentación desfasada; si no la hay, marcar la task sin editar
   - **Agente:** `concept-developer`

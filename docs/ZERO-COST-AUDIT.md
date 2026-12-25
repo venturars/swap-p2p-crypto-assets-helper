@@ -1,6 +1,6 @@
 # Auditoría de coste recurrente €0
 
-Objetivo: coste recurrente objetivo de **€0/mes**. Ninguna dependencia ni integración de la aplicación requiere suscripción, cuenta de usuario, API key de pago ni servicio hosted. La tabla siguiente cubre todas las dependencias de `docs/DEPENDENCIES.md` y todos los accesos externos previstos.
+Coste recurrente: **€0/mes**. Ninguna dependencia ni integración de la aplicación requiere suscripción, cuenta de usuario, API key de pago ni servicio hosted. La tabla siguiente cubre todas las dependencias de `docs/DEPENDENCIES.md` y todos los accesos externos previstos.
 
 ## Dependencias locales
 
@@ -44,7 +44,7 @@ La documentación oficial de Revolut restringe el acceso a la Open Banking API a
 
 Los límites documentados son: como máximo **4 peticiones de información de cuenta en 24 horas por cuenta, endpoint y consentimiento** en el régimen AISP, y acceso a transacciones de más de **90 días solo durante los primeros 5 minutos tras autorizar el consentimiento (SCA)**; pasado ese plazo solo se devuelven los últimos 90 días: <https://developer.revolut.com/docs/guides/build-banking-apps/usage-and-limits>.
 
-No existe una solución gratuita y legalmente conforme verificada para conectar una cuenta **Revolut Personal España** a una aplicación propia sin licencia de TPP. Servicios intermedios como `open-banking.io` ofrecen acceso sin certificados a Revolut Personal a **3 €/mes por la primera cuenta y 1 €/mes por cada cuenta adicional**, con IVA incluido (<https://open-banking.io/en/how-billing-works>, <https://open-banking.io/en/banks/es-revolut>): **no se usan**, porque rompen el objetivo €0 y añaden un tercero al tratamiento de datos.
+No existe una solución gratuita y legalmente conforme verificada para conectar una cuenta **Revolut Personal España** a una aplicación propia sin licencia de TPP. Servicios intermedios como `open-banking.io` ofrecen acceso sin certificados a Revolut Personal a **3 €/mes por la primera cuenta y 1 €/mes por cada cuenta adicional**, con IVA incluido (<https://open-banking.io/en/how-billing-works>, <https://open-banking.io/en/banks/es-revolut>): **no se usan**, porque rompen el coste €0/mes y añaden un tercero al tratamiento de datos.
 
 **Alternativa elegida:** importación manual de extractos CSV/XLSX exportados desde Revolut, sin credenciales bancarias y con conservación del fichero original y hash en `import_batches`.
 
@@ -75,7 +75,7 @@ Para mantener el coste en €0/mes, la configuración permite sustituir el endpo
 1. Otro RPC público sin clave de los listados en la documentación oficial de cada red (por ejemplo `https://polygon.publicnode.com` o `https://polygon.drpc.org` en Polygon).
 2. Un nodo propio local (por ejemplo un cliente Ethereum/Polygon o un nodo Base en el equipo del titular), sin coste de suscripción y con control del historial.
 
-La sincronización guarda el bloque último completado en `sync_history`, de modo que un fallo del RPC no pierde datos ni obliga a pagar un proveedor: se reanuda cuando el endpoint esté disponible o se haya cambiado la configuración.
+Diseño previsto para la Fase 2: la sincronización guardará el bloque último completado en `sync_history` y en `checkpoint`, de modo que un fallo del RPC no obligue a pagar un proveedor y se pueda reanudar al cambiar de endpoint. En Fase 1 `sync_history` existe en el esquema pero todavía no se escribe: `SYNC_ON_STARTUP` está reservado para esas futuras sincronizaciones.
 
 ## Resumen
 
@@ -87,6 +87,6 @@ La sincronización guarda el bloque último completado en `sync_history`, de mod
 | RPC Base y Polygon públicos | €0 |
 | FX histórico (Frankfurter o introducción manual) | €0 |
 | Servicios de pago, SaaS, hosted DB o cloud | No contratados |
-| **Total objetivo** | **€0/mes** |
+| **Total** | **€0/mes** |
 
 Costes puntuales ajenos a la aplicación (electricidad, disco, conexión a internet o la propia cuenta bancaria del titular) no se incluyen en el coste recurrente de software.

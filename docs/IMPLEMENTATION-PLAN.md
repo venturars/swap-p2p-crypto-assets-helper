@@ -1,161 +1,103 @@
 # Plan de implementación
 
-La implementación sigue seis fases secuenciales. Cada fase entrega algo utilizable y verificable antes de pasar a la siguiente. Toda fase respeta el mapa de capas de `docs/ARCHITECTURE.md` y el esquema de `docs/ERD.md`.
+La implementación consta de seis fases. La Fase 1 está implementada y verificada sobre `staging`; las fases 2 a 6 son trabajo pendiente y sus entregables se describen en futuro. El orden responde a una regla: primero el almacén y la interfaz mínima, después las entradas de datos, luego la conciliación y por último el cálculo fiscal.
 
-El orden obedece a una regla: primero el almacén y la interfaz mínima, después las entradas de datos, luego la valoración y por último el cálculo fiscal. No se calculan eventos fiscales sobre datos cuya procedencia no esté registrada y auditada.
+## Fase 1 — Fundación y notebook funcional (implementada y verificada)
 
-Correspondencia con el árbol presente: las rutas de diseño `src/presentation`, `src/application`, `src/domain`, `src/infrastructure` y `src/platform` se materializan en `src/crypto_manager/{ui,operations,reconciliation,taxation,documents,backup,reports,repositories,database,models,banking,blockchain,config}`, las migraciones Alembic viven en `migrations/` y el cuaderno de arranque en `notebooks/dashboard.ipynb`. El mapa vigente está en `docs/ARCHITECTURE.md`.
+**Entregables reales**
 
-## Fase 1 — Fundación y notebook funcional
+- `pyproject.toml` con Python `>=3.12`, dependencias y extra `dev` (`pytest`, `import-linter`), 2 contratos de `import-linter` y configuración de `pytest`; `requirements.txt` y `.env.example`.
+- `alembic.ini` en la raíz, `migrations/env.py` y `migrations/versions/238fe829d9b3_initial_schema.py` con las 17 tablas de `docs/ERD.md`, `UTCDateTime` (`String(40)` ISO-8601 UTC `Z`), `created_at` en todas las tablas, `Numeric(20,2)` EUR, `Numeric(38,6)` USDC y `Numeric(20,10)` tipos.
+- `src/crypto_manager/config/settings.py`, `constants.py` y `logging.py`: ajustes desde `.env`, direcciones nativas de USDC y `RedactingFilter`/`redact_text` para credenciales.
+- `src/crypto_manager/models/base.py`, `types.py` y `entities.py`; `database/session.py` con `PRAGMA foreign_keys=ON`, `journal_mode=WAL` y `session_scope`; `repositories/audit.py` con `record_audit`.
+- `src/crypto_manager/operations/errors.py` (`DomainError`, `NotFoundError` y las clases previstas para fases futuras), `schemas.py` (Pydantic v2 con rechazo de `float`) y `service.py` (`create_operation`, `update_operation`, `link_bank_transaction`, `link_blockchain_transaction`, `get_operation`, `list_operations`, `add_movement`, `update_movement`, `cash_balance`, `list_movements`, `dashboard_summary`).
+- `src/crypto_manager/documents/service.py` (carga, validación, vista previa, asociación, baja confirmada, inventario), `backup/service.py` (ZIP con manifiesto y hashes), `reports/exporter.py` (CSV/XLSX con `Decimal` como texto).
+- `src/crypto_manager/ui/dashboard.py` con `build_dashboard`: 8 pestañas (4 operativas y 4 informativas de fases pendientes, sin datos simulados) y `notebooks/dashboard.ipynb` como raíz de composición.
+- `tests/conftest.py` y `tests/test_*.py` planos: **70 tests** recogidos.
 
-**Objetivo.** Dejar un entorno local instalable, un esquema SQLite versionado con Alembic, la frontera de capas verificable y un cuaderno JupyterLab que arranca, escribe y lee datos reales.
+**Verificación realizada**
 
-**Entregables, en orden**
+- `uv run alembic upgrade head` crea el esquema sobre una base limpia sin `-c`.
+- `uv run pytest`: 70 tests en verde (configuración, 17 tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
+- `uv run lint-imports`: 2 contratos kept, 0 broken.
+- `notebooks/dashboard.ipynb` ejecutable en `127.0.0.1` con token.
 
-1. `pyproject.toml` con Python `>=3.12`, dependencias de `docs/DEPENDENCIES.md`, sección `[tool.importlinter]` y configuración de `pytest`.
-2. `src/crypto_manager/config/settings.py` y `logging.py` (rutas locales, token desde entorno, RPC configurables, redacción de secretos).
-3. Catálogo de errores con `kind` y validaciones `Decimal` en `src/crypto_manager/operations/` y `src/crypto_manager/models/types.py`.
-4. Modelos SQLAlchemy 2.x de las 17 tablas en `src/crypto_manager/models/entities.py` y migración inicial Alembic en `migrations/`.
-5. Repositorios de `operations`, `audit_log` y catálogos base en `src/crypto_manager/repositories/`.
-6. Servicios `OperationService`, `AccountingService` y `CashService` en `src/crypto_manager/operations/service.py`, con esquemas Pydantic.
-7. `src/crypto_manager/ui/dashboard.py` con formulario y tabla ipywidgets; `notebooks/dashboard.ipynb` como raíz de composición.
+**Pendiente de fases posteriores:** importación bancaria y escrituras en `import_batches`/`bank_transactions`/`sync_history` (Fase 3), sincronización on-chain y `wallets`/`blockchain_transactions` (Fase 2), motor de conciliación (Fase 4), cálculo de `tax_lots`/`tax_events` y tipos de cambio (Fase 5), y bloqueo RGPD, cifrado de copias, `PRAGMA integrity_check` y mapeo de `code` en la UI (Fase 6).
 
-**Criterios de aceptación**
+## Fase 2 — Blockchain (pendiente)
 
-- `uv sync` (o `pip install -e ".[dev]"`) instala el proyecto sin cuentas ni claves externas.
-- `alembic upgrade head` crea las 17 tablas con FKs, índices y constraints únicas de `docs/ERD.md`; `PRAGMA foreign_keys=ON` está activo en cada conexión.
-- `uv run jupyter lab --ip=127.0.0.1 --port=8888` sirve solo en loopback con token o contraseña; el cuaderno `notebooks/dashboard.ipynb` registra una operación de prueba, la lee y muestra su asiento de `audit_log` sin imprimir secretos.
-- `uv run lint-imports` pasa con los contratos de capas configurados.
-- Los importes se almacenan como `Decimal`; ningún campo monetario usa `float`.
+**Objetivo.** Registrar carteras propias y transferencias USDC nativas de Base y Polygon PoS mediante RPC público de solo lectura.
 
-**Tests**
+**Entregables previstos**
 
-- Unitarios de dominio: validación de `Decimal`, fechas y códigos de error (`pytest`, sin dobles).
-- Unitarios de aplicación con *fakes* en memoria: `registrar_operacion` y `obtener_operaciones`, incluidos `VALIDATION` y `CONFLICT` por duplicado.
-- Integración de infraestructura contra SQLite efímero: migración `upgrade head`, FKs, constraints únicas, idempotencia y traducción de errores a códigos del catálogo.
-- Contrato de presentación: `widgets.py` valida forma y llama solo a la fachada de aplicación.
-- Arquitectura: `uv run lint-imports`.
-- Punta a punta: `tests/e2e/test_fundacion_notebook.py` ejecuta el flujo del cuaderno sobre una base temporal.
-
-## Fase 2 — Importación bancaria, efectivo y documentos
-
-**Objetivo.** Incorporar los datos reales del titular con trazabilidad, sin credenciales bancarias y sin borrar originales.
-
-**Entregables**
-
-- Adaptadores `src/crypto_manager/banking/revolut_statements.py` con detección de cabeceras CSV/XLSX, normalización de fechas e importes y cálculo de `hash_fila`.
-- `registrar_importacion` en aplicación: valida el lote, aplica idempotencia por `(fuente, sha256)` y por `hash_fila`, y escribe `import_batches`, `bank_transactions` y `audit_log` en una transacción.
-- Registro de `cash_movements` y `counterparties` desde el cuaderno `02_efectivo.ipynb`.
-- `archivar_documento` en `src/crypto_manager/documents/service.py`: almacenamiento en `private_documents/<uuid>.<ext>`, validación por cabecera de bytes, tamaño máximo 10 MB, comprobación de path traversal y metadatos en `documents`.
-- `notebooks/03_documentos.ipynb`.
+- Registro y validación de `wallets` y `tokens` a partir de `config/constants.py` (Base 8453, `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`; Polygon 137, `0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359`), rechazando USDbC y contratos no nativos.
+- Cliente `blockchain/rpc.py` con Web3.py sobre HTTP, timeout, reintentos acotados, `eth_getLogs` del evento `Transfer` y lotes de bloques.
+- Escritura de `blockchain_transactions` (con `raw_payload`, `confirmation_status`, `reorged_at`) y `sync_history` (con `checkpoint`, `start_block`, `end_block`); uso futuro de `SYNC_ON_STARTUP`.
+- Pestaña Wallets del tablero con datos reales.
 
 **Criterios de aceptación**
 
-- Un CSV/XLSX exportado de Revolut se importa y sus filas se ven en `bank_transactions`; reimportar el mismo fichero no duplica filas y devuelve el lote existente.
-- Una fila mal formada rechaza el lote o la fila según la política declarada, deja constancia en `import_batches.detalle_errores` y no escribe datos parciales.
-- Los ficheros con extensión engañosa (por ejemplo PDF renombrado a `.png`) o superiores al límite se rechazan; una ruta con `../` nunca escapa de `private_documents/`.
-- Ningún IBAN completo, contraseña ni token bancario aparece en base de datos, logs o cuadernos.
+- La sincronización respeta la unicidad `(chain_id, tx_hash, log_index)`, convierte `uint256` de 6 decimales a `Decimal` y reanuda desde el último bloque completado.
+- Sin firma, sin `eth_sendRawTransaction` y sin claves privadas; ante fallo del RPC se registra `error_summary` saneado y se permite configurar otro endpoint público o un nodo local.
 
-**Tests**
+**Tests previstos:** decodificación de `Transfer`, reanudación y errores con dobles del cliente RPC, e integración sobre JSON-RPC simulado sin red pública.
 
-- Unitarios: normalización de importes y fechas, detección de MIME por cabecera, comprobación de rutas.
-- Aplicación con *fakes*: idempotencia de lote y de fila, errores `VALIDATION` y `CONFLICT`.
-- Integración: importación de un CSV/XLSX de muestra sobre SQLite y verificación de `import_batches`, `bank_transactions` y `audit_log`.
-- Presentación: validación de tamaño y tipo antes de invocar el caso de uso.
+## Fase 3 — Banca (pendiente)
 
-## Fase 3 — Sincronización on-chain de solo lectura
+**Objetivo.** Importar extractos CSV/XLSX de Revolut España sin credenciales bancarias, conservando los originales.
 
-**Objetivo.** Registrar transferencias USDC nativas de Base y Polygon PoS sin claves privadas ni envío de transacciones.
+**Entregables previstos**
 
-**Entregables**
-
-- `src/crypto_manager/blockchain/rpc.py` y `networks.py` con Web3.py sobre HTTP, timeout, reintentos acotados y lista configurable de RPC por `chain_id` (Base `8453`: `https://mainnet.base.org`; Polygon `137`: `https://polygon.drpc.org`), más alternativa de nodo local.
-- `src/crypto_manager/blockchain/`: consulta `eth_getLogs` del evento `Transfer` para el contrato USDC de cada red, desde el bloque configurado en `sync_history` hasta `latest` por lotes acotados.
-- `sincronizar_cadena` en aplicación y `notebooks/04_blockchain.ipynb`.
+- Implementación de `banking/revolut_statements.py` sobre la interfaz `BankProvider` de `banking/base.py`, normalización de columnas tras resolver H-01 y manejo de `import_batches`, `bank_accounts`, `counterparties` y `bank_transactions`.
+- Detección de duplicados por `fingerprint` y `(account_id, provider_tx_id)`, conservación de `raw_payload` y del fichero original.
+- Pestaña Banca del tablero con saldos reales en `AccountingService.dashboard_summary` (hoy `eur_revolut_balance` es `Decimal("0.00")`).
 
 **Criterios de aceptación**
 
-- La sincronización inserta eventos en `blockchain_transactions` y una fila en `sync_history` con bloques leídos y estado.
-- Repetir la sincronización del mismo rango no duplica eventos gracias a `(chain_id, tx_hash, log_index)`.
-- Si el RPC público falla o limita peticiones, el caso de uso devuelve error `EXTERNO` con el estado `PARCIAL` o `ERROR` y permite reanudar desde el último bloque completado.
-- No existe en el repositorio ninguna llamada a `eth_sendRawTransaction`, firma ni lectura de clave privada.
+- Un extracto de muestra se importa sin duplicados al repetirlo; las filas rechazadas no dejan escrituras parciales y `summary_json` documenta el resultado.
+- Sin IBAN completo, sin contraseñas bancarias y sin acceso a Open Banking (requiere TPP eIDAS/OBIE).
 
-**Tests**
+**Tests previstos:** normalización de importes/fechas, idempotencia de lote y fila, constraints únicas y traza en `audit_log`.
 
-- Unitarios: decodificación de `Transfer`, conversión de `uint256` con 6 decimales a `Decimal`, selección de cartera propia.
-- Aplicación con *fake* de cliente RPC: reanudación por bloques, idempotencia y error `EXTERNO`.
-- Integración: cliente Web3.py contra un RPC simulado local con respuestas JSON-RPC fijas, sin red pública en CI.
-- Arquitectura: `uv run lint-imports`.
+## Fase 4 — Conciliación (pendiente)
 
-## Fase 4 — Tipos de cambio, operaciones y conciliación
+**Objetivo.** Vincular operaciones con movimientos bancarios, de efectivo y on-chain mediante `payments` y los campos `operation_id`.
 
-**Objetivo.** Valorar en euros y vincular cada operación con sus liquidaciones reales.
+**Entregables previstos**
 
-**Entregables**
-
-- Cliente FX configurable (`fx_rate_source`, `fx_rate_provider`): consulta `https://api.frankfurter.dev/v2/rate/usd/eur?providers=ecb` con fecha opcional, caché en `exchange_rates` y sin clave.
-- `obtener_tipo_cambio` y `valorar_en_euros`: si no hay tipo para la fecha, exigen introducción manual (`fuente = MANUAL`); nunca inventan un valor.
-- `conciliar_operacion`: vincula `operations` con `payments` y los movimientos de `bank_transactions`, `cash_movements` o `blockchain_transactions`; detecta duplicados y descuadres.
-- `notebooks/05_operaciones.ipynb`.
+- `reconciliation/engine.py`: sugerencias por importe `Decimal`, fecha y contraparte, confirmación manual y reglas de unicidad.
+- Vinculaciones auditadas sin destruir `raw_payload` ni los originales importados.
+- Pestaña Conciliación del tablero.
 
 **Criterios de aceptación**
 
-- Toda operación tiene `valor_eur` y `gasto_eur` en `Decimal`, con la fuente del tipo de cambio registrada en `exchange_rates`.
-- La aplicación funciona sin red si los tipos se introducen manualmente o ya están cacheados.
-- Un movimiento ya vinculado a una operación no puede vincularse a otra; un descuadre produce `CONFLICT` o `INTEGRIDAD` y no escribe.
-- La conciliación queda registrada en `audit_log`.
+- Un movimiento ya vinculado no se asigna a otra operación; los descuadres se muestran sin sugerencias inventadas.
 
-**Tests**
+**Tests previstos:** sugerencias, rechazo de doble vinculación y auditoría `before`/`after`.
 
-- Unitarios: conversión y redondeo con `Decimal`, validación de moneda y fecha.
-- Aplicación con *fakes*: tipo ausente, tipo manual, doble vinculación y descuadre.
-- Integración: caché de `exchange_rates` y consulta simulada al cliente HTTP sin red pública.
+## Fase 5 — Fiscalidad e informes (pendiente)
 
-## Fase 5 — Lotes fiscales e informe para revisión profesional
+**Objetivo.** Calcular lotes y eventos orientativos del IRPF español para revisión de un profesional cualificado.
 
-**Objetivo.** Calcular ganancias y pérdidas patrimoniales del IRPF para que un profesional cualificado revise la información.
+**Entregables previstos**
 
-**Entregables**
-
-- `calcular_lotes_fiscales`: construye `tax_lots` por adquisición y consume por FIFO en cada transmisión de activos homogéneos (Manual Práctico IRPF 2025; DGT V1149-18 y V1604-18).
-- `informar_ganancias`: genera `tax_events` por operación con ejercicio de `fecha_entrega`, gastos de adquisición y transmisión, y desglose de lotes en `detalle_lotes`.
-- Aviso informativo sobre la regla de recompra del art. 33.5.e LIRPF, sin aplicarla automáticamente hasta resolver la consulta legal recogida en `docs/ASSUMPTIONS.md`.
-- Exportación a XLSX (`openpyxl`) y CSV en local para revisión, sin presentación de declaraciones ni generación de modelos 172/173/721.
-- `notebooks/06_fiscalidad.ipynb`.
+- `taxation/engine.py`: lotes FIFO sobre `tax_lots` y eventos en `tax_events`, con `methodology`, `explanation` JSON y `review_status`; imputación al ejercicio de `occurred_at`, gastos y conversión EUR con `exchange_rates` (Frankfurter/BCE o tipo manual).
+- Pestaña Fiscalidad del tablero y exportación para revisión; sin presentación de declaraciones ni modelos 172/173/721.
 
 **Criterios de aceptación**
 
-- Ventas parciales de USDC adquiridas en fechas y precios distintos consumen primero los lotes más antiguos (FIFO) y dejan `cantidad_disponible` coherente.
-- El ejercicio asignado a cada evento es el de `fecha_entrega`, con independencia de `fecha_liquidacion`.
-- Los gastos directamente relacionados se descuentan del resultado; la suma de lotes consumidos coincide con la cantidad transmitida.
-- El informe muestra aviso de revisión profesional y no contiene campos de presentación telemática.
+- Ventas parciales consumen primero los lotes más antiguos, `remaining_quantity` no es negativo y `gain_loss_eur` usa `Decimal`.
+- Sin tipo de cambio para la fecha se exige valor manual y se guarda la fuente; no se inventa ningún valor.
 
-**Tests**
+**Tests previstos:** FIFO con varias adquisiciones, permutas, gastos, imputación temporal y error por tipo ausente.
 
-- Unitarios de dominio, sin dobles: FIFO con tres adquisiciones y dos ventas parciales, permuta, imputación temporal, gastos y redondeo `Decimal`.
-- Aplicación con *fakes*: regeneración de lotes, idempotencia y error `INTEGRIDAD` si falta el tipo de cambio.
-- Integración: persistencia de `tax_lots` y `tax_events` en SQLite y exportación XLSX/CSV con tipos y columnas esperadas.
+## Fase 6 — Hardening (parcial; cierre pendiente)
 
-## Fase 6 — Seguridad, respaldo y cierre
+**Base ya implementada en Fase 1:** `RedactingFilter` para credenciales, `.gitignore`, permisos `0700`/`0600`, confirmación explícita de borrado de documentos y restauración, y respaldo verificado por manifiesto y hashes.
 
-**Objetivo.** Verificar las medidas de `docs/SECURITY.md` y cerrar la auditoría de coste €0.
+**Pendiente**
 
-**Entregables**
-
-- Filtro de logging (`RedactingFilter`) que excluye secretos e importes de operaciones; comprobación de que `.env`, `data/`, `private_documents/`, `backups/` y `.ipynb_checkpoints/` están en `.gitignore`.
-- Confirmación explícita antes de cualquier borrado de ficheros o bloqueo de datos personales, con asiento en `audit_log`.
-- Procedimiento local de copia de seguridad y restauración de `data/app.db` y `private_documents/`, sin destino cloud.
-- `docs/ZERO-COST-AUDIT.md` revisado frente a las dependencias y RPC realmente instalados y configurados.
-- `notebooks/07_respaldo_y_auditoria.ipynb` y pruebas extremo a extremo del flujo completo con datos de muestra.
-
-**Criterios de aceptación**
-
-- `uv run pytest` pasa íntegro, incluidos `uv run lint-imports` y los tests de seguridad (path traversal, tamaño, MIME, ausencia de secretos en logs).
-- El arranque de JupyterLab falla o exige token si se intenta sin autenticación; no hay opción `--no-token` ni `--ip=0.0.0.0` en los comandos documentados.
-- La copia y restauración local recuperan el esquema, las filas y los hashes de `documents` y `audit_log`.
-- La auditoría de coste registra €0/mes para cada dependencia e integración usada y documenta los límites de los RPC públicos.
-
-**Tests**
-
-- Seguridad: path traversal, MIME falso, tamaño excedido, filtro de logs, confirmación de borrado.
-- Punta a punta: importación CSV → conciliación → valoración → lotes → informe → respaldo y restauración sobre datos de muestra.
+- Bloqueo de datos personales y asientos de bloqueo/exportación, ligados a H-05 y CL-01.
+- Redacción de importes y rutas absolutas en logs y mapeo de `DomainError.code` a mensajes en la UI.
+- `PRAGMA integrity_check` y comprobación de `audit_log` en la restauración; cifrado del ZIP de respaldo.
+- Revisión final de la auditoría €0/mes con todas las integraciones activas.
