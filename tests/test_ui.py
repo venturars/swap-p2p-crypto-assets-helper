@@ -89,7 +89,7 @@ def test_callbacks_actualizacion_funcionan_con_bd_temporal(
     assert any("300.00" in w.value for w in _walk(tab) if isinstance(w, widgets.HTML))
 
     _by_description(tab, widgets.Text, "EUR").value = "120.50"
-    _by_description(tab, widgets.Text, "USDC").value = "120.500000"
+    _by_description(tab, widgets.Text, "Cantidad").value = "120.500000"
     _by_description(tab, widgets.Text, "Descripción").value = "Alta desde el tablero"
     _button(tab, "Dar de alta").click()
     session.expire_all()

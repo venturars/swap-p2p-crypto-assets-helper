@@ -11,8 +11,9 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from crypto_manager.config.constants import CHAIN_BASE, CHAIN_POLYGON, DISPLAY_TZ
+from crypto_manager.config.constants import ASSET_USDC, CHAIN_BASE, CHAIN_POLYGON, DISPLAY_TZ
 from crypto_manager.models import (
+    Asset,
     BankTransaction,
     BlockchainTransaction,
     CashMovement,
@@ -26,6 +27,7 @@ from crypto_manager.operations.schemas import (
     CashMovementCreate,
     CashMovementUpdate,
     OperationCreate,
+    _normalize_operation_type,
     OperationUpdate,
 )
 from crypto_manager.repositories.audit import record_audit
@@ -135,7 +137,9 @@ class OperationService:
 
         stmt = select(Operation)
         if operation_type:
-            stmt = stmt.where(Operation.operation_type == operation_type)
+            stmt = stmt.where(
+                Operation.operation_type == _normalize_operation_type(operation_type)
+            )
         if status:
             stmt = stmt.where(Operation.status == status)
         if date_from is not None:
@@ -237,33 +241,50 @@ class CashService:
 
 
 class AccountingService:
-    """Resumen contable del tablero; Fase 1 sin saldo bancario importado."""
+    """Resumen contable del tablero por activo y red; Fase 1 sin saldo bancario importado."""
 
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def _usdc_balance(self, chain_id: int) -> Decimal:
+    def list_assets(self) -> list[Asset]:
+        """Devuelve los activos económicos registrados, ordenados por código."""
+        return list(self.session.scalars(select(Asset).order_by(Asset.code)))
+
+    def _asset_balances(self) -> dict[str, dict[int, Decimal]]:
+        """Calcula saldos confirmados por código de activo y chain_id en Decimal."""
         rows = self.session.execute(
-            select(BlockchainTransaction.direction, BlockchainTransaction.amount_usdc)
+            select(Asset.code, BlockchainTransaction.chain_id, BlockchainTransaction.direction, BlockchainTransaction.amount)
+            .join(BlockchainTransaction, BlockchainTransaction.asset_id == Asset.id)
             .join(Wallet, BlockchainTransaction.wallet_id == Wallet.id)
             .where(
-                BlockchainTransaction.chain_id == chain_id,
                 BlockchainTransaction.confirmation_status == "confirmed",
                 BlockchainTransaction.reorged_at.is_(None),
                 Wallet.is_own_wallet.is_(True),
             )
         ).all()
-        total = Decimal("0.000000")
-        for direction, amount in rows:
+        balances: dict[str, dict[int, Decimal]] = {}
+        for code, chain_id, direction, amount in rows:
+            by_chain = balances.setdefault(code, {})
             value = Decimal(amount)
-            total += value if direction == "incoming" else -value
-        return total
+            by_chain[chain_id] = by_chain.get(chain_id, Decimal(0)) + (
+                value if direction == "incoming" else -value
+            )
+        return balances
 
     def dashboard_summary(self) -> dict[str, Any]:
-        """Devuelve saldos y contadores del mes en Europe/Madrid usando Decimal."""
+        """Devuelve saldos por activo, totales y contadores del mes en Europe/Madrid."""
         cash_balance = CashService(self.session).cash_balance()
-        base_balance = self._usdc_balance(CHAIN_BASE)
-        polygon_balance = self._usdc_balance(CHAIN_POLYGON)
+        by_asset = self._asset_balances()
+        crypto_balances = {
+            code: {
+                "by_chain": dict(sorted(networks.items())),
+                "total": sum(networks.values(), Decimal(0)),
+            }
+            for code, networks in sorted(by_asset.items())
+        }
+        usdc_networks = by_asset.get(ASSET_USDC, {})
+        base_balance = usdc_networks.get(CHAIN_BASE, Decimal(0))
+        polygon_balance = usdc_networks.get(CHAIN_POLYGON, Decimal(0))
         total_usdc = base_balance + polygon_balance
 
         tz = ZoneInfo(DISPLAY_TZ)
@@ -304,6 +325,7 @@ class AccountingService:
             "usdc_base_balance": base_balance,
             "usdc_polygon_balance": polygon_balance,
             "total_usdc_holdings": total_usdc,
+            "crypto_balances": crypto_balances,
             "operations_this_month": operations_this_month,
             "unmatched_movements": {
                 "bank_transactions": unmatched_bank,

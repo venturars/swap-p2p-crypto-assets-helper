@@ -54,7 +54,7 @@ def _seed_data(services: SimpleNamespace, session: Session) -> tuple[Operation, 
             operation_type="buy_usdc_eur",
             occurred_at=datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
             eur_amount=Decimal("1234.56"),
-            usdc_amount=Decimal("987654.123456"),
+            crypto_amount=Decimal("987654.123456"),
             exchange_rate=Decimal("0.9234000000"),
             description="Operación de exportación",
         )
@@ -88,9 +88,9 @@ def test_export_operations_conserva_decimal_e_ids(
     row = rows[0]
     assert row["id"] == op.id
     assert row["eur_amount"] == "1234.56"
-    assert row["usdc_amount"] == "987654.123456"
+    assert row["crypto_amount"] == "987654.123456"
     assert row["exchange_rate"] == "0.9234000000"
-    assert "e" not in str(row["usdc_amount"]).lower()
+    assert "e" not in str(row["crypto_amount"]).lower()
     assert "tax_classification" in row
     assert "counterparty_id" in row
 

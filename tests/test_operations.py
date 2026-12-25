@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from crypto_manager.models import (
+    Asset,
     AuditLog,
     BankAccount,
     BankTransaction,
@@ -36,7 +37,7 @@ def _operation_data(**overrides: object) -> OperationCreate:
         "status": "pending",
         "occurred_at": datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
         "eur_amount": Decimal("250.75"),
-        "usdc_amount": Decimal("250.750000"),
+        "crypto_amount": Decimal("250.750000"),
         "description": "Compra P2P de pruebas",
     }
     payload.update(overrides)
@@ -73,6 +74,7 @@ def _seed_bank_transaction(session: Session) -> BankTransaction:
 
 
 def _seed_blockchain_transaction(session: Session) -> BlockchainTransaction:
+    asset = Asset(code="USDC_NATIVE", name="USDC nativo", asset_type="crypto", decimals=6)
     token = Token(
         chain_id=8453,
         contract_address="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
@@ -87,7 +89,9 @@ def _seed_blockchain_transaction(session: Session) -> BlockchainTransaction:
         chain_id=8453,
         network="base",
     )
-    session.add_all([token, wallet])
+    session.add_all([asset, token, wallet])
+    session.flush()
+    token.asset_id = asset.id
     session.flush()
     tx = BlockchainTransaction(
         chain_id=8453,
@@ -96,9 +100,10 @@ def _seed_blockchain_transaction(session: Session) -> BlockchainTransaction:
         block_number=42,
         block_timestamp=datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
         token_id=token.id,
+        asset_id=asset.id,
         wallet_id=wallet.id,
         direction="incoming",
-        amount_usdc=Decimal("250.750000"),
+        amount=Decimal("250.750000"),
     )
     session.add(tx)
     session.flush()
@@ -115,8 +120,8 @@ def test_create_operation_genera_uuid_guarda_decimal_y_audita(
     assert loaded is not None
     assert isinstance(loaded.eur_amount, Decimal)
     assert loaded.eur_amount == Decimal("250.75")
-    assert isinstance(loaded.usdc_amount, Decimal)
-    assert loaded.usdc_amount == Decimal("250.750000")
+    assert isinstance(loaded.crypto_amount, Decimal)
+    assert loaded.crypto_amount == Decimal("250.750000")
     entries = _audits(session, "operation", op.id)
     assert len(entries) == 1
     assert entries[0].action == "create"
@@ -335,3 +340,50 @@ def test_accounting_dashboard_summary_claves_saldos_y_contadores(
         "bank_transactions": 0,
         "blockchain_transactions": 0,
     }
+
+
+
+def test_saldo_por_acto_y_red_soporta_multiples_activos_y_18_decimales(
+    services: SimpleNamespace, session: Session
+) -> None:
+    from crypto_manager.config.constants import ASSET_USDC
+
+    seed_tx = _seed_blockchain_transaction(session)
+    otro = Asset(code="OTRO_TOKEN", name="Otro activo", asset_type="crypto", decimals=18)
+    otro_token = Token(
+        chain_id=1,
+        contract_address="0x" + "c" * 40,
+        original_address="0x" + "c" * 40,
+        symbol="OTRO",
+        decimals=18,
+        is_native_usdc=False,
+    )
+    wallet = Wallet(
+        address="0x" + "3" * 40,
+        display_address="0x" + "3" * 40,
+        chain_id=1,
+        network="ethereum",
+        label="Otra red",
+    )
+    session.add_all([otro, otro_token, wallet])
+    session.flush()
+    otro_token.asset_id = otro.id
+    session.flush()
+    session.add(
+        BlockchainTransaction(
+            chain_id=1,
+            tx_hash="0x" + "e" * 64,
+            log_index=0,
+            block_number=1,
+            block_timestamp=datetime(2026, 6, 10, tzinfo=timezone.utc),
+            token_id=otro_token.id,
+            asset_id=otro.id,
+            wallet_id=wallet.id,
+            direction="incoming",
+            amount=Decimal("0.123456789012345678"),
+        )
+    )
+    session.commit()
+    summary = services.accounting.dashboard_summary()
+    assert summary["crypto_balances"][ASSET_USDC]["total"] == Decimal("250.750000")
+    assert summary["crypto_balances"]["OTRO_TOKEN"]["total"] == Decimal("0.123456789012345678")

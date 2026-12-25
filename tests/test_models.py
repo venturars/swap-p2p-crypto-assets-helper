@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from crypto_manager.banking.base import BankProvider
 from crypto_manager.banking.revolut_statements import RevolutStatementProvider
 from crypto_manager.models import (
+    Asset,
     Base,
     BlockchainTransaction,
     CashMovement,
@@ -23,6 +24,7 @@ from crypto_manager.models import (
     Wallet,
     to_madrid,
 )
+from crypto_manager.models.types import ExactDecimal
 from crypto_manager.operations.schemas import OperationCreate
 from crypto_manager.operations.service import OperationService
 
@@ -123,14 +125,14 @@ def test_utc_datetime_guarda_iso_utc_z_y_devuelve_aware_utc(engine: Engine, sess
     ("table", "column"),
     [
         ("operations", "eur_amount"),
-        ("operations", "usdc_amount"),
+        ("operations", "crypto_amount"),
         ("operations", "exchange_rate"),
         ("operations", "fee_eur"),
-        ("operations", "fee_usdc"),
+        ("operations", "fee_crypto"),
         ("payments", "amount_eur"),
         ("bank_transactions", "amount_eur"),
         ("cash_movements", "amount_eur"),
-        ("blockchain_transactions", "amount_usdc"),
+        ("blockchain_transactions", "amount"),
         ("tax_lots", "cost_basis_eur"),
         ("tax_lots", "quantity"),
         ("tax_events", "proceeds_eur"),
@@ -141,7 +143,7 @@ def test_utc_datetime_guarda_iso_utc_z_y_devuelve_aware_utc(engine: Engine, sess
 )
 def test_columnas_financieras_son_numeric_y_no_float(table: str, column: str) -> None:
     col = Base.metadata.tables[table].columns[column]
-    assert isinstance(col.type, Numeric)
+    assert isinstance(col.type, (Numeric, ExactDecimal))
     assert not isinstance(col.type, Float)
 
 
@@ -161,7 +163,7 @@ def test_decimal_exacto_tras_leer_de_sqlite(session: Session) -> None:
             operation_type="sell_usdc_cash",
             occurred_at=datetime(2026, 3, 1, 8, 0, tzinfo=timezone.utc),
             eur_amount=Decimal("1234.56"),
-            usdc_amount=Decimal("1000.123456"),
+            crypto_amount=Decimal("1000.123456"),
             exchange_rate=Decimal("0.9234000000"),
         )
     )
@@ -170,16 +172,18 @@ def test_decimal_exacto_tras_leer_de_sqlite(session: Session) -> None:
     assert loaded is not None
     assert isinstance(loaded.eur_amount, Decimal)
     assert loaded.eur_amount == Decimal("1234.56")
-    assert loaded.usdc_amount == Decimal("1000.123456")
+    assert loaded.crypto_amount == Decimal("1000.123456")
 
 
-def _seed_wallet_and_token(session: Session) -> tuple[Token, Wallet]:
+def _seed_wallet_and_token(session: Session) -> tuple[Asset, Token, Wallet]:
+    asset = Asset(code="USDC_NATIVE", name="USDC nativo", asset_type="crypto", decimals=6)
     token = Token(
         chain_id=8453,
         contract_address="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
         original_address="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
         symbol="USDC",
         decimals=6,
+        asset_id=None,
         is_native_usdc=True,
     )
     wallet = Wallet(
@@ -188,9 +192,11 @@ def _seed_wallet_and_token(session: Session) -> tuple[Token, Wallet]:
         chain_id=8453,
         network="base",
     )
-    session.add_all([token, wallet])
+    session.add_all([asset, token, wallet])
     session.flush()
-    return token, wallet
+    token.asset_id = asset.id
+    session.flush()
+    return asset, token, wallet
 
 
 def test_constraint_unica_wallet_chain_address(session: Session) -> None:
@@ -208,7 +214,7 @@ def test_constraint_unica_wallet_chain_address(session: Session) -> None:
 
 
 def test_constraint_unica_blockchain_tx_chain_hash_log(session: Session) -> None:
-    token, wallet = _seed_wallet_and_token(session)
+    asset, token, wallet = _seed_wallet_and_token(session)
     kwargs = {
         "chain_id": 8453,
         "tx_hash": "0x" + "a" * 64,
@@ -216,12 +222,13 @@ def test_constraint_unica_blockchain_tx_chain_hash_log(session: Session) -> None
         "block_number": 100,
         "block_timestamp": datetime(2026, 3, 1, tzinfo=timezone.utc),
         "token_id": token.id,
+        "asset_id": asset.id,
         "wallet_id": wallet.id,
         "direction": "incoming",
-        "amount_usdc": Decimal("10.000000"),
+        "amount": Decimal("10.000000"),
     }
     session.add(BlockchainTransaction(**kwargs))
-    session.add(BlockchainTransaction(**{**kwargs, "amount_usdc": Decimal("20.000000")}))
+    session.add(BlockchainTransaction(**{**kwargs, "amount": Decimal("20.000000")}))
     with pytest.raises(IntegrityError):
         session.flush()
     session.rollback()

@@ -62,6 +62,23 @@ class UTCDateTime(TypeDecorator):
         return as_utc(parsed)
 
 
+class ExactDecimal(TypeDecorator):
+    """Guarda Decimal como cadena exacta en SQLite, sin pasar por float."""
+
+    impl = String(64)
+    cache_ok = True
+
+    def process_bind_param(self, value: Decimal | str | None, dialect: Any) -> str | None:
+        if value is None:
+            return None
+        return format(value if isinstance(value, Decimal) else Decimal(str(value)), "f")
+
+    def process_result_value(self, value: str | Decimal | None, dialect: Any) -> Decimal | None:
+        if value is None:
+            return None
+        return value if isinstance(value, Decimal) else Decimal(str(value))
+
+
 def json_serializer(obj: Any) -> str:
     """Serializa Decimal, datetime, date, UUID y Enum a cadena para auditoría."""
     if isinstance(obj, Decimal):

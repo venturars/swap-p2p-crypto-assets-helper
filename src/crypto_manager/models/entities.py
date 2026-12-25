@@ -23,7 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from crypto_manager.models.base import Base
-from crypto_manager.models.types import UTCDateTime, utcnow
+from crypto_manager.models.types import ExactDecimal, UTCDateTime, utcnow
 
 
 class Asset(Base):
@@ -35,7 +35,6 @@ class Asset(Base):
     asset_type: Mapped[str] = mapped_column(String(32), nullable=False)
     decimals: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
     economic_group: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    is_native_usdc: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     tokens: Mapped[list[Token]] = relationship(back_populates="asset")
@@ -108,9 +107,9 @@ class Operation(Base):
         Index("ix_operations_operation_type", "operation_type"),
         Index("ix_operations_status", "status"),
         CheckConstraint("eur_amount IS NULL OR eur_amount >= 0", name="eur_amount_non_negative"),
-        CheckConstraint("usdc_amount IS NULL OR usdc_amount >= 0", name="usdc_amount_non_negative"),
+        CheckConstraint("crypto_amount IS NULL OR crypto_amount >= 0", name="crypto_amount_non_negative"),
         CheckConstraint("fee_eur IS NULL OR fee_eur >= 0", name="fee_eur_non_negative"),
-        CheckConstraint("fee_usdc IS NULL OR fee_usdc >= 0", name="fee_usdc_non_negative"),
+        CheckConstraint("fee_crypto IS NULL OR fee_crypto >= 0", name="fee_crypto_non_negative"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -118,10 +117,11 @@ class Operation(Base):
     status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     eur_amount: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
-    usdc_amount: Mapped[Decimal | None] = mapped_column(Numeric(38, 6), nullable=True)
+    crypto_amount: Mapped[Decimal | None] = mapped_column(ExactDecimal(64), nullable=True)
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id"), nullable=True)
     exchange_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
     fee_eur: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
-    fee_usdc: Mapped[Decimal | None] = mapped_column(Numeric(38, 6), nullable=True)
+    fee_crypto: Mapped[Decimal | None] = mapped_column(ExactDecimal(64), nullable=True)
     counterparty_id: Mapped[int | None] = mapped_column(ForeignKey("counterparties.id"), nullable=True)
     tax_classification: Mapped[str] = mapped_column(String(64), default="unclassified", nullable=False)
     tax_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -129,6 +129,7 @@ class Operation(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
+    asset: Mapped[Asset | None] = relationship()
     counterparty: Mapped[Counterparty | None] = relationship(back_populates="operations")
     payments: Mapped[list[Payment]] = relationship(back_populates="operation")
     bank_transactions: Mapped[list[BankTransaction]] = relationship(back_populates="operation")
@@ -241,7 +242,7 @@ class Wallet(Base):
     __tablename__ = "wallets"
     __table_args__ = (
         UniqueConstraint("chain_id", "address", name="uq_wallets_chain_address"),
-        CheckConstraint("network IN ('base', 'polygon')", name="network_valid"),
+        CheckConstraint("chain_id > 0", name="chain_id_positive"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -265,7 +266,7 @@ class BlockchainTransaction(Base):
         Index("ix_bctx_chain_block", "chain_id", "block_number"),
         Index("ix_bctx_wallet_id", "wallet_id"),
         Index("ix_bctx_block_timestamp", "block_timestamp"),
-        CheckConstraint("amount_usdc >= 0", name="amount_non_negative"),
+        CheckConstraint("amount >= 0", name="amount_non_negative"),
         CheckConstraint("direction IN ('incoming', 'outgoing')", name="direction_valid"),
     )
 
@@ -276,11 +277,12 @@ class BlockchainTransaction(Base):
     block_number: Mapped[int] = mapped_column(Integer, nullable=False)
     block_timestamp: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     token_id: Mapped[int] = mapped_column(ForeignKey("tokens.id"), nullable=False)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False)
     wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False)
     direction: Mapped[str] = mapped_column(String(16), nullable=False)
     from_address: Mapped[str | None] = mapped_column(String(42), nullable=True)
     to_address: Mapped[str | None] = mapped_column(String(42), nullable=True)
-    amount_usdc: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(ExactDecimal(64), nullable=False)
     confirmation_status: Mapped[str] = mapped_column(String(32), default="confirmed", nullable=False)
     confirmations: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     reorged_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
@@ -289,6 +291,7 @@ class BlockchainTransaction(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     token: Mapped[Token] = relationship(back_populates="blockchain_transactions")
+    asset: Mapped[Asset] = relationship()
     wallet: Mapped[Wallet] = relationship(back_populates="blockchain_transactions")
     operation: Mapped[Operation | None] = relationship(back_populates="blockchain_transactions")
     tax_lots: Mapped[list[TaxLot]] = relationship(back_populates="source_blockchain_tx")

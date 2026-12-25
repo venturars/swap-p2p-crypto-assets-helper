@@ -20,7 +20,7 @@ from crypto_manager.models.entities import (
     Token,
     Wallet,
 )
-from crypto_manager.models.types import UTCDateTime, as_utc, iso_utc, json_serializer, to_madrid, utcnow
+from crypto_manager.models.types import ExactDecimal, UTCDateTime, as_utc, iso_utc, json_serializer, to_madrid, utcnow
 
 __all__ = [
     "Base",

@@ -78,14 +78,21 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     # --- Operaciones ---
     op_type = widgets.Dropdown(
         options=[(t.value, t.value) for t in OperationType],
-        value=OperationType.BUY_USDC_EUR.value,
+        value=OperationType.BUY_CRYPTO_EUR.value,
         description="Tipo",
     )
+    with session_scope() as session:
+        available_assets = AccountingService(session).list_assets()
     op_date = widgets.DatePicker(description="Fecha", value=date.today())
     op_eur = widgets.Text(description="EUR", placeholder="0.00")
-    op_usdc = widgets.Text(description="USDC", placeholder="0.000000")
+    op_asset = widgets.Dropdown(
+        options=[(asset.code, asset.id) for asset in available_assets] or [("Sin activos", None)],
+        description="Activo",
+    )
+    op_crypto = widgets.Text(description="Cantidad", placeholder="0.000000")
     op_rate = widgets.Text(description="Cambio", placeholder="0.0000000000")
-    op_fee = widgets.Text(description="Comisión", placeholder="0.00")
+    op_fee = widgets.Text(description="Comisión EUR", placeholder="0.00")
+    op_fee_crypto = widgets.Text(description="Comisión activo", placeholder="0.000000")
     op_desc = widgets.Text(description="Descripción", placeholder="Concepto")
     op_counterparty = widgets.Text(description="Contraparte ID", placeholder="ID numérico")
     btn_op_create = widgets.Button(description="Dar de alta", button_style="success")
@@ -155,7 +162,8 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             "<tr>"
             f"<td>{_esc(o.id)}</td><td>{_esc(o.occurred_at)}</td>"
             f"<td>{_esc(o.operation_type)}</td><td>{_esc(o.status)}</td>"
-            f"<td>{_esc(o.eur_amount)}</td><td>{_esc(o.usdc_amount)}</td>"
+            f"<td>{_esc(o.eur_amount)}</td><td>{_esc(o.crypto_amount)}</td>"
+            f"<td>{_esc(o.asset_id)}</td>"
             f"<td>{_esc(o.tax_classification)}</td><td>{_esc(o.description)}</td>"
             "</tr>"
             for o in ops
@@ -163,7 +171,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         op_list.value = (
             "<table border='1' cellpadding='4'>"
             "<tr><th>ID</th><th>Fecha UTC</th><th>Tipo</th><th>Estado</th>"
-            "<th>EUR</th><th>USDC</th><th>Clasificación</th><th>Descripción</th></tr>"
+            "<th>EUR</th><th>Cantidad</th><th>Activo ID</th><th>Clasificación</th><th>Descripción</th></tr>"
             f"{rows}</table>"
         )
 
@@ -216,14 +224,25 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         """Recalcula todas las vistas desde los servicios de dominio."""
         with session_scope() as session:
             summary = AccountingService(session).dashboard_summary()
+            asset_rows = "".join(
+                "<tr>"
+                f"<td>{_esc(code)}</td>"
+                f"<td>{_esc(', '.join(f'{chain}: {_format_decimal(amount, 6)}' for chain, amount in info['by_chain'].items()) or '—')}</td>"
+                f"<td>{_format_decimal(info['total'], 6)}</td>"
+                "</tr>"
+                for code, info in summary["crypto_balances"].items()
+            )
+            asset_table = (
+                "<table border='1' cellpadding='4'>"
+                "<tr><th>Activo</th><th>Por red (chain_id: saldo)</th><th>Total</th></tr>"
+                f"{asset_rows}</table>"
+            ) if asset_rows else "<p>Sin movimientos on-chain registrados.</p>"
             dash_metrics.value = (
                 "<h4>Resumen (Fase 1)</h4>"
                 "<table border='1' cellpadding='4'>"
                 f"<tr><td>Saldo Revolut EUR</td><td>{_format_decimal(summary['eur_revolut_balance'])}"
                 " (importación en Fase 3)</td></tr>"
                 f"<tr><td>Saldo efectivo EUR</td><td>{_format_decimal(summary['eur_cash_balance'])}</td></tr>"
-                f"<tr><td>USDC Base</td><td>{_format_decimal(summary['usdc_base_balance'], 6)}</td></tr>"
-                f"<tr><td>USDC Polygon</td><td>{_format_decimal(summary['usdc_polygon_balance'], 6)}</td></tr>"
                 f"<tr><td>Total USDC nativo</td><td>{_format_decimal(summary['total_usdc_holdings'], 6)}</td></tr>"
                 f"<tr><td>Operaciones este mes (Europe/Madrid)</td>"
                 f"<td>{_esc(summary['operations_this_month'])}</td></tr>"
@@ -232,6 +251,8 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                 f"{_esc(summary['unmatched_movements']['blockchain_transactions'])}</td></tr>"
                 f"<tr><td>Última sincronización</td><td>{_esc(summary['last_sync_status'])}</td></tr>"
                 "</table>"
+                "<h4>Saldos por activo</h4>"
+                f"{asset_table}"
             )
             _render_ops(session)
             _render_cash(session)
@@ -257,9 +278,11 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                     operation_type=op_type.value,
                     occurred_at=_date_to_utc(op_date.value),  # type: ignore[arg-type]
                     eur_amount=_parse_decimal(op_eur.value, "EUR"),
-                    usdc_amount=_parse_decimal(op_usdc.value, "USDC"),
+                    crypto_amount=_parse_decimal(op_crypto.value, "Cantidad"),
+                    asset_id=op_asset.value,
                     exchange_rate=_parse_decimal(op_rate.value, "Tipo de cambio"),
-                    fee_eur=_parse_decimal(op_fee.value, "Comisión"),
+                    fee_eur=_parse_decimal(op_fee.value, "Comisión EUR"),
+                    fee_crypto=_parse_decimal(op_fee_crypto.value, "Comisión activo"),
                     counterparty_id=int(op_counterparty.value) if op_counterparty.value.strip() else None,
                     description=op_desc.value.strip() or None,
                 )
@@ -405,8 +428,8 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             _panel(
                 "Alta de operación",
                 widgets.HBox([op_type, op_date]),
-                widgets.HBox([op_eur, op_usdc, op_rate, op_fee]),
-                widgets.HBox([op_desc, op_counterparty]),
+                widgets.HBox([op_eur, op_asset, op_crypto, op_rate]),
+                widgets.HBox([op_fee, op_fee_crypto, op_desc, op_counterparty]),
                 btn_op_create,
                 op_out,
             ),

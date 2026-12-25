@@ -15,15 +15,29 @@ Direction = Literal["incoming", "outgoing"]
 
 
 class OperationType(str, Enum):
-    """Tipos de operación reconocidos."""
+    """Tipos de operación reconocidos, independientes del activo concreto."""
 
-    BUY_USDC_EUR = "buy_usdc_eur"
-    SELL_USDC_EUR = "sell_usdc_eur"
-    BUY_USDC_CASH = "buy_usdc_cash"
-    SELL_USDC_CASH = "sell_usdc_cash"
+    BUY_CRYPTO_EUR = "buy_crypto_eur"
+    SELL_CRYPTO_EUR = "sell_crypto_eur"
+    BUY_CRYPTO_CASH = "buy_crypto_cash"
+    SELL_CRYPTO_CASH = "sell_crypto_cash"
     INTERNAL_TRANSFER_WALLET = "internal_transfer_wallet"
     INTERNAL_TRANSFER_NETWORK = "internal_transfer_network"
     OTHER = "other"
+
+
+_LEGACY_OPERATION_TYPES = {
+    "buy_usdc_eur": "buy_crypto_eur",
+    "sell_usdc_eur": "sell_crypto_eur",
+    "buy_usdc_cash": "buy_crypto_cash",
+    "sell_usdc_cash": "sell_crypto_cash",
+}
+
+
+def _normalize_operation_type(value: object) -> object:
+    if isinstance(value, str):
+        return _LEGACY_OPERATION_TYPES.get(value, value)
+    return value
 
 
 def _no_float(value: object, field_name: str) -> object:
@@ -57,29 +71,35 @@ class OperationCreate(BaseModel):
     status: str = "pending"
     occurred_at: datetime
     eur_amount: Decimal | None = None
-    usdc_amount: Decimal | None = None
+    crypto_amount: Decimal | None = None
+    asset_id: int | None = None
     exchange_rate: Decimal | None = None
     fee_eur: Decimal | None = None
-    fee_usdc: Decimal | None = None
+    fee_crypto: Decimal | None = None
     counterparty_id: int | None = None
     tax_classification: str = "unclassified"
     tax_notes: str | None = None
     description: str | None = None
     notes: str | None = None
 
+    @field_validator("operation_type", mode="before")
+    @classmethod
+    def normalize_operation_type(cls, value: object) -> object:
+        return _normalize_operation_type(value)
+
     @field_validator(
-        "eur_amount", "usdc_amount", "exchange_rate", "fee_eur", "fee_usdc", mode="before"
+        "eur_amount", "crypto_amount", "exchange_rate", "fee_eur", "fee_crypto", mode="before"
     )
     @classmethod
     def reject_floats(cls, value: object, info: object) -> object:
         return _no_float(value, getattr(info, "field_name", "importe"))
 
-    @field_validator("eur_amount", "usdc_amount", "exchange_rate")
+    @field_validator("eur_amount", "crypto_amount", "exchange_rate")
     @classmethod
     def check_positive(cls, value: Decimal | None, info: object) -> Decimal | None:
         return _positive_decimal(value, getattr(info, "field_name", "importe"))
 
-    @field_validator("fee_eur", "fee_usdc")
+    @field_validator("fee_eur", "fee_crypto")
     @classmethod
     def check_non_negative(cls, value: Decimal | None, info: object) -> Decimal | None:
         return _non_negative_decimal(value, getattr(info, "field_name", "comisión"))
@@ -99,29 +119,35 @@ class OperationUpdate(BaseModel):
     status: str | None = None
     occurred_at: datetime | None = None
     eur_amount: Decimal | None = None
-    usdc_amount: Decimal | None = None
+    crypto_amount: Decimal | None = None
+    asset_id: int | None = None
     exchange_rate: Decimal | None = None
     fee_eur: Decimal | None = None
-    fee_usdc: Decimal | None = None
+    fee_crypto: Decimal | None = None
     counterparty_id: int | None = None
     tax_classification: str | None = None
     tax_notes: str | None = None
     description: str | None = None
     notes: str | None = None
 
+    @field_validator("operation_type", mode="before")
+    @classmethod
+    def normalize_operation_type(cls, value: object) -> object:
+        return _normalize_operation_type(value)
+
     @field_validator(
-        "eur_amount", "usdc_amount", "exchange_rate", "fee_eur", "fee_usdc", mode="before"
+        "eur_amount", "crypto_amount", "exchange_rate", "fee_eur", "fee_crypto", mode="before"
     )
     @classmethod
     def reject_floats(cls, value: object, info: object) -> object:
         return _no_float(value, getattr(info, "field_name", "importe"))
 
-    @field_validator("eur_amount", "usdc_amount", "exchange_rate")
+    @field_validator("eur_amount", "crypto_amount", "exchange_rate")
     @classmethod
     def check_positive(cls, value: Decimal | None, info: object) -> Decimal | None:
         return _positive_decimal(value, getattr(info, "field_name", "importe"))
 
-    @field_validator("fee_eur", "fee_usdc")
+    @field_validator("fee_eur", "fee_crypto")
     @classmethod
     def check_non_negative(cls, value: Decimal | None, info: object) -> Decimal | None:
         return _non_negative_decimal(value, getattr(info, "field_name", "comisión"))
