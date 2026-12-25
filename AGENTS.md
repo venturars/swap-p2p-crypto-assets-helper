@@ -13,7 +13,6 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Capas, invariantes de frontera, flujos de datos, decisiones y verificación de fronteras. |
 | [docs/ERD.md](docs/ERD.md) | Entidades, columnas, tipos Decimal, índices, FKs, constraints únicas y política de auditoría. |
 | [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) | Fases 1 a 6, entregables, criterios de aceptación, tests y orden de implementación. |
-| [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | Dependencias, licencias, versiones mínimas, propósito y ausencia de cuentas o pagos. |
 | [docs/SECURITY.md](docs/SECURITY.md) | Seguridad local, Jupyter en loopback, documentos, secretos, borrado, respaldos y criterio RGPD/LOPDGDD orientativo. |
 | [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) | Supuestos, huecos pendientes de respuesta, consultas legales y fuentes oficiales verificadas. |
 | [docs/tree.md](docs/tree.md) | Estructura del proyecto. |

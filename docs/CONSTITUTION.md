@@ -23,7 +23,7 @@ Ofrecer al titular una herramienta local para consolidar sus activos EUR/USDC (R
 
 ## Principios
 
-- Todo dato y ejecución permanece en el equipo del titular; las dependencias y los RPC previstos son de código abierto o públicos y no generan suscripción (ver `docs/DEPENDENCIES.md`).
+- Todo dato y ejecución permanece en el equipo del titular; las dependencias y los RPC previstos son de código abierto o públicos y no generan suscripción (ver `pyproject.toml` y `requirements.txt`).
 - Los importes y cantidades se representan con `Decimal`; está prohibido `float` en datos financieros, esquemas de entrada y exportación.
 - Las correcciones se registran con `UPDATE` sobre la fila, `updated_at` y un asiento `audit_log` con `before_json` y `after_json`; se conservan `raw_payload`, las importaciones originales y los ficheros cargados. El borrado de documentos exige confirmación explícita.
 - La UI no importa modelos ORM ni Web3; las integraciones externas quedan aisladas y son de solo lectura, y las fronteras se verifican con `import-linter`.

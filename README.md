@@ -2,7 +2,7 @@
 
 Aplicación local-first para gestionar EUR/USDC personales.
 
-La interfaz principal es JupyterLab con ipywidgets, sobre Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic, Pandas, Web3.py, Pydantic, python-dotenv, Pytest, openpyxl e import-linter. Pandas y Web3.py están declarados para fases posteriores. Ver [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
+La interfaz principal es JupyterLab con ipywidgets, sobre Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic, Pandas, Web3.py, Pydantic, python-dotenv, Pytest, openpyxl e import-linter. Pandas y Web3.py están declarados para fases posteriores..
 
 ## Requisitos
 
@@ -42,7 +42,6 @@ uv run alembic upgrade head  # migraciones 238fe829d9b3, b7c4e91a2d05 y c2f8a10b
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — capas, invariantes, flujos y verificación de fronteras.
 - [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación, 17 tablas, 3 migraciones y política de auditoría.
 - [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) — fases 1 a 6, criterios de aceptación y tests.
-- [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) — dependencias, licencias y versiones mínimas.
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.
 - [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) — supuestos, huecos, consultas legales y fuentes oficiales.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.
