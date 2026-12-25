@@ -9,11 +9,9 @@
 | 5 · Fiscalidad e informes          | Pendiente                     | FIFO, lotes, eventos IRPF, tipos EUR/USD y exportación para revisión profesional                                                                                                                                                                                                            |
 | 6 · Hardening                      | Parcial (base en Fase 1)      | Logging con redacción de credenciales, `.gitignore`, permisos restrictivos, confirmación de borrado y respaldo verificado; restan bloqueo RGPD, `PRAGMA integrity_check`, mapeo de códigos de error, cifrado de copias y revisión final                                                     |
 
-Antes de implementar las fases 2 a 5 deben resolverse los huecos y consultas legales de [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md).
 
 `docs/IMPLEMENTATION-PLAN.md` es un fichero temporal de trabajo: cuando todas las fases de esta tabla quedan marcadas como *Implementada*, al construir el tablero (`build_dashboard`) se elimina automáticamente junto con sus enlaces en `README.md` y `AGENTS.md`.
 
-Supuestos S-01 a S-06 confirmados por el titular el 2026-12-25 y retirados de `docs/ASSUMPTIONS.md`. Ese documento queda limitado a huecos y consultas legales abiertas y se eliminará cuando se cierren.
 
 H-01 cerrado el 2026-12-25: el titular quiere lectura autónoma de Revolut sin descargar extractos. Verificado en fuentes oficiales que Enable Banking ofrece acceso gratuito a cuentas propias vinculadas (sin contrato ni eIDAS propio), es AISP registrado ante FIN-FSA e integra Revolut ES personal (`REVOLT21`, consentimiento hasta 180 días). Límites PSD2: 4 lecturas en segundo plano cada 24 h y, tras la ventana inicial de consentimiento, historial de 90 días.
 
@@ -23,10 +21,10 @@ H-03 cerrado el 2026-12-25: valoración con tipo de cambio EUR/USD de Frankfurte
 
 H-04 cerrado el 2026-12-25: USDC en Base y USDC en Polygon PoS son **activos diferentes** a efectos fiscales. `VERIFIED_CONTRACTS` asigna códigos distintos (`USDC_BASE`, `USDC_POLYGON`), de modo que los lotes FIFO y las ganancias se calculan por separado; `assets.economic_group` permite agruparlos solo con fines informativos.
 
-H-05, H-06 y H-07 cerrados el 2026-12-25: no se prevén menores de 14 años, no se almacena NIF de contrapartes, el token permanece en `.env` y las rutas privadas siguen excluidas del repositorio. CL-01 queda resuelta el 2026-12-25; `docs/ASSUMPTIONS.md` queda reducido a consultas legales y fuentes oficiales.
 
 H-05 confirmado el 2026-12-25: los datos de contrapartes se limitan a un alias elegido por el titular y sin NIF (`CounterpartyService.register_alias` rechaza DNI/NIE), sin menores de 14 años previstos. La base jurídica para datos de terceros en payloads originales se resolvió en CL-01.
 
 CL-01 resuelta el 2026-12-25 (orientativo, no certificación): «no informar a nadie» es posible mientras opere la exclusión del RGPD por actividad exclusivamente personal o doméstica (art. 2.2.c y considerando 18; persona física sin conexión profesional/comercial, sin cesiones ni exposición pública) y `counterparties` se limite a alias sin datos identificativos. Si el tratamiento de terceros se sujetase al Reglamento, la base coherente sería 6.1.f con ponderación (considerando 47) y omitir el art. 14 solo sería defendible conforme a 14.5.b con valoración concreta y medidas protectoras, o 14.5.c con norma expresa; 6.1.a y 6.1.b no sirven para terceros. Fuentes: EUR-Lex CELEX 32016R0679, LOPDGDD 11.3 y guía orientativa de protección de datos.
 
 CL-02 resuelta el 2026-12-25: el titular adopta el criterio de que vender criptoactivos a pérdidas y recomprarlos **sí computa la pérdida** (art. 33.5.f/g LIRPF no menciona criptomonedas; criterio divulgativo de Sergi Andrés, ver fuente en la issue), con recompra que abre lote fiscal nuevo. Condiciones: operación real, precio de mercado, trazabilidad, documentación, lógica económica y sin simulación (art. 16 Ley 58/2003). Configurable con `TAX_REPURCHASE_RULE=allow_loss|defer_loss`; el cálculo efectivo llega en Fase 5.
+

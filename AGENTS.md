@@ -14,7 +14,6 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 | [docs/ERD.md](docs/ERD.md) | Entidades, columnas, tipos Decimal, índices, FKs, constraints únicas y política de auditoría. |
 | [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) | Fases 1 a 6, entregables, criterios de aceptación, tests y orden de implementación. |
 | [docs/SECURITY.md](docs/SECURITY.md) | Seguridad local, Jupyter en loopback, documentos, secretos, borrado, respaldos y criterio RGPD/LOPDGDD orientativo. |
-| [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) | Huecos pendientes, consultas legales y fuentes oficiales verificadas. |
 | [docs/tree.md](docs/tree.md) | Estructura del proyecto. |
 | [docs/status.md](docs/status.md) | Estado de las fases. |
 
@@ -29,7 +28,7 @@ La verificación de fronteras de capas vive en `docs/ARCHITECTURE.md` (`uv run l
 
 ## Cómo se trabaja
 
-Las fases se ejecutan en orden y cada una entrega un resultado verificable antes de pasar a la siguiente. El código se organiza en `src/crypto_manager/` con cadena UI → servicios/repositorios → modelos/base de datos e integraciones aisladas (`banking/`, `blockchain/`), con `notebooks/dashboard.ipynb` como raíz de composición. Los datos reales y `.env` permanecen en local y no se versionan. JupyterLab se arranca solo en `127.0.0.1` con token o contraseña. Los huecos de `docs/ASSUMPTIONS.md` se resuelven antes de implementar la fase que bloquean.
+Las fases se ejecutan en orden y cada una entrega un resultado verificable antes de pasar a la siguiente. El código se organiza en `src/crypto_manager/` con cadena UI → servicios/repositorios → modelos/base de datos e integraciones aisladas (`banking/`, `blockchain/`), con `notebooks/dashboard.ipynb` como raíz de composición. Los datos reales y `.env` permanecen en local y no se versionan. JupyterLab se arranca solo en `127.0.0.1` con token o contraseña.
 
 ## Idioma
 
