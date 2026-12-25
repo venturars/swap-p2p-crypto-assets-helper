@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 import html
-from datetime import date, datetime, time, timezone
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import ipywidgets as widgets
+from sqlalchemy.orm import Session
 
-from crypto_manager.config.logging import redact_text
 from crypto_manager.accounting.fx import FrankfurterFxClient, quote_commission
+from crypto_manager.config.logging import redact_text
 from crypto_manager.config.plan_lifecycle import cleanup_completed_plan
 from crypto_manager.config.settings import Settings, get_settings
-from contextlib import contextmanager
-
 from crypto_manager.database.session import ensure_schema
-from sqlalchemy.orm import Session
 from crypto_manager.documents.service import DocumentService
 from crypto_manager.operations.schemas import (
     CashMovementCreate,
@@ -24,7 +23,13 @@ from crypto_manager.operations.schemas import (
     OperationType,
     OperationUpdate,
 )
-from crypto_manager.operations.service import AccountingService, BankSyncService, CashService, OperationService, WalletService
+from crypto_manager.operations.service import (
+    AccountingService,
+    BankSyncService,
+    CashService,
+    OperationService,
+    WalletService,
+)
 
 
 def _parse_decimal(text: str, field: str, *, required: bool = False) -> Decimal | None:
@@ -43,8 +48,8 @@ def _date_to_utc(value: date | datetime | None) -> datetime | None:
     if value is None:
         return None
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    return datetime.combine(value, time.min, tzinfo=timezone.utc)
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    return datetime.combine(value, time.min, tzinfo=UTC)
 
 
 def _format_decimal(value: Decimal, places: int = 2) -> str:
@@ -262,10 +267,14 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                 for code, info in summary["crypto_balances"].items()
             )
             asset_table = (
-                "<table border='1' cellpadding='4'>"
-                "<tr><th>Activo</th><th>Por red (chain_id: saldo)</th><th>Total</th></tr>"
-                f"{asset_rows}</table>"
-            ) if asset_rows else "<p>Sin movimientos on-chain registrados.</p>"
+                (
+                    "<table border='1' cellpadding='4'>"
+                    "<tr><th>Activo</th><th>Por red (chain_id: saldo)</th><th>Total</th></tr>"
+                    f"{asset_rows}</table>"
+                )
+                if asset_rows
+                else "<p>Sin movimientos on-chain registrados.</p>"
+            )
             dash_metrics.value = (
                 "<h4>Resumen (Fase 1)</h4>"
                 "<table border='1' cellpadding='4'>"
@@ -312,7 +321,9 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                     fee_eur=_parse_decimal(op_fee.value, "Comisión EUR"),
                     fee_crypto=_parse_decimal(op_fee_crypto.value, "Comisión activo"),
                     commission_pct=_parse_decimal(op_commission_pct.value, "Comisión %"),
-                    counterparty_id=int(op_counterparty.value) if op_counterparty.value.strip() else None,
+                    counterparty_id=int(op_counterparty.value)
+                    if op_counterparty.value.strip()
+                    else None,
                     description=op_desc.value.strip() or None,
                 )
                 created = OperationService(session).create_operation(data)
@@ -329,7 +340,9 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                 eur = _parse_decimal(op_eur.value, "EUR")
                 if eur is not None:
                     quote = quote_commission(
-                        eur, result["rate"], _parse_decimal(op_commission_pct.value, "Comisión %"),
+                        eur,
+                        result["rate"],
+                        _parse_decimal(op_commission_pct.value, "Comisión %"),
                         settings=settings,
                     )
                     op_crypto.value = str(quote["net_asset"])

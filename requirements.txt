@@ -16,3 +16,4 @@ pycryptodome==3.24.1
 tzdata==2026.6; sys_platform == "win32"
 pytest==8.4.2
 import-linter==2.18
+ruff==0.15.7

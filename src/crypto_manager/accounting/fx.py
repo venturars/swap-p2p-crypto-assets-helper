@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import requests
@@ -18,9 +18,7 @@ from crypto_manager.operations.errors import DomainError, ExternalError
 _AMOUNT_QUANT = Decimal("0.000001")
 
 
-def resolve_commission_pct(
-    override: Decimal | None, settings: Settings
-) -> Decimal:
+def resolve_commission_pct(override: Decimal | None, settings: Settings) -> Decimal:
     """Devuelve la comisión de la operación o la global por defecto."""
     pct = settings.default_commission_pct if override is None else override
     if not (Decimal(0) <= pct < Decimal(1)):

@@ -36,6 +36,7 @@ JupyterLab, SQLAlchemy, Pydantic y Web3.py se tratan como capas exteriores: el n
 
 ## Intensidad y organización
 
+- Linter y formateador: `ruff==0.15.7` (MIT, sin cuenta ni clave), configurado en `pyproject.toml` con `select = ["E4", "E7", "E9", "F", "I", "UP", "B"]`, línea 100 y exclusión de migraciones autogeneradas y cuadernos; comandos `uv run ruff check .` y `uv run ruff format --check .`.
 - Intensidad: completa. Hay reglas de negocio verificables: validación `Decimal` y signos, saldos con `Decimal`, contraintes únicas, auditoría `before`/`after`, confirmación de borrado y verificación de integridad de respaldos.
 - Organización: un único paquete `src/crypto_manager` dividido por subdominios, con dependencia siempre hacia `repositories`/`database`/`models`/`config` y sin ciclos.
 - Nombres de archivo: `snake_case`; un servicio o familia de entidades por fichero.
@@ -66,7 +67,8 @@ JupyterLab, SQLAlchemy, Pydantic y Web3.py se tratan como capas exteriores: el n
 
 - Herramienta: `import-linter`, en dependencias de desarrollo de `pyproject.toml`, sin cuenta ni pago.
 - Contratos: 2 en `pyproject.toml` — `Capas de la aplicación local` (`layers`) y `UI sin acceso directo a modelos ni Web3` (`forbidden`).
-- Comando: `uv run lint-imports`. Resultado verificado: **2 kept, 0 broken** (71 ficheros y 175 dependencias analizados).
+- Comando: `uv run lint-imports`
+- Resultado verificado: **2 kept, 0 broken**.
 
 ## Flujos de datos implementados
 

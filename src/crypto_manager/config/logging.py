@@ -44,14 +44,11 @@ class RedactingFilter(logging.Filter):
             record.msg = redact_text(message)
             if record.args:
                 if _SECRET_KEYWORDS.search(message):
-                    record.msg = re.sub(
-                        r"%\([^)]+\)?[sdif]|%[sdif]", "***", record.msg
-                    )
+                    record.msg = re.sub(r"%\([^)]+\)?[sdif]|%[sdif]", "***", record.msg)
                     record.args = ()
                 elif isinstance(record.args, dict):
                     record.args = {
-                        key: redact_text(str(value))
-                        for key, value in record.args.items()
+                        key: redact_text(str(value)) for key, value in record.args.items()
                     }
                 else:
                     record.args = tuple(redact_text(str(arg)) for arg in record.args)

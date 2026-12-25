@@ -19,8 +19,8 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 
 ## Comandos
 
-- Lint: no hay
-- Formato: no hay
+- Lint: `uv run ruff check .`
+- Formato: `uv run ruff format --check .`
 - Tests: `uv run pytest`
 - Instalar: `uv sync`
 
@@ -53,6 +53,7 @@ La documentación, los comentarios del código y las respuestas van en español 
 - tzdata
 - pytest
 - import-linter
+- ruff
 - pycryptodome
 
 <!-- /delivery-workflow:context7 -->

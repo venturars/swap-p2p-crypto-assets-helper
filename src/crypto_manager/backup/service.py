@@ -10,7 +10,7 @@ import shutil
 import sqlite3
 import tempfile
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -108,7 +108,7 @@ class BackupService:
                 encoding="utf-8",
             )
 
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
             safe_label = re.sub(r"[^A-Za-z0-9_-]+", "_", label or "").strip("_")
             name = f"backup_{stamp}_{safe_label}.zip" if safe_label else f"backup_{stamp}.zip"
             final_path = self.settings.backup_dir / name

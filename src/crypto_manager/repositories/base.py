@@ -2,20 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any, TypeVar
+from typing import Any
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-T = TypeVar("T")
 
-
-def get_by_id(session: Session, model: type[T], entity_id: Any) -> T | None:
+def get_by_id[T](session: Session, model: type[T], entity_id: Any) -> T | None:
     """Devuelve una entidad por clave primaria o None."""
     return session.get(model, entity_id)
 
 
-def list_all(
+def list_all[T](
     session: Session,
     model: type[T],
     *,

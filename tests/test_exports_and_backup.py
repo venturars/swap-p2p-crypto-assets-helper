@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import zipfile
+from datetime import UTC
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,13 +47,15 @@ def _read_xlsx(path: Path) -> list[dict[str, object]]:
         book.close()
 
 
-def _seed_data(services: SimpleNamespace, session: Session) -> tuple[Operation, CashMovement, Document]:
-    from datetime import datetime, timezone
+def _seed_data(
+    services: SimpleNamespace, session: Session
+) -> tuple[Operation, CashMovement, Document]:
+    from datetime import datetime
 
     op = services.operations.create_operation(
         OperationCreate(
             operation_type="buy_crypto_eur",
-            occurred_at=datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
+            occurred_at=datetime(2026, 6, 10, 9, 0, tzinfo=UTC),
             eur_amount=Decimal("1234.56"),
             crypto_amount=Decimal("987654.123456"),
             exchange_rate=Decimal("0.9234000000"),
@@ -61,7 +64,7 @@ def _seed_data(services: SimpleNamespace, session: Session) -> tuple[Operation, 
     )
     mov = services.cash.add_movement(
         CashMovementCreate(
-            occurred_at=datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
+            occurred_at=datetime(2026, 6, 10, 9, 0, tzinfo=UTC),
             amount_eur=Decimal("1500.50"),
             direction="incoming",
             operation_id=op.id,
@@ -157,7 +160,9 @@ def test_restore_sin_confirm_falla_y_no_modifica_datos(
 ) -> None:
     op, _, doc = _seed_data(services, session)
     archive = services.backup.create_backup()
-    session.execute(Operation.__table__.update().where(Operation.id == op.id).values(description="OTRA"))
+    session.execute(
+        Operation.__table__.update().where(Operation.id == op.id).values(description="OTRA")
+    )
     session.commit()
     with pytest.raises(ValueError, match="confirm=True"):
         services.backup.restore_backup(archive)
@@ -176,7 +181,9 @@ def test_restore_con_confirm_recupera_bd_y_documentos(
     doc_path = settings.documents_dir / doc.internal_filename
     assert doc_path.read_bytes() == PDF_BYTES
 
-    session.execute(Operation.__table__.update().where(Operation.id == op.id).values(description="ALTERADA"))
+    session.execute(
+        Operation.__table__.update().where(Operation.id == op.id).values(description="ALTERADA")
+    )
     session.execute(CashMovement.__table__.delete().where(CashMovement.id == mov_id))
     session.commit()
     doc_path.write_bytes(b"%PDF-1.4\nmanipulado\n%%EOF\n")

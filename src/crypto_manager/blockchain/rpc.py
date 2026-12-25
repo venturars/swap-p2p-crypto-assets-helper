@@ -107,15 +107,15 @@ class RpcClient:
                     delay,
                 )
                 time.sleep(delay)
-        raise RuntimeError(f"Fallo RPC tras {self.retry_policy.max_attempts} intentos") from last_error
+        raise RuntimeError(
+            f"Fallo RPC tras {self.retry_policy.max_attempts} intentos"
+        ) from last_error
 
     def chain_id(self, *, verify: bool = True) -> int:
         """Devuelve eth_chainId y comprueba que coincide con la red configurada."""
         chain_id = int(self._read(lambda: self.w3.eth.chain_id))
         if verify and chain_id != self.network.chain_id:
-            raise ValueError(
-                f"RPC devolvió chain_id={chain_id}, esperado {self.network.chain_id}"
-            )
+            raise ValueError(f"RPC devolvió chain_id={chain_id}, esperado {self.network.chain_id}")
         return chain_id
 
     def block_number(self) -> int:

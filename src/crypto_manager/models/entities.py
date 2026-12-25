@@ -107,7 +107,9 @@ class Operation(Base):
         Index("ix_operations_operation_type", "operation_type"),
         Index("ix_operations_status", "status"),
         CheckConstraint("eur_amount IS NULL OR eur_amount >= 0", name="eur_amount_non_negative"),
-        CheckConstraint("crypto_amount IS NULL OR crypto_amount >= 0", name="crypto_amount_non_negative"),
+        CheckConstraint(
+            "crypto_amount IS NULL OR crypto_amount >= 0", name="crypto_amount_non_negative"
+        ),
         CheckConstraint("fee_eur IS NULL OR fee_eur >= 0", name="fee_eur_non_negative"),
         CheckConstraint("fee_crypto IS NULL OR fee_crypto >= 0", name="fee_crypto_non_negative"),
         CheckConstraint(
@@ -127,12 +129,18 @@ class Operation(Base):
     fee_eur: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
     fee_crypto: Mapped[Decimal | None] = mapped_column(ExactDecimal(64), nullable=True)
     commission_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
-    counterparty_id: Mapped[int | None] = mapped_column(ForeignKey("counterparties.id"), nullable=True)
-    tax_classification: Mapped[str] = mapped_column(String(64), default="unclassified", nullable=False)
+    counterparty_id: Mapped[int | None] = mapped_column(
+        ForeignKey("counterparties.id"), nullable=True
+    )
+    tax_classification: Mapped[str] = mapped_column(
+        String(64), default="unclassified", nullable=False
+    )
     tax_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
 
     asset: Mapped[Asset | None] = relationship()
     counterparty: Mapped[Counterparty | None] = relationship(back_populates="operations")
@@ -167,7 +175,9 @@ class Payment(Base):
     value_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
     external_payment_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
 
     operation: Mapped[Operation | None] = relationship(back_populates="payments")
     bank_transaction: Mapped[BankTransaction | None] = relationship(back_populates="payments")
@@ -177,7 +187,9 @@ class Payment(Base):
 class BankTransaction(Base):
     __tablename__ = "bank_transactions"
     __table_args__ = (
-        Index("uq_bank_transactions_account_provider_tx", "account_id", "provider_tx_id", unique=True),
+        Index(
+            "uq_bank_transactions_account_provider_tx", "account_id", "provider_tx_id", unique=True
+        ),
         Index("uq_bank_transactions_fingerprint", "fingerprint", unique=True),
         Index("ix_bank_transactions_booking_date", "booking_date"),
         Index("ix_bank_transactions_classification", "classification"),
@@ -210,7 +222,9 @@ class BankTransaction(Base):
     is_duplicate: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     raw_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     imported_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
 
     account: Mapped[BankAccount] = relationship(back_populates="bank_transactions")
     import_batch: Mapped[ImportBatch | None] = relationship(back_populates="bank_transactions")
@@ -236,7 +250,9 @@ class CashMovement(Base):
     receipt_number: Mapped[str | None] = mapped_column(String(128), nullable=True)
     document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id"), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
 
     operation: Mapped[Operation | None] = relationship(back_populates="cash_movements")
     document: Mapped[Document | None] = relationship(back_populates="cash_movements")
@@ -257,7 +273,9 @@ class Wallet(Base):
     network: Mapped[str] = mapped_column(String(16), nullable=False)
     label: Mapped[str | None] = mapped_column(String(128), nullable=True)
     is_own_wallet: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
 
     blockchain_transactions: Mapped[list[BlockchainTransaction]] = relationship(
         back_populates="wallet"
@@ -288,12 +306,16 @@ class BlockchainTransaction(Base):
     from_address: Mapped[str | None] = mapped_column(String(42), nullable=True)
     to_address: Mapped[str | None] = mapped_column(String(42), nullable=True)
     amount: Mapped[Decimal] = mapped_column(ExactDecimal(64), nullable=False)
-    confirmation_status: Mapped[str] = mapped_column(String(32), default="confirmed", nullable=False)
+    confirmation_status: Mapped[str] = mapped_column(
+        String(32), default="confirmed", nullable=False
+    )
     confirmations: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     reorged_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     operation_id: Mapped[str | None] = mapped_column(ForeignKey("operations.id"), nullable=True)
     raw_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
 
     token: Mapped[Token] = relationship(back_populates="blockchain_transactions")
     asset: Mapped[Asset] = relationship()
@@ -318,7 +340,9 @@ class Document(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     storage_path: Mapped[str] = mapped_column(String(512), nullable=False)
     uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
 
     operation: Mapped[Operation | None] = relationship(back_populates="documents")
     cash_movements: Mapped[list[CashMovement]] = relationship(back_populates="document")
@@ -337,7 +361,9 @@ class TaxLot(Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False)
     remaining_quantity: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False)
     cost_basis_eur: Mapped[Decimal] = mapped_column(Numeric(20, 2), nullable=False)
-    fee_eur: Mapped[Decimal] = mapped_column(Numeric(20, 2), default=Decimal("0.00"), nullable=False)
+    fee_eur: Mapped[Decimal] = mapped_column(
+        Numeric(20, 2), default=Decimal("0.00"), nullable=False
+    )
     fx_rate_eur_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
     fx_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
     fx_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -349,7 +375,9 @@ class TaxLot(Base):
     )
     status: Mapped[str] = mapped_column(String(32), default="open", nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
 
     asset: Mapped[Asset] = relationship(back_populates="tax_lots")
     source_blockchain_tx: Mapped[BlockchainTransaction | None] = relationship(
@@ -381,7 +409,9 @@ class TaxEvent(Base):
     methodology: Mapped[str | None] = mapped_column(String(128), nullable=True)
     explanation: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     review_status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
 
     operation: Mapped[Operation | None] = relationship(back_populates="tax_events")
     acquisition_lot: Mapped[TaxLot | None] = relationship(back_populates="tax_events")
@@ -428,7 +458,9 @@ class AuditLog(Base):
 class ExchangeRate(Base):
     __tablename__ = "exchange_rates"
     __table_args__ = (
-        UniqueConstraint("rate_date", "base_currency", "quote_currency", "source", name="uq_rate_day_pair_source"),
+        UniqueConstraint(
+            "rate_date", "base_currency", "quote_currency", "source", name="uq_rate_day_pair_source"
+        ),
         CheckConstraint("rate > 0", name="rate_positive"),
     )
 

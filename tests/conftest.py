@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from types import SimpleNamespace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import Engine, create_engine, event
@@ -68,9 +68,7 @@ def engine(settings: Settings) -> Iterator[Engine]:
     event.listen(eng, "connect", _attach_sqlite_pragmas)
     Base.metadata.create_all(eng)
     session_module._ENGINES[settings.database_url] = eng
-    session_module.SessionLocal = sessionmaker(
-        bind=eng, autoflush=False, expire_on_commit=False
-    )
+    session_module.SessionLocal = sessionmaker(bind=eng, autoflush=False, expire_on_commit=False)
     try:
         yield eng
     finally:

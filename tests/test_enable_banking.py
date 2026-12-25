@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import date, datetime, timezone
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -103,7 +103,10 @@ def _http_with_session() -> FakeHttp:
     }
     http.handlers = {
         ("GET", "/application"): {"name": "test-app"},
-        ("POST", "/auth"): {"url": "https://auth.enablebanking.com/ais/start?sessionid=1", "authorization_id": "1"},
+        ("POST", "/auth"): {
+            "url": "https://auth.enablebanking.com/ais/start?sessionid=1",
+            "authorization_id": "1",
+        },
         ("POST", "/sessions"): {
             "session_id": "sess-1",
             "accounts": [{"uid": "acc-1", "identification_hash": "hash-acc-1"}],
@@ -127,7 +130,9 @@ def _http_with_session() -> FakeHttp:
             ]
         },
         ("GET", "/accounts/acc-1/transactions"): lambda _body, params: (
-            FakeResponse(tx_page_1) if not params or "continuation_key" not in params else FakeResponse(tx_page_2)
+            FakeResponse(tx_page_1)
+            if not params or "continuation_key" not in params
+            else FakeResponse(tx_page_2)
         ),
         ("DELETE", "/sessions/sess-1"): {"message": "OK"},
     }
@@ -211,7 +216,9 @@ def test_sync_transactions_idempotente_y_auditable(
 
     rows = session.scalars(select(BankTransaction)).all()
     assert len(rows) == 2
-    assert sum((r.amount_eur for r in rows if r.direction == "incoming"), Decimal(0)) == Decimal("1500.50")
+    assert sum((r.amount_eur for r in rows if r.direction == "incoming"), Decimal(0)) == Decimal(
+        "1500.50"
+    )
     assert session.scalars(select(ImportBatch)).first() is not None
     assert len(session.scalars(select(SyncHistory)).all()) >= 2
     assert len(session.scalars(select(AuditLog)).all()) >= 2
@@ -232,7 +239,9 @@ def test_seed_default_wallets_idempotente(session: Session) -> None:
     assert all(w.display_address.startswith("0x") and w.is_own_wallet for w in second)
 
 
-def test_seed_wallets_usa_direcciones_de_settings(tmp_path, settings: Settings, session: Session) -> None:
+def test_seed_wallets_usa_direcciones_de_settings(
+    tmp_path, settings: Settings, session: Session
+) -> None:
     from crypto_manager.blockchain.wallets import seed_default_wallets
 
     custom = settings.model_copy(

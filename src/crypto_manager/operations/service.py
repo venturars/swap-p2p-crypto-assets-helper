@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -22,7 +22,7 @@ from crypto_manager.models import (
     Wallet,
 )
 from crypto_manager.models.types import as_utc
-from crypto_manager.operations.errors import DomainError, NotFoundError
+from crypto_manager.operations.errors import NotFoundError
 from crypto_manager.operations.schemas import (
     CashMovementCreate,
     CashMovementUpdate,
@@ -68,9 +68,7 @@ class OperationService:
         )
         return op
 
-    def update_operation(
-        self, op_id: str, data: OperationUpdate, reason: str = ""
-    ) -> Operation:
+    def update_operation(self, op_id: str, data: OperationUpdate, reason: str = "") -> Operation:
         op = _required(self.session, Operation, op_id)
         before = _snapshot(op)
         for field, value in data.model_dump(exclude_unset=True).items():
@@ -79,9 +77,7 @@ class OperationService:
         record_audit(self.session, "operation", op.id, "update", before, _snapshot(op), reason)
         return op
 
-    def link_bank_transaction(
-        self, op_id: str, tx_id: int, reason: str = ""
-    ) -> BankTransaction:
+    def link_bank_transaction(self, op_id: str, tx_id: int, reason: str = "") -> BankTransaction:
         _required(self.session, Operation, op_id)
         tx = _required(self.session, BankTransaction, tx_id)
         before = _snapshot(tx)
@@ -198,9 +194,7 @@ class CashService:
 
     def cash_balance(self) -> Decimal:
         """Suma de entradas menos salidas, calculada en Decimal."""
-        rows = self.session.execute(
-            select(CashMovement.direction, CashMovement.amount_eur)
-        ).all()
+        rows = self.session.execute(select(CashMovement.direction, CashMovement.amount_eur)).all()
         total = Decimal("0.00")
         for direction, amount in rows:
             value = Decimal(amount)
@@ -250,7 +244,12 @@ class AccountingService:
     def _asset_balances(self) -> dict[str, dict[int, Decimal]]:
         """Calcula saldos confirmados por código de activo y chain_id en Decimal."""
         rows = self.session.execute(
-            select(Asset.code, BlockchainTransaction.chain_id, BlockchainTransaction.direction, BlockchainTransaction.amount)
+            select(
+                Asset.code,
+                BlockchainTransaction.chain_id,
+                BlockchainTransaction.direction,
+                BlockchainTransaction.amount,
+            )
             .join(BlockchainTransaction, BlockchainTransaction.asset_id == Asset.id)
             .join(Wallet, BlockchainTransaction.wallet_id == Wallet.id)
             .where(
@@ -285,11 +284,11 @@ class AccountingService:
         month_start_local = datetime(now_local.year, now_local.month, 1, tzinfo=tz)
         next_year = now_local.year + (now_local.month == 12)
         next_month = 1 if now_local.month == 12 else now_local.month + 1
-        month_end_utc = datetime(next_year, next_month, 1, tzinfo=tz).astimezone(timezone.utc)
+        month_end_utc = datetime(next_year, next_month, 1, tzinfo=tz).astimezone(UTC)
         operations_this_month = len(
             self.session.scalars(
                 select(Operation.id).where(
-                    Operation.occurred_at >= month_start_local.astimezone(timezone.utc),
+                    Operation.occurred_at >= month_start_local.astimezone(UTC),
                     Operation.occurred_at < month_end_utc,
                 )
             ).all()
@@ -302,9 +301,7 @@ class AccountingService:
         )
         unmatched_chain = len(
             self.session.scalars(
-                select(BlockchainTransaction.id).where(
-                    BlockchainTransaction.operation_id.is_(None)
-                )
+                select(BlockchainTransaction.id).where(BlockchainTransaction.operation_id.is_(None))
             ).all()
         )
 

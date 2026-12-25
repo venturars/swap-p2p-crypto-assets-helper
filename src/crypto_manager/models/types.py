@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from enum import Enum
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from decimal import Decimal
 from sqlalchemy.types import String, TypeDecorator
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
@@ -17,14 +17,14 @@ MADRID_TZ = ZoneInfo("Europe/Madrid")
 
 def utcnow() -> datetime:
     """Instante actual en UTC con tzinfo aware."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def as_utc(dt: datetime) -> datetime:
     """Normaliza un datetime a UTC; naive se interpreta como UTC."""
     if dt.tzinfo is None or dt.tzinfo.utcoffset(dt) is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def to_madrid(dt: datetime) -> datetime:

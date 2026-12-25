@@ -30,7 +30,9 @@ Abrir la URL que muestra JupyterLab e introducir el token local, y abrir `src/cr
 Comprobaciones de Fase 1 (verificadas):
 
 ```bash
-uv run pytest        # 93 tests
+uv run ruff check .            # linter
+uv run ruff format --check .   # formateador
+uv run pytest                  # 93 tests
 uv run lint-imports  # 2 contratos de fronteras, 0 incumplimientos
 uv run alembic upgrade head  # migraciones 238fe829d9b3, b7c4e91a2d05, c2f8a10b4e71 y d4e7b91c3a20 sobre base limpia
 ```

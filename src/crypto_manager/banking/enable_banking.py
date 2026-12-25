@@ -12,17 +12,16 @@ import base64
 import hashlib
 import json
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import requests
-from sqlalchemy import select
 from Crypto.Hash import SHA256
 from Crypto.PublicKey import RSA
 from Crypto.Signature import pkcs1_15
+from sqlalchemy import select
 
 from crypto_manager.banking.base import BankProvider
 from crypto_manager.config.constants import ASSET_EUR
@@ -44,7 +43,9 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def build_jwt(app_id: str, private_key_pem: bytes, *, now: int | None = None, ttl: int = 300) -> str:
+def build_jwt(
+    app_id: str, private_key_pem: bytes, *, now: int | None = None, ttl: int = 300
+) -> str:
     """Construye un JWT RS256 válido para `api.enablebanking.com` (TTL máx. 86400 s)."""
     if not app_id or not private_key_pem:
         raise EnableBankingError("Falta la configuración de Enable Banking")
@@ -152,7 +153,12 @@ class EnableBankingProvider(BankProvider):
         return self.settings.enable_banking_private_key_path.read_bytes()
 
     def _request(
-        self, method: str, path: str, *, json_body: dict[str, Any] | None = None, params: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         token = build_jwt(self.settings.enable_banking_app_id, self._private_key())
         headers = {
@@ -164,14 +170,16 @@ class EnableBankingProvider(BankProvider):
         if json_body is not None:
             headers["Content-Type"] = "application/json"
         url = self.settings.enable_banking_api_base_url.rstrip("/") + path
-        for attempt, delay in enumerate((*_BACKOFF_SECONDS, None)):
+        for delay in (*_BACKOFF_SECONDS, None):
             try:
                 response = self.http.request(
                     method, url, headers=headers, json=json_body, params=params, timeout=30
                 )
             except requests.RequestException as exc:
                 if delay is None:
-                    raise EnableBankingError("Error de red al contactar con Enable Banking") from exc
+                    raise EnableBankingError(
+                        "Error de red al contactar con Enable Banking"
+                    ) from exc
                 time.sleep(delay)
                 continue
             if response.status_code in (429, 500, 502, 503, 504) and delay is not None:
@@ -279,7 +287,8 @@ class EnableBankingProvider(BankProvider):
                         "account_uid": account["uid"],
                         "account_id": account.get("id"),
                         "balance_type": balance.get("balance_type"),
-                        "currency": (balance.get("balance_amount") or {}).get("currency") or ASSET_EUR,
+                        "currency": (balance.get("balance_amount") or {}).get("currency")
+                        or ASSET_EUR,
                         "amount": amount,
                     }
                 )
@@ -322,7 +331,8 @@ class EnableBankingProvider(BankProvider):
                             "booking_date": tx.get("booking_date"),
                             "value_date": tx.get("value_date"),
                             "amount_eur": amount,
-                            "currency": (tx.get("transaction_amount") or {}).get("currency") or ASSET_EUR,
+                            "currency": (tx.get("transaction_amount") or {}).get("currency")
+                            or ASSET_EUR,
                             "direction": direction,
                             "status": "completed" if tx.get("status") == "BOOK" else "pending",
                             "description": " | ".join(str(x) for x in remittance) or None,
@@ -348,7 +358,9 @@ class EnableBankingProvider(BankProvider):
         if self.session is None:
             raise EnableBankingError("Se requiere una sesión de base de datos para sincronizar")
         started = utcnow()
-        rows = self.get_transactions(start_date, end_date, account_uid=account_uid, strategy=strategy)
+        rows = self.get_transactions(
+            start_date, end_date, account_uid=account_uid, strategy=strategy
+        )
         accounts = {a["uid"]: a for a in self.get_accounts()}
         batch = ImportBatch(
             source_type="bank",
@@ -372,11 +384,11 @@ class EnableBankingProvider(BankProvider):
                 if db_account is None:
                     raise EnableBankingError("No hay cuenta bancaria registrada para la sesión AIS")
                 account_id = db_account.id
-            fingerprint = _fingerprint("enable_banking", row["account_uid"], row["raw_payload"], index)
+            fingerprint = _fingerprint(
+                "enable_banking", row["account_uid"], row["raw_payload"], index
+            )
             exists = self.session.execute(
-                select(BankTransaction.id).where(
-                    BankTransaction.fingerprint == fingerprint
-                )
+                select(BankTransaction.id).where(BankTransaction.fingerprint == fingerprint)
             ).scalar_one_or_none()
             if exists is not None:
                 duplicates += 1
@@ -400,7 +412,14 @@ class EnableBankingProvider(BankProvider):
             )
             self.session.add(tx)
             self.session.flush()
-            record_audit(self.session, "bank_transaction", str(tx.id), "create", None, {"fingerprint": fingerprint, "source": "enable_banking"})
+            record_audit(
+                self.session,
+                "bank_transaction",
+                str(tx.id),
+                "create",
+                None,
+                {"fingerprint": fingerprint, "source": "enable_banking"},
+            )
             inserted += 1
         batch.inserted_count = inserted
         batch.duplicate_count = duplicates

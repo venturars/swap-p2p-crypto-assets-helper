@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from enum import Enum
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -14,7 +14,7 @@ from crypto_manager.models.types import as_utc
 Direction = Literal["incoming", "outgoing"]
 
 
-class OperationType(str, Enum):
+class OperationType(StrEnum):
     """Tipos de operación reconocidos, independientes del activo concreto."""
 
     BUY_CRYPTO_EUR = "buy_crypto_eur"
@@ -24,8 +24,6 @@ class OperationType(str, Enum):
     INTERNAL_TRANSFER_WALLET = "internal_transfer_wallet"
     INTERNAL_TRANSFER_NETWORK = "internal_transfer_network"
     OTHER = "other"
-
-
 
 
 def _no_float(value: object, field_name: str) -> object:
@@ -72,7 +70,13 @@ class OperationCreate(BaseModel):
     notes: str | None = None
 
     @field_validator(
-        "eur_amount", "crypto_amount", "exchange_rate", "fee_eur", "fee_crypto", "commission_pct", mode="before"
+        "eur_amount",
+        "crypto_amount",
+        "exchange_rate",
+        "fee_eur",
+        "fee_crypto",
+        "commission_pct",
+        mode="before",
     )
     @classmethod
     def reject_floats(cls, value: object, info: object) -> object:
@@ -123,7 +127,13 @@ class OperationUpdate(BaseModel):
     notes: str | None = None
 
     @field_validator(
-        "eur_amount", "crypto_amount", "exchange_rate", "fee_eur", "fee_crypto", "commission_pct", mode="before"
+        "eur_amount",
+        "crypto_amount",
+        "exchange_rate",
+        "fee_eur",
+        "fee_crypto",
+        "commission_pct",
+        mode="before",
     )
     @classmethod
     def reject_floats(cls, value: object, info: object) -> object:

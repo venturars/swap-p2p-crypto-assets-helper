@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID
@@ -35,7 +35,7 @@ def _operation_data(**overrides: object) -> OperationCreate:
     payload: dict[str, object] = {
         "operation_type": "buy_crypto_eur",
         "status": "pending",
-        "occurred_at": datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
+        "occurred_at": datetime(2026, 6, 10, 9, 0, tzinfo=UTC),
         "eur_amount": Decimal("250.75"),
         "crypto_amount": Decimal("250.750000"),
         "description": "Compra P2P de pruebas",
@@ -98,7 +98,7 @@ def _seed_blockchain_transaction(session: Session) -> BlockchainTransaction:
         tx_hash="0x" + "b" * 64,
         log_index=0,
         block_number=42,
-        block_timestamp=datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
+        block_timestamp=datetime(2026, 6, 10, 9, 0, tzinfo=UTC),
         token_id=token.id,
         asset_id=asset.id,
         wallet_id=wallet.id,
@@ -135,12 +135,12 @@ def test_schemas_rechazan_float() -> None:
     with pytest.raises(ValidationError):
         OperationCreate(
             operation_type="buy_crypto_eur",
-            occurred_at=datetime(2026, 6, 10, tzinfo=timezone.utc),
+            occurred_at=datetime(2026, 6, 10, tzinfo=UTC),
             eur_amount=12.34,  # type: ignore[arg-type]
         )
     with pytest.raises(ValidationError):
         CashMovementCreate(
-            occurred_at=datetime(2026, 6, 10, tzinfo=timezone.utc),
+            occurred_at=datetime(2026, 6, 10, tzinfo=UTC),
             amount_eur=10.5,  # type: ignore[arg-type]
             direction="incoming",
         )
@@ -152,7 +152,8 @@ def test_update_operation_conserva_original_y_deja_before_after(
     op = services.operations.create_operation(_operation_data())
     original_id = op.id
     services.operations.update_operation(
-        op.id, OperationUpdate(status="completed", eur_amount=Decimal("260.00")),
+        op.id,
+        OperationUpdate(status="completed", eur_amount=Decimal("260.00")),
         reason="Conciliación",
     )
     session.flush()
@@ -215,7 +216,7 @@ def test_list_operations_filtra_por_tipo_estado_fecha_y_texto(
         _operation_data(
             operation_type="buy_crypto_eur",
             status="completed",
-            occurred_at=datetime(2026, 6, 1, 10, tzinfo=timezone.utc),
+            occurred_at=datetime(2026, 6, 1, 10, tzinfo=UTC),
             description="Primera compra",
             notes="Referencia ALFA",
         )
@@ -224,19 +225,22 @@ def test_list_operations_filtra_por_tipo_estado_fecha_y_texto(
         _operation_data(
             operation_type="sell_crypto_cash",
             status="pending",
-            occurred_at=datetime(2026, 6, 15, 10, tzinfo=timezone.utc),
+            occurred_at=datetime(2026, 6, 15, 10, tzinfo=UTC),
             description="Segunda venta",
             tax_notes="Revisar BETA",
         )
     )
     assert len(services.operations.list_operations(operation_type="sell_crypto_cash")) == 1
     assert len(services.operations.list_operations(status="completed")) == 1
-    assert len(
-        services.operations.list_operations(
-            date_from=datetime(2026, 6, 10, tzinfo=timezone.utc),
-            date_to=datetime(2026, 6, 20, tzinfo=timezone.utc),
+    assert (
+        len(
+            services.operations.list_operations(
+                date_from=datetime(2026, 6, 10, tzinfo=UTC),
+                date_to=datetime(2026, 6, 20, tzinfo=UTC),
+            )
         )
-    ) == 1
+        == 1
+    )
     assert len(services.operations.list_operations(text="ALFA")) == 1
     assert len(services.operations.list_operations(text="beta")) == 1
     assert len(services.operations.list_operations(filters={"status": "pending"})) == 1
@@ -245,7 +249,7 @@ def test_list_operations_filtra_por_tipo_estado_fecha_y_texto(
 def test_cash_service_movimientos_saldo_decimal_y_auditoria(
     services: SimpleNamespace, session: Session
 ) -> None:
-    momento = datetime(2026, 6, 5, 12, tzinfo=timezone.utc)
+    momento = datetime(2026, 6, 5, 12, tzinfo=UTC)
     entrada = services.cash.add_movement(
         CashMovementCreate(
             occurred_at=momento,
@@ -282,7 +286,7 @@ def test_cash_service_movimientos_saldo_decimal_y_auditoria(
 def test_accounting_dashboard_summary_claves_saldos_y_contadores(
     services: SimpleNamespace, session: Session
 ) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     services.cash.add_movement(
         CashMovementCreate(
             occurred_at=now,
@@ -295,7 +299,7 @@ def test_accounting_dashboard_summary_claves_saldos_y_contadores(
         _operation_data(occurred_at=now, operation_type="sell_crypto_eur")
     )
     services.operations.create_operation(
-        _operation_data(occurred_at=datetime(2020, 1, 1, tzinfo=timezone.utc))
+        _operation_data(occurred_at=datetime(2020, 1, 1, tzinfo=UTC))
     )
     bank_tx = _seed_bank_transaction(session)
     chain_tx = _seed_blockchain_transaction(session)
@@ -333,13 +337,12 @@ def test_accounting_dashboard_summary_claves_saldos_y_contadores(
     }
 
 
-
 def test_saldo_por_acto_y_red_soporta_multiples_activos_y_18_decimales(
     services: SimpleNamespace, session: Session
 ) -> None:
     from crypto_manager.config.constants import ASSET_USDC_BASE
 
-    seed_tx = _seed_blockchain_transaction(session)
+    _seed_blockchain_transaction(session)
     otro = Asset(code="OTRO_TOKEN", name="Otro activo", asset_type="crypto", decimals=18)
     otro_token = Token(
         chain_id=1,
@@ -366,7 +369,7 @@ def test_saldo_por_acto_y_red_soporta_multiples_activos_y_18_decimales(
             tx_hash="0x" + "e" * 64,
             log_index=0,
             block_number=1,
-            block_timestamp=datetime(2026, 6, 10, tzinfo=timezone.utc),
+            block_timestamp=datetime(2026, 6, 10, tzinfo=UTC),
             token_id=otro_token.id,
             asset_id=otro.id,
             wallet_id=wallet.id,

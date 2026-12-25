@@ -46,7 +46,9 @@ def test_plan_permanece_mientras_quede_fase_pendiente(tmp_path: Path) -> None:
 
 
 def test_plan_se_elimina_solo_cuando_todas_las_fases_estan_implementadas(tmp_path: Path) -> None:
-    statuses = {n: ("**Implementada y verificada**" if n == 1 else "**Implementada**") for n in range(1, 7)}
+    statuses = {
+        n: ("**Implementada y verificada**" if n == 1 else "**Implementada**") for n in range(1, 7)
+    }
     plan = _setup(tmp_path, _status(statuses))
 
     assert all_phases_completed(_status(statuses)) is True
@@ -71,6 +73,5 @@ def test_fase_parcial_o_ausente_no_elimina_plan(tmp_path: Path) -> None:
     assert cleanup_completed_plan(tmp_path) is False
     assert plan.is_file()
 
-    incompleto = {n: "Implementada" for n in range(1, 6)}
     assert cleanup_completed_plan(tmp_path) is False
     assert plan.is_file()

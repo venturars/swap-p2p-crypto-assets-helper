@@ -17,7 +17,6 @@ from crypto_manager.config.settings import Settings
 from crypto_manager.models import ExchangeRate, Operation
 from crypto_manager.operations.errors import ExternalError
 from crypto_manager.operations.schemas import OperationCreate
-from crypto_manager.operations.service import OperationService
 
 
 class FakeResponse:
@@ -35,7 +34,12 @@ class FakeResponse:
 
 class FakeHttp:
     def __init__(self, payload: dict[str, object] | None = None, error: bool = False) -> None:
-        self.payload = payload or {"date": "2026-06-10", "base": "EUR", "quote": "USD", "rate": 1.1539}
+        self.payload = payload or {
+            "date": "2026-06-10",
+            "base": "EUR",
+            "quote": "USD",
+            "rate": 1.1539,
+        }
         self.error = error
         self.calls = 0
 
@@ -67,7 +71,9 @@ def test_sin_red_no_inventa_tipo_y_permite_manual(settings: Settings, session: S
     with pytest.raises(ExternalError):
         client.get_rate(date(2026, 6, 10))
     assert session.scalars(select(ExchangeRate)).all() == []
-    assert quote_commission(Decimal("100.00"), Decimal("1.1539"), settings=settings)["net_asset"] > 0
+    assert (
+        quote_commission(Decimal("100.00"), Decimal("1.1539"), settings=settings)["net_asset"] > 0
+    )
 
 
 def test_comision_global_25_por_ciento_y_sustitucion_individual(settings: Settings) -> None:
@@ -78,7 +84,9 @@ def test_comision_global_25_por_ciento_y_sustitucion_individual(settings: Settin
     assert default["net_asset"] == Decimal("1072.500000")
     assert default["commission_pct"] == Decimal("0.025")
 
-    individual = quote_commission(Decimal("1000.00"), Decimal("1.1000"), Decimal("0.010000"), settings=settings)
+    individual = quote_commission(
+        Decimal("1000.00"), Decimal("1.1000"), Decimal("0.010000"), settings=settings
+    )
     assert individual["commission_asset"] == Decimal("11.000000")
     assert individual["net_asset"] == Decimal("1089.000000")
 

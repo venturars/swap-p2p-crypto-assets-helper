@@ -200,7 +200,9 @@ class DocumentService:
         path = self.resolve_path(doc)
         self.session.delete(doc)
         self.session.flush()
-        record_audit(self.session, "document", str(doc_id), "delete", before, None, "Baja confirmada")
+        record_audit(
+            self.session, "document", str(doc_id), "delete", before, None, "Baja confirmada"
+        )
         path.unlink(missing_ok=True)
 
     def list_documents(

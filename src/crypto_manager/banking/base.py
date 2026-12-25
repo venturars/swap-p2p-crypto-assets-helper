@@ -30,7 +30,9 @@ class BankProvider(ABC):
         """Devuelve saldos por cuenta usando Decimal para importes."""
 
     @abstractmethod
-    def get_transactions(self, start_date: date | None = None, end_date: date | None = None) -> list[dict[str, Any]]:
+    def get_transactions(
+        self, start_date: date | None = None, end_date: date | None = None
+    ) -> list[dict[str, Any]]:
         """Devuelve movimientos en el rango solicitado con importes Decimal."""
 
     @abstractmethod

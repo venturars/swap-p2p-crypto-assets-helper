@@ -23,6 +23,7 @@ class TaxEngine:
     lógica económica y sin simulación (art. 16 Ley 58/2003). `defer_loss` permite
     diferir la pérdida si se configura.
     """
+
     """Punto de entrada de fiscalidad; no implementado en Fase 1."""
 
     def __init__(self, session: Session) -> None:

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import Engine, Float, Numeric, UniqueConstraint, inspect as sa_inspect, text
+from sqlalchemy import Engine, Float, Numeric, UniqueConstraint, text
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -65,10 +66,7 @@ def test_metadatos_tienen_17_tablas_con_fk_indices_y_unicidades() -> None:
     assert len(tables) == 17
 
     foreign_keys = [
-        fk
-        for table in tables.values()
-        for col in table.columns
-        for fk in col.foreign_keys
+        fk for table in tables.values() for col in table.columns for fk in col.foreign_keys
     ]
     assert len(foreign_keys) >= 15
     assert {fk.column.table.name for fk in foreign_keys} >= {
@@ -82,7 +80,9 @@ def test_metadatos_tienen_17_tablas_con_fk_indices_y_unicidades() -> None:
     indexes = [idx for table in tables.values() for idx in table.indexes]
     assert len(indexes) >= 10
     unique_constraints = [
-        uc for table in tables.values() for uc in table.constraints
+        uc
+        for table in tables.values()
+        for uc in table.constraints
         if isinstance(uc, UniqueConstraint)
     ]
     assert {"uq_wallets_chain_address", "uq_bctx_chain_hash_log"} <= {
@@ -91,8 +91,10 @@ def test_metadatos_tienen_17_tablas_con_fk_indices_y_unicidades() -> None:
     assert sa_inspect(tables["operations"]).indexes
 
 
-def test_utc_datetime_guarda_iso_utc_z_y_devuelve_aware_utc(engine: Engine, session: Session) -> None:
-    utc_instant = datetime(2026, 7, 15, 10, 30, 45, tzinfo=timezone.utc)
+def test_utc_datetime_guarda_iso_utc_z_y_devuelve_aware_utc(
+    engine: Engine, session: Session
+) -> None:
+    utc_instant = datetime(2026, 7, 15, 10, 30, 45, tzinfo=UTC)
     op = OperationService(session).create_operation(
         OperationCreate(
             operation_type="buy_crypto_eur",
@@ -110,7 +112,7 @@ def test_utc_datetime_guarda_iso_utc_z_y_devuelve_aware_utc(engine: Engine, sess
 
     loaded = session.get(Operation, op.id)
     assert loaded is not None
-    assert loaded.occurred_at.tzinfo == timezone.utc
+    assert loaded.occurred_at.tzinfo == UTC
     assert loaded.occurred_at == utc_instant
     madrid = to_madrid(loaded.occurred_at)
     assert madrid.tzinfo == ZoneInfo("Europe/Madrid")
@@ -161,7 +163,7 @@ def test_decimal_exacto_tras_leer_de_sqlite(session: Session) -> None:
     op = OperationService(session).create_operation(
         OperationCreate(
             operation_type="sell_crypto_cash",
-            occurred_at=datetime(2026, 3, 1, 8, 0, tzinfo=timezone.utc),
+            occurred_at=datetime(2026, 3, 1, 8, 0, tzinfo=UTC),
             eur_amount=Decimal("1234.56"),
             crypto_amount=Decimal("1000.123456"),
             exchange_rate=Decimal("0.9234000000"),
@@ -220,7 +222,7 @@ def test_constraint_unica_blockchain_tx_chain_hash_log(session: Session) -> None
         "tx_hash": "0x" + "a" * 64,
         "log_index": 3,
         "block_number": 100,
-        "block_timestamp": datetime(2026, 3, 1, tzinfo=timezone.utc),
+        "block_timestamp": datetime(2026, 3, 1, tzinfo=UTC),
         "token_id": token.id,
         "asset_id": asset.id,
         "wallet_id": wallet.id,
@@ -238,7 +240,7 @@ def test_constraint_unica_blockchain_tx_chain_hash_log(session: Session) -> None
 def test_check_cash_movement_amount_positivo(session: Session, amount: Decimal) -> None:
     session.add(
         CashMovement(
-            occurred_at=datetime(2026, 3, 1, tzinfo=timezone.utc),
+            occurred_at=datetime(2026, 3, 1, tzinfo=UTC),
             amount_eur=amount,
             direction="incoming",
         )

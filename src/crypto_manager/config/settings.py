@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from crypto_manager.config.constants import DISPLAY_TZ
-from crypto_manager.models.types import as_utc, to_madrid
+from crypto_manager.models.types import as_utc
 
 
 class Settings(BaseSettings):
@@ -52,8 +52,7 @@ class Settings(BaseSettings):
 
     # Carteras propias y redes iniciales (direcciones públicas, solo lectura).
     own_wallet_addresses: str = (
-        "0x99786fb0c8A42562F339A0675db82edD3415Ab56,"
-        "0x3efBd6A1dAbEB972920119b8411492D8Bee765FE"
+        "0x99786fb0c8A42562F339A0675db82edD3415Ab56,0x3efBd6A1dAbEB972920119b8411492D8Bee765FE"
     )
     initial_chain_ids: str = "8453,137"
 

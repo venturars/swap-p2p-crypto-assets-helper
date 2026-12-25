@@ -22,9 +22,7 @@ def seed_default_wallets(session: Session, settings: Settings | None = None) -> 
         for idx, address in enumerate(cfg.wallet_addresses(), start=1):
             normalized = address.lower()
             existing = session.scalars(
-                select(Wallet).where(
-                    Wallet.chain_id == chain_id, Wallet.address == normalized
-                )
+                select(Wallet).where(Wallet.chain_id == chain_id, Wallet.address == normalized)
             ).first()
             if existing is not None:
                 wallets.append(existing)

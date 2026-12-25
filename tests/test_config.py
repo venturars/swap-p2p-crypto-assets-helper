@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -43,7 +43,9 @@ def test_env_example_existe_y_no_contiene_secretos() -> None:
     }
     assert set(REQUIRED_ENV_VARS) <= declared
     assert re.search(r"^FORGE_TOKEN=\s*$", content, re.MULTILINE)
-    assert not re.search(r"\b(ghp_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{10,})", content)
+    assert not re.search(
+        r"\b(ghp_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{10,})", content
+    )
     assert not re.search(r"\b0x[a-fA-F0-9]{64}\b", content)
 
 
@@ -66,12 +68,12 @@ def test_ensure_directories_crea_rutas_locales(settings: Settings, tmp_path: Pat
 
 
 def test_display_dt_convierte_utc_a_europe_madrid(settings: Settings) -> None:
-    summer_utc = datetime(2026, 7, 15, 10, 30, tzinfo=timezone.utc)
+    summer_utc = datetime(2026, 7, 15, 10, 30, tzinfo=UTC)
     displayed = settings.display_dt(summer_utc)
     assert displayed.tzinfo == ZoneInfo("Europe/Madrid")
     assert displayed.utcoffset() == timedelta(hours=2)
     assert displayed.hour == 12 and displayed.minute == 30
-    winter_utc = datetime(2026, 1, 15, 10, 30, tzinfo=timezone.utc)
+    winter_utc = datetime(2026, 1, 15, 10, 30, tzinfo=UTC)
     assert settings.display_dt(winter_utc).hour == 11
     assert settings.display_dt(datetime(2026, 1, 15, 10, 30)).hour == 11
     assert get_settings().display_timezone == "Europe/Madrid"
@@ -137,7 +139,9 @@ def test_despliegues_en_cadenas_distintas_son_activos_diferentes() -> None:
     from crypto_manager.config.constants import ASSET_USDC_BASE, ASSET_USDC_POLYGON
 
     base_asset, _ = validate_contract(CHAIN_BASE, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")
-    polygon_asset, _ = validate_contract(CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359")
+    polygon_asset, _ = validate_contract(
+        CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
+    )
     assert base_asset == ASSET_USDC_BASE
     assert polygon_asset == ASSET_USDC_POLYGON
     assert base_asset != polygon_asset

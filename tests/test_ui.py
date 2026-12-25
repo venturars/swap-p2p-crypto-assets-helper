@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -72,7 +72,7 @@ def test_callbacks_actualizacion_funcionan_con_bd_temporal(
 ) -> None:
     CashService(session).add_movement(
         CashMovementCreate(
-            occurred_at=datetime(2026, 6, 10, tzinfo=timezone.utc),
+            occurred_at=datetime(2026, 6, 10, tzinfo=UTC),
             amount_eur=Decimal("300.00"),
             direction="incoming",
             description="Efectivo inicial",
@@ -117,7 +117,7 @@ def test_callbacks_actualizacion_funcionan_con_bd_temporal(
             "type": "text/plain",
             "size": 12,
             "content": memoryview(b"hola tablero\n"),
-            "last_modified": datetime.now(timezone.utc),
+            "last_modified": datetime.now(UTC),
         },
     )
     _button(tab, "Subir").click()

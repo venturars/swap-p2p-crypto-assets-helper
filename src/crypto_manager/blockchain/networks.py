@@ -78,9 +78,5 @@ def validate_contract(chain_id: int, contract_address: str) -> tuple[str, str]:
 
     excluded = EXCLUDED_CONTRACTS.get(chain_id, {}).get(normalized)
     if excluded:
-        raise ValueError(
-            f"{excluded} no es una emisión native verificada en chain_id={chain_id}"
-        )
-    raise ValueError(
-        f"Contrato {contract_address} no está registrado para chain_id={chain_id}"
-    )
+        raise ValueError(f"{excluded} no es una emisión native verificada en chain_id={chain_id}")
+    raise ValueError(f"Contrato {contract_address} no está registrado para chain_id={chain_id}")

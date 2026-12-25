@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,7 +10,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from crypto_manager.config.settings import Settings
-from crypto_manager.documents.service import DocumentService
 from crypto_manager.models import AuditLog, Document, Operation
 from crypto_manager.operations.schemas import OperationCreate
 from crypto_manager.operations.service import OperationService
@@ -116,7 +114,10 @@ def test_resolve_path_rechaza_rutas_absolutas_y_traversal(
 ) -> None:
     doc = services.documents.upload(PDF_BYTES, "ruta.pdf")
     session.flush()
-    assert services.documents.resolve_path(doc) == (settings.documents_dir / doc.internal_filename).resolve()
+    assert (
+        services.documents.resolve_path(doc)
+        == (settings.documents_dir / doc.internal_filename).resolve()
+    )
     for bad_path in ("/etc/passwd", "../otro.pdf", "sub/../../fuera.pdf"):
         doc.storage_path = bad_path
         with pytest.raises(ValueError):
@@ -124,9 +125,7 @@ def test_resolve_path_rechaza_rutas_absolutas_y_traversal(
     doc.storage_path = doc.internal_filename
 
 
-def test_read_preview_txt_csv_y_read_bytes_pdf(
-    services: SimpleNamespace, session: Session
-) -> None:
+def test_read_preview_txt_csv_y_read_bytes_pdf(services: SimpleNamespace, session: Session) -> None:
     txt = services.documents.upload(b"Linea 1\nLinea 2\n", "notas.txt")
     csv = services.documents.upload(b"a,b\n1,2\n", "datos.csv")
     pdf = services.documents.upload(PDF_BYTES, "recibo.pdf")
