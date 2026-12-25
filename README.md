@@ -50,7 +50,6 @@ El estado de las fases está en [docs/status.md](docs/status.md).
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.
 - [docs/ZERO-COST-AUDIT.md](docs/ZERO-COST-AUDIT.md) — auditoría €0/mes y límites verificados de las integraciones.
 - [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) — supuestos, huecos, consultas legales y fuentes oficiales.
-- [docs/ISSUE-01-SPEC.md](docs/ISSUE-01-SPEC.md) — spec, plan y tasks de la primera tarea.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.
 - [docs/status.md](docs/status.md) — estado de las fases.
 

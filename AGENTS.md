@@ -17,7 +17,6 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 | [docs/SECURITY.md](docs/SECURITY.md) | Seguridad local, Jupyter en loopback, documentos, secretos, borrado, respaldos y criterio RGPD/LOPDGDD orientativo. |
 | [docs/ZERO-COST-AUDIT.md](docs/ZERO-COST-AUDIT.md) | Auditoría €0/mes de cada dependencia e integración y límites de los RPC públicos. |
 | [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) | Supuestos, huecos pendientes de respuesta, consultas legales y fuentes oficiales verificadas. |
-| [docs/ISSUE-01-SPEC.md](docs/ISSUE-01-SPEC.md) | Spec, plan y tasks de la primera tarea, conforme a las plantillas de `issue-spec`. |
 | [docs/tree.md](docs/tree.md) | Estructura del proyecto. |
 | [docs/status.md](docs/status.md) | Estado de las fases. |
 
