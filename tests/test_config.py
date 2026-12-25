@@ -10,11 +10,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from crypto_manager.blockchain.networks import BRIDGED_USDC_CONTRACTS, validate_native_usdc
+from crypto_manager.blockchain.networks import EXCLUDED_CONTRACTS, validate_contract
 from crypto_manager.config.constants import (
     CHAIN_BASE,
     CHAIN_POLYGON,
-    NATIVE_USDC_CONTRACTS,
+    VERIFIED_CONTRACTS,
 )
 from crypto_manager.config.logging import RedactingFilter, redact_text
 from crypto_manager.config.settings import Settings, get_settings
@@ -77,40 +77,40 @@ def test_display_dt_convierte_utc_a_europe_madrid(settings: Settings) -> None:
     assert get_settings().display_timezone == "Europe/Madrid"
 
 
-def test_constantas_de_red_y_usdc_nativo_exacto() -> None:
-    from crypto_manager.blockchain.networks import native_usdc_for
+def test_constantas_de_red_y_contratos_verificados() -> None:
+    from crypto_manager.blockchain.networks import contracts_for_chain, get_network
 
     assert CHAIN_BASE == 8453
     assert CHAIN_POLYGON == 137
-    assert NATIVE_USDC_CONTRACTS == {
-        8453: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-        137: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    assert VERIFIED_CONTRACTS == {
+        (CHAIN_BASE, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"): "USDC_NATIVE",
+        (CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"): "USDC_NATIVE",
     }
-    assert native_usdc_for(CHAIN_BASE) == NATIVE_USDC_CONTRACTS[CHAIN_BASE]
-    assert native_usdc_for(CHAIN_POLYGON) == NATIVE_USDC_CONTRACTS[CHAIN_POLYGON]
+    assert get_network(CHAIN_BASE).name == "base"
+    assert contracts_for_chain(CHAIN_BASE) == {
+        "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": "USDC_NATIVE"
+    }
     with pytest.raises(ValueError, match="Red no soportada"):
-        native_usdc_for(1)
+        get_network(1)
 
 
 @pytest.mark.parametrize(
     ("chain_id", "rejected"),
     [
-        (CHAIN_BASE, next(iter(BRIDGED_USDC_CONTRACTS[CHAIN_BASE]))),
-        (CHAIN_POLYGON, next(iter(BRIDGED_USDC_CONTRACTS[CHAIN_POLYGON]))),
+        (CHAIN_BASE, next(iter(EXCLUDED_CONTRACTS[CHAIN_BASE]))),
+        (CHAIN_POLYGON, next(iter(EXCLUDED_CONTRACTS[CHAIN_POLYGON]))),
         (CHAIN_BASE, "0x0000000000000000000000000000000000000001"),
         (CHAIN_POLYGON, "0x0000000000000000000000000000000000000001"),
     ],
 )
-def test_valida_usdc_nativo_rechaza_bridged_y_desconocidos(
-    chain_id: int, rejected: str
-) -> None:
+def test_valida_contrato_rechaza_no_registrados(chain_id: int, rejected: str) -> None:
     with pytest.raises(ValueError):
-        validate_native_usdc(chain_id, rejected)
+        validate_contract(chain_id, rejected)
 
 
-def test_valida_usdc_nativo_acepta_checksum_sin_distinguir_mayusculas() -> None:
-    expected = NATIVE_USDC_CONTRACTS[CHAIN_BASE]
-    assert validate_native_usdc(CHAIN_BASE, expected.lower()) == expected
+def test_valida_contrato_acepta_checksum_sin_distinguir_mayusculas() -> None:
+    checksum = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+    assert validate_contract(CHAIN_BASE, checksum.lower()) == ("USDC_NATIVE", checksum)
 
 
 def test_redacting_filter_oculta_tokens_y_secretos_en_log() -> None:

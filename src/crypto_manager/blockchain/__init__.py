@@ -3,8 +3,9 @@
 from crypto_manager.blockchain.networks import (
     NETWORKS,
     NetworkConfig,
-    native_usdc_for,
-    validate_native_usdc,
+    contracts_for_chain,
+    get_network,
+    validate_contract,
 )
 from crypto_manager.blockchain.rpc import RateLimiter, RetryPolicy, RpcClient
 
@@ -14,6 +15,7 @@ __all__ = [
     "RateLimiter",
     "RetryPolicy",
     "RpcClient",
-    "native_usdc_for",
-    "validate_native_usdc",
+    "contracts_for_chain",
+    "get_network",
+    "validate_contract",
 ]

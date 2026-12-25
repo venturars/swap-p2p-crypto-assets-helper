@@ -6,8 +6,7 @@ from crypto_manager.config.constants import (
     CHAIN_BASE,
     CHAIN_POLYGON,
     DISPLAY_TZ,
-    NATIVE_USDC_CONTRACTS,
-    NATIVE_USDC_DECIMALS,
+    VERIFIED_CONTRACTS,
 )
 from crypto_manager.config.logging import RedactingFilter, configure_logging
 from crypto_manager.config.plan_lifecycle import cleanup_completed_plan, project_root
@@ -19,8 +18,7 @@ __all__ = [
     "CHAIN_BASE",
     "CHAIN_POLYGON",
     "DISPLAY_TZ",
-    "NATIVE_USDC_CONTRACTS",
-    "NATIVE_USDC_DECIMALS",
+    "VERIFIED_CONTRACTS",
     "RedactingFilter",
     "Settings",
     "cleanup_completed_plan",
