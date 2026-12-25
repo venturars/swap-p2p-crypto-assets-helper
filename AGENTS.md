@@ -28,7 +28,7 @@ La verificación de fronteras de capas vive en `docs/ARCHITECTURE.md` (`uv run l
 
 ## Cómo se trabaja
 
-Las fases se ejecutan en orden y cada una entrega un resultado verificable antes de pasar a la siguiente. El código se organiza en `src/crypto_manager/` con cadena UI → servicios/repositorios → modelos/base de datos e integraciones aisladas (`banking/`, `blockchain/`), con `notebooks/dashboard.ipynb` como raíz de composición. Los datos reales y `.env` permanecen en local y no se versionan. JupyterLab se arranca solo en `127.0.0.1` con token o contraseña.
+Las fases se ejecutan en orden y cada una entrega un resultado verificable antes de pasar a la siguiente. El código se organiza en `src/crypto_manager/` con cadena UI → servicios/repositorios → modelos/base de datos e integraciones aisladas (`banking/`, `blockchain/`), con `src/crypto_manager/ui/dashboard.ipynb` como raíz de composición. Los datos reales y `.env` permanecen en local y no se versionan. JupyterLab se arranca solo en `127.0.0.1` con token o contraseña.
 
 ## Idioma
 

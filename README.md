@@ -25,7 +25,7 @@ alembic upgrade head
 jupyter lab --ip=127.0.0.1 --port=8888 --ServerApp.token="<token-local>"
 ```
 
-Abrir la URL que muestra JupyterLab e introducir el token local, y abrir `notebooks/dashboard.ipynb`. La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado para futuras sincronizaciones y hoy no activa ninguna tarea.
+Abrir la URL que muestra JupyterLab e introducir el token local, y abrir `src/crypto_manager/ui/dashboard.ipynb`. La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado para futuras sincronizaciones y hoy no activa ninguna tarea.
 
 Comprobaciones de Fase 1 (verificadas):
 
