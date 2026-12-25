@@ -97,7 +97,7 @@ La implementación consta de seis fases. La Fase 1 está implementada y verifica
 
 **Pendiente**
 
-- Bloqueo de datos personales y asientos de bloqueo/exportación, ligados a CL-01.
+- Bloqueo de datos personales y asientos de bloqueo/exportación, ligados a la política de conservación.
 - Redacción de importes y rutas absolutas en logs y mapeo de `DomainError.code` a mensajes en la UI.
 - `PRAGMA integrity_check` y comprobación de `audit_log` en la restauración; cifrado del ZIP de respaldo.
 - Revisión final de la auditoría €0/mes con todas las integraciones activas.

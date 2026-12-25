@@ -596,7 +596,7 @@ La tabla existe desde la migración inicial; su uso para lotes de importación p
 
 ## Finalidad y conservación de datos personales (DP-01; RGPD 5)
 
-Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema, no una rutina automática de conservación: hoy no hay plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a CL-01).
+Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema, no una rutina automática de conservación: hoy no hay plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a la política de conservación).
 
 | Tabla | Campos con datos personales o identificables | Finalidad | Conservación |
 | --- | --- | --- | --- |
