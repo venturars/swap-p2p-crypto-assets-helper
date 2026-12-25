@@ -52,6 +52,7 @@ La documentación, los comentarios del código y las respuestas van en español 
 - requests
 - tzdata
 - pytest
+- pytest-cov
 - import-linter
 - ruff
 - pycryptodome
