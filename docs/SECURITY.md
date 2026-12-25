@@ -4,7 +4,7 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 
 ## Arranque y superficie de red
 
-- El arranque está documentado en `README.md` y en `src/crypto_manager/ui/dashboard.ipynb`: JupyterLab solo en `127.0.0.1` (puerto 8888 en README, 8882 en la guía del cuaderno) con token o contraseña. `src/crypto_manager/config/` no contiene arranque de JupyterLab.
+- El arranque está documentado en `README.md`, `src/crypto_manager/ui/launcher.py` y `src/crypto_manager/ui/launch.ipynb`: JupyterLab solo en `127.0.0.1` (puerto 8888 en README, 8882 en la guía del cuaderno) con token o contraseña. `src/crypto_manager/config/` no contiene arranque de JupyterLab.
 - Están prohibidos `--ip=0.0.0.0`, `--no-token`, `--allow-root` y el reenvío del puerto a redes públicas o compartidas.
 - En Fase 1 no hay tráfico saliente de datos: `SYNC_ON_STARTUP` en `.env.example` está reservado para futuras sincronizaciones y hoy no activa ninguna tarea. Las consultas de RPC públicos (Fase 2) y de FX histórico (Fase 5) son futuras; la importación bancaria de Fase 3 es manual y no usa red ni credenciales.
 - Queda prohibido pegar extractos, documentos o datos personales en herramientas de IA externa; las revisiones fiscales se hacen con un profesional cualificado.

@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # CL-02: "allow_loss" computa la pérdida en la venta y la recompra abre lote nuevo;
     # "defer_loss" difiere la pérdida si hay recompra del mismo activo.
     tax_repurchase_rule: str = "allow_loss"
+    jupyter_port: int = 8888
+    jupyter_token: str = ""
 
     # Open Banking AIS de solo lectura (Enable Banking, modalidad cuentas vinculadas propias).
     enable_banking_app_id: str = ""
