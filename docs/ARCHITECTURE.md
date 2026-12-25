@@ -6,7 +6,7 @@ La aplicación es local-first y se ejecuta en el equipo del titular con Python 3
 
 ## Mapa de capas
 
-Los cuatro niveles coinciden con los contratos de `import-linter` en `pyproject.toml`:
+El contrato `layers` de `import-linter` en `pyproject.toml` define cuatro niveles de dependencia:
 
 | Rol | Ruta o glob | Notas |
 | --- | --- | --- |

@@ -50,10 +50,10 @@ Este fichero recoge lo que el proyecto no responde y lo que se ha supuesto para 
 - **Respuesta recomendada:** Guardar solo un alias elegido por el titular en `counterparties` y no almacenar NIF ni datos de menores; mínimo por defecto conforme a DP-01 y DP-09 (RGPD 5 y 25).
 - **Efecto:** Afecta al esquema y a la información al interesado (RGPD 14), además de la consulta legal CL-01.
 
-### H-06 · Token de entrega (resuelto)
+### H-06 · Token de acceso (resuelto)
 
-- **Estado:** Resuelto. El token de acceso está configurado en `.env` (excluido del control de versiones) y el ciclo de entrega funciona con la spec, el plan y las tasks publicados.
-- **Pregunta pendiente:** Ninguna. Mantener el token fuera del repositorio y rotarlo si se expone.
+- **Estado:** Resuelto. El token de acceso está configurado en `.env`, fuera del control de versiones.
+- **Seguimiento:** mantener el token fuera del repositorio y rotarlo si se expone.
 
 ### H-07 · Exclusión de `data/`, `.env` y cuadernos del control de versiones (resuelto en el árbol actual)
 

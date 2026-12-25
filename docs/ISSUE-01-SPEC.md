@@ -79,7 +79,7 @@ Los huecos H-01 a H-07 y las consultas legales CL-01 a CL-03 están detallados e
 - **H-03:** Criterio de valoración EUR y confirmación de ausencia de actividad económica (Fase 5).
 - **H-04:** Tratamiento de USDC en Base y Polygon como mismo bien económico (Fase 5).
 - **H-05:** Datos de contrapartes y ausencia de menores de 14 años (Fase 6 y CL-01).
-- **H-06 (resuelto):** Token de entrega configurado; ciclo operativo.
+- **H-06 (resuelto):** Token de acceso configurado en `.env`, fuera del control de versiones.
 - **H-07 (resuelto):** `.gitignore` excluye `.env`, `data/`, `private_documents/`, `backups/` y `.ipynb_checkpoints/`.
 - **CL-01, CL-02, CL-03:** Consultas legales sobre contrapartes, art. 33.5.e LIRPF y modelos 172/173/721; no se codifica ninguna regla automática sobre ellas hasta su respuesta.
 

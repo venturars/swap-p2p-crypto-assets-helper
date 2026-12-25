@@ -36,7 +36,7 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 
 ## Copias de seguridad
 
-- `BackupService.create_backup` confirma cambios pendientes de la sesión, copia `data/app.db` con `sqlite3.Connection.backup()`, incluye `private_documents/` y genera `manifest.json` con SHA-256 de cada fichero. El ZIP resultante en `backups/` se crea con `chmod(0o600)` y nombre `backup_<UTC>_<etiqueta>.zip`. Sin destinos cloud.
+- `BackupService.create_backup` confirma cambios pendientes de la sesión, copia `data/app.db` con `sqlite3.Connection.backup()`, incluye `private_documents/` y genera `manifest.json` con SHA-256 de cada fichero. El ZIP resultante en `backups/` se crea con `chmod(0o600)` y nombre `backup_<UTC>_<etiqueta>.zip`. La copia es manual, sin programación automática ni destinos cloud.
 - `restore_backup` exige `confirm=True`, rechaza rutas inseguras en el ZIP (`_safe_member`), comprueba los hashes del manifiesto y la cabecera `SQLite format 3\x00` de `app.db`, y solo entonces reemplaza la base y los documentos con vuelta atrás si falla.
 - **Mejora prevista para Fase 6:** ejecutar `PRAGMA integrity_check` y comprobar entradas de `audit_log` durante la restauración, además de cifrar el ZIP con una clave gestionada por el titular.
 
@@ -46,9 +46,9 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 
 | Ítem | Estado y aplicación | Artículos |
 | --- | --- | --- |
-| DP-01 | Implementado parcialmente: finalidad por tabla en `docs/ERD.md` y campos mínimos; plazo de conservación y bloqueo pendientes de Fase 6. | RGPD 5 |
+| DP-01 | Implementado parcialmente: finalidad por tabla y campo en `docs/ERD.md` y campos mínimos; plazo de conservación y bloqueo pendientes de Fase 6. | RGPD 5 |
 | DP-02 | Declarada para datos propios del titular; datos de contrapartes abiertos en CL-01. | RGPD 6, RGPD 2.2.c |
-| DP-06 | La interfaz y el cuaderno explican el alcance local y la ausencia de envíos; información completa de derechos queda prevista para Fase 6. | RGPD 12, 13, 14, LOPDGDD 11 |
+| DP-06 | La interfaz y el cuaderno declaran el alcance local; la información completa de derechos queda prevista para la Fase 6. | RGPD 12, 13, 14, LOPDGDD 11 |
 | DP-07 | Exportación CSV/XLSX de operaciones, efectivo e inventario y acceso directo a los datos locales; bloqueo, limitación y oposición quedan previstos para Fase 6. | RGPD 15 a 21 |
 | DP-09 | Implementado: permisos `0700`/`0600`, sin IBAN completo, sin NIF de contrapartes y sin telemetría. | RGPD 25 |
 | DP-11 | Implementado parcialmente: `RedactingFilter` para credenciales, control de acceso del sistema operativo y respaldo verificado por hashes; redacción de importes y rutas absolutas prevista para Fase 6. | RGPD 32, LOPDGDD 5 |

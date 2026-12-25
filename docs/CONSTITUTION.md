@@ -29,7 +29,7 @@ Ofrecer al titular una herramienta local para consolidar sus activos EUR/USDC (R
 - La UI no importa modelos ORM ni Web3; las integraciones externas quedan aisladas y son de solo lectura, y las fronteras se verifican con `import-linter`.
 - Los tokens, contraseñas y claves se redactan en logging y no aparecen en cuadernos ni en el historial de git.
 - La documentación y los comentarios del código no citan números de issues ni URLs del forge, y se escriben en español declarativo y concreto.
-- La fiscalidad se calcula como información para revisión profesional; la aplicación no sustituye al asesor cualificado.
+- La fiscalidad se calculará en la Fase 5 como información para revisión profesional; hoy la aplicación no calcula impuestos ni presenta declaraciones y no sustituye al asesor cualificado.
 
 ## Datos personales
 

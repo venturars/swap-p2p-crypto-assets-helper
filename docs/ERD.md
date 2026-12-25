@@ -13,6 +13,8 @@ El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` 
 
 ## Diagrama Mermaid
 
+El diagrama refleja las 17 tablas de la migración inicial. Algunas tablas (`import_batches`, `bank_transactions`, `sync_history`, `wallets`, `blockchain_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 2 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
+
 ```mermaid
 erDiagram
     ASSETS ||--o{ TOKENS : "asset_id"
@@ -580,6 +582,20 @@ La tabla existe desde la migración inicial; la escritura de ejecuciones de sinc
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
 La tabla existe desde la migración inicial; su uso para lotes de importación pertenece a la fase 3 (banca).
+
+## Finalidad y conservación de datos personales (DP-01; RGPD 5)
+
+Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema, no una rutina automática de conservación: hoy no hay plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a H-05 y CL-01).
+
+| Tabla | Campos con datos personales o identificables | Finalidad | Conservación |
+| --- | --- | --- | --- |
+| `operations` | `counterparty_id`, `description`, `notes`, `tax_notes` | Registrar y corregir operaciones patrimoniales del titular y preparar información fiscal. | Permanece mientras exista la operación; el plazo fiscal se fijará en la Fase 6. |
+| `counterparties` | `name`, `reference`, `notes` | Identificar de forma mínima a terceros intervinientes en operaciones personales. | Permanece mientras exista la operación vinculada; limitar a alias sin NIF depende de H-05 y CL-01. |
+| `cash_movements` | `counterparty_reference`, `description`, `notes`, `receipt_number` | Registrar entradas y salidas de efectivo en EUR y su justificación. | Permanece mientras exista el movimiento; el plazo fiscal se fijará en la Fase 6. |
+| `bank_transactions` | `counterparty_name`, `counterparty_iban_masked`, `description`, `reference`, `raw_payload`, `source_file` | Conservar el payload y la referencia original de los movimientos importados de Revolut (importación prevista para la Fase 3). | `raw_payload` y el fichero original se conservan sin sobrescritura; no hay borrado automático. |
+| `documents` | `original_filename`, `description`, `storage_path`, `sha256` | Asociar justificantes a operaciones y verificar su integridad. | Fichero `0600` en `private_documents/`; baja solo con `confirm_delete=True` y asiento en `audit_log`. |
+| `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos; sin asientos de bloqueo ni exportación hoy. |
+| `wallets` | `address`, `display_address`, `label` | Identificar direcciones propias para la sincronización prevista de la Fase 2. | Permanece mientras la dirección esté configurada; no guarda claves privadas. |
 
 ## Política de auditoría y conservación
 

@@ -64,7 +64,7 @@ No existe una solución gratuita y legalmente conforme verificada para conectar 
 
 - Frankfurter es open source bajo licencia MIT, no pide clave ni cuenta, ofrece tipos de referencia diarios de bancos centrales y datos históricos, permite el autohospedaje y no establece cuotas mensuales: <https://frankfurter.dev/docs>, <https://frankfurter.dev/providers/ecb>, <https://frankfurter.dev/license>.
 - Endpoint verificado con `providers=ecb`: `https://api.frankfurter.dev/v2/rate/usd/eur?providers=ecb`.
-- Aviso de la propia fuente: para trabajo fiscal o contable se debe contrastar la cifra con la publicación oficial del proveedor, y la API pública no ofrece SLA (<https://frankfurter.dev/license>). La app guarda el tipo y su fuente en `exchange_rates` y permite introducirlo manualmente; **funciona sin red**.
+- Aviso de la propia fuente: para trabajo fiscal o contable se debe contrastar la cifra con la publicación oficial del proveedor, y la API pública no ofrece SLA (<https://frankfurter.dev/license>). La consulta, el guardado del tipo y su fuente en `exchange_rates`, y la introducción manual están **previstos para la Fase 5**; hoy `exchange_rates` existe solo como tabla del esquema y la app funciona sin red.
 
 ## Aviso sobre disponibilidad y alternativas gratuitas
 
