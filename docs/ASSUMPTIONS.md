@@ -4,13 +4,6 @@ Este fichero recoge lo que el proyecto no responde. Los huecos detienen la imple
 
 ## Huecos
 
-### H-01 · Formato exacto de los extractos de Revolut España
-
-- **Dato que falta:** Columnas, separador, codificación, formato de fecha e importe, y si el titular descarga CSV o XLSX (y si existe variante entre cuenta EUR y multidivisa).
-- **Pregunta:** ¿Qué fichero exporta Revolut España y cómo se llaman sus columnas?
-- **Respuesta recomendada:** Adjuntar un extracto de muestra con los campos ocultados para fijar el mapa de columnas en `src/crypto_manager/banking/revolut_statements.py`; mantener `CSV` y `XLSX` como formatos soportados.
-- **Efecto:** Sin muestra no se puede cerrar el criterio de aceptación de la fase 3.
-
 ### H-02 · Activos y redes a sincronizar y bloque inicial
 
 - **Dato que falta:** Qué criptoactivos y redes EVM tiene el titular (Base, Polygon PoS u otras), direcciones propias que deben sincronizarse y bloque o fecha desde el que existe actividad.

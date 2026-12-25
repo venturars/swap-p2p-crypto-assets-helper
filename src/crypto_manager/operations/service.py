@@ -323,3 +323,26 @@ class AccountingService:
             },
             "last_sync_status": last_sync or "not_run",
         }
+
+
+class BankSyncService:
+    """Fachada de lectura bancaria AIS de solo lectura para la capa de UI."""
+
+    def __init__(self, session: Session, settings: Any) -> None:
+        from crypto_manager.banking.enable_banking import EnableBankingProvider
+
+        self.provider = EnableBankingProvider(settings, session)
+
+    def status(self) -> dict[str, Any]:
+        return self.provider.get_connection_status()
+
+    def start_authorization(self) -> dict[str, Any]:
+        return self.provider.start_authorization()
+
+    def complete_and_sync(self, code: str, *, strategy: str = "longest") -> dict[str, Any]:
+        self.provider.complete_authorization(code)
+        counters = self.provider.sync_transactions(strategy=strategy)
+        return {"status": self.provider.get_connection_status(), "sync": counters}
+
+    def disconnect(self) -> None:
+        self.provider.disconnect()

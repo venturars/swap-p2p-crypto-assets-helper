@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     fx_rate_source: str = "frankfurter"
     fx_rate_provider: str = "ecb"
 
+    # Open Banking AIS de solo lectura (Enable Banking, modalidad cuentas vinculadas propias).
+    enable_banking_app_id: str = ""
+    enable_banking_private_key_path: Path | None = None
+    enable_banking_api_base_url: str = "https://api.enablebanking.com"
+    enable_banking_aspsp_name: str = "Revolut"
+    enable_banking_aspsp_country: str = "ES"
+    enable_banking_redirect_url: str = "http://127.0.0.1:8888/"
+
     def allowed_extensions(self) -> frozenset[str]:
         """Extensiones permitidas normalizadas en minúsculas con punto inicial."""
         extensions = frozenset(

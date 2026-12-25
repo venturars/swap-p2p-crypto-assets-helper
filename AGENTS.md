@@ -53,5 +53,5 @@ La documentación, los comentarios del código y las respuestas van en español 
 - tzdata
 - pytest
 - import-linter
+- pycryptodome
 <!-- /delivery-workflow:context7 -->
-

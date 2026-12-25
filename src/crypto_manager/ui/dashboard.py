@@ -20,7 +20,7 @@ from crypto_manager.operations.schemas import (
     OperationType,
     OperationUpdate,
 )
-from crypto_manager.operations.service import AccountingService, CashService, OperationService
+from crypto_manager.operations.service import AccountingService, BankSyncService, CashService, OperationService
 
 
 def _parse_decimal(text: str, field: str, *, required: bool = False) -> Decimal | None:
@@ -146,6 +146,14 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     btn_doc_delete = widgets.Button(description="Eliminar", button_style="danger")
     doc_out = widgets.Output()
     doc_list_html = widgets.HTML(value="<p>Sin documentos cargados.</p>")
+
+    # --- Banca (Open Banking AIS de solo lectura) ---
+    btn_bank_status = widgets.Button(description="Estado AIS")
+    btn_bank_auth = widgets.Button(description="Iniciar autorización", button_style="info")
+    bank_code = widgets.Text(description="Código SCA", placeholder="code del retorno")
+    btn_bank_sync = widgets.Button(description="Completar y sincronizar", button_style="success")
+    btn_bank_disconnect = widgets.Button(description="Revocar sesión", button_style="danger")
+    bank_out = widgets.Output()
 
     def _render_ops(session: Any) -> None:
         ops = OperationService(session).list_operations(
@@ -421,6 +429,50 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     btn_doc_download.on_click(on_doc_download)
     btn_doc_delete.on_click(on_doc_delete)
 
+    def _bank_action(action: Any) -> None:
+        _run(action, bank_out)
+
+    def on_bank_status(_: Any) -> None:
+        def action() -> None:
+            with session_scope() as session:
+                status = BankSyncService(session, settings).status()
+                print("Estado AIS:", status)
+
+        _bank_action(action)
+
+    def on_bank_auth(_: Any) -> None:
+        def action() -> None:
+            with session_scope() as session:
+                result = BankSyncService(session, settings).start_authorization()
+                print("Abre esta URL para autorizar Revolut:", result.get("url"))
+
+        _bank_action(action)
+
+    def on_bank_sync(_: Any) -> None:
+        def action() -> None:
+            code = bank_code.value.strip()
+            if not code:
+                raise ValueError("Pega el código SCA del retorno")
+            with session_scope() as session:
+                result = BankSyncService(session, settings).complete_and_sync(code)
+                print("Sincronización AIS:", result["sync"])
+            refresh()
+
+        _bank_action(action)
+
+    def on_bank_disconnect(_: Any) -> None:
+        def action() -> None:
+            with session_scope() as session:
+                BankSyncService(session, settings).disconnect()
+                print("Sesión AIS revocada")
+
+        _bank_action(action)
+
+    btn_bank_status.on_click(on_bank_status)
+    btn_bank_auth.on_click(on_bank_auth)
+    btn_bank_sync.on_click(on_bank_sync)
+    btn_bank_disconnect.on_click(on_bank_disconnect)
+
     dashboard_tab = widgets.VBox([dash_metrics, btn_refresh, dash_out], layout={"padding": "8px"})
     operations_tab = widgets.VBox(
         [
@@ -446,11 +498,22 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             ),
         ]
     )
-    banking_tab = _info_panel(
-        "Banca",
-        "Fase 3",
-        "La importación de extractos CSV/XLSX y el acceso Open Banking (TPP eIDAS) "
-        "no están disponibles en Fase 1; no se muestran saldos simulados.",
+    banking_tab = widgets.VBox(
+        [
+            _panel(
+                "Revolut vía Open Banking AIS (solo lectura, €0/mes)",
+                widgets.HBox([btn_bank_status, btn_bank_auth, btn_bank_disconnect]),
+                widgets.HBox([bank_code, btn_bank_sync]),
+                bank_out,
+            ),
+            _info_panel(
+                "Importación de extractos CSV/XLSX",
+                "Fase 3 (respaldo)",
+                "Disponible como respaldo para historial anterior a los 90 días; "
+                "no se muestran datos simulados.",
+            ),
+        ],
+        layout={"padding": "8px"},
     )
     wallets_tab = _info_panel(
         "Wallets",
