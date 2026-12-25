@@ -269,7 +269,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 
 - Única: `uq_tokens_chain_contract (chain_id, contract_address)`.
 - Check: `ck_tokens_decimals_non_negative (decimals >= 0)`.
-- `is_native_issuance` distingue un despliegue emitido por su emisor en esa red frente a un contrato puenteado o envuelto; para USDC, permite excluir USDbC y USDC.e del índice de USDC nativo.
+- `is_native_issuance` distingue un despliegue emitido por su emisor en esa red frente a un contrato puenteado o envuelto; por ejemplo, para USDC permite excluir USDbC y USDC.e del índice de contratos verificados.
 
 ### 3. `bank_accounts`
 

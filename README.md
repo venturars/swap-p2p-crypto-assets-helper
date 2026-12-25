@@ -1,6 +1,6 @@
 # swap-p2p-crypto-assets-helper
 
-Aplicación local-first para gestionar EUR/USDC personales.
+Aplicación local-first para gestionar activos fiat en euros y criptoactivos personales.
 
 La interfaz principal es JupyterLab con ipywidgets, sobre Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic, Pandas, Web3.py, Pydantic, python-dotenv, Pytest, openpyxl e import-linter. Pandas y Web3.py están declarados para fases posteriores..
 

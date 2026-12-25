@@ -26,7 +26,7 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 
 ## Blockchain y cuentas bancarias
 
-- Las integraciones previstas son de solo lectura (`eth_getLogs`, `eth_call` y consultas de bloque); no hay firma ni `eth_sendRawTransaction`. `src/crypto_manager/config/constants.py` fija las direcciones nativas de USDC de Circle y `test_valida_usdc_nativo_rechaza_bridged_y_desconocidos` rechaza USDbC y contratos no reconocidos.
+- Las integraciones previstas son de solo lectura (`eth_getLogs`, `eth_call` y consultas de bloque); no hay firma ni `eth_sendRawTransaction`. `src/crypto_manager/config/constants.py` fija los contratos verificados soportados y las pruebas rechazan despliegues puenteados o contratos no reconocidos.
 - No se usan credenciales bancarias ni Open Banking; `banking/revolut_statements.py` declara un proveedor sin credenciales ni scraping, y la importación efectiva llega en Fase 3.
 
 ## Corrección, borrado y auditoría

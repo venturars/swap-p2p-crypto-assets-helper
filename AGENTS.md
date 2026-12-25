@@ -1,6 +1,6 @@
 # swap-p2p-crypto-assets-helper
 
-Aplicación local para gestionar EUR/USDC personales (Revolut España, efectivo, Base y Polygon PoS), justificantes y fiscalidad orientativa del IRPF español, con coste recurrente €0.
+Aplicación local para gestionar activos fiat euro y criptoactivos personales (Revolut España, efectivo y redes EVM), justificantes y fiscalidad orientativa del IRPF español.
 
 Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 

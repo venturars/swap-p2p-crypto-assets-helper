@@ -6,9 +6,9 @@ Este fichero recoge lo que el proyecto no responde y lo que se ha supuesto para 
 
 | Id   | Supuesto                                                                                                                                                                                              | Base                                                                                                            | Efecto si cambia                                                                                       |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| S-01 | El titular es persona física con residencia fiscal en España y sin actividad económica vinculada a las operaciones con monedas virtuales.                                                             | Encargo: fiscalidad española y gestión personal EUR/USDC.                                                       | De existir actividad económica, cambia el régimen fiscal y la fase 5.                                  |
+| S-01 | El titular es persona física con residencia fiscal en España y sin actividad económica vinculada a las operaciones con monedas virtuales.                                                             | Encargo: fiscalidad española y gestión personal de fiat euro / crypto assets.                                                       | De existir actividad económica, cambia el régimen fiscal y la fase 5.                                  |
 | S-02 | El titular conserva la custodia de sus propias claves y no usa exchanges custodios para las posiciones on-chain que se registran.                                                                     | Encargo: Revolut + efectivo + Base/Polygon personales.                                                          | Si hay custodia de terceros, cambia el alcance de `wallets` y las obligaciones informativas a revisar. |
-| S-03 | El uso principal son importes en EUR y USDC, sin perjuicio de que el esquema admite otros activos y redes.                                                                                            | Encargo: EUR/USDC personales.                                                                                   | Añadir activos y pares de cambio en `assets`, `tokens` y `exchange_rates` sin cambiar el esquema.      |
+| S-03 | El uso principal son importes fiat en euros y criptoactivos, sin perjuicio de que el esquema admite otros activos y redes.                                                                             | Encargo: activos fiat euro / crypto assets personales.                                                           | Añadir activos y pares de cambio en `assets`, `tokens` y `exchange_rates` sin cambiar el esquema.      |
 | S-04 | Precisión `Numeric(20,2)` para importes EUR, `Numeric(20,10)` para tipos de cambio y `ExactDecimal(64)` (texto decimal exacto) para cantidades de cualquier activo, incluidos tokens de 18 decimales. | `src/crypto_manager/models/entities.py`, `models/types.py` y migración `b7c4e91a2d05_generic_asset_amounts.py`. | Ajustar mediante una migración nueva antes de cargar datos reales.                                     |
 | S-05 | Límite de 10 MB por justificante y formatos `.pdf`, `.jpg`, `.jpeg`, `.png`, `.csv`, `.xlsx`, `.txt`; cabecera mágica solo para PDF/JPEG/PNG.                                                         | Ajustes por defecto en `src/crypto_manager/config/settings.py` y validación en `documents/service.py`.          | Parámetro configurable en `.env` (`max_document_size_bytes`, `allowed_document_extensions`).           |
 | S-06 | Plazo de conservación de los registros financieros originales ligado a la obligación fiscal, con bloqueo posterior previsto para la Fase 6.                                                           | `docs/ERD.md` y `docs/SECURITY.md`; revisión profesional pendiente.                                             | Ajustar la política de bloqueo y destrucción.                                                          |
@@ -22,9 +22,9 @@ Este fichero recoge lo que el proyecto no responde y lo que se ha supuesto para 
 - **Respuesta recomendada:** Adjuntar un extracto de muestra con los campos ocultados para fijar el mapa de columnas en `src/crypto_manager/banking/revolut_statements.py`; mantener `CSV` y `XLSX` como formatos soportados.
 - **Efecto:** Sin muestra no se puede cerrar el criterio de aceptación de la fase 3.
 
-### H-02 · Uso de USDC en ambas redes y bloque inicial
+### H-02 · Activos y redes a sincronizar y bloque inicial
 
-- **Dato que falta:** Si el titular tiene USDC en Base, en Polygon PoS o en ambas; direcciones propias que deben sincronizarse; bloque o fecha desde el que existe actividad.
+- **Dato que falta:** Qué criptoactivos y redes EVM tiene el titular (inicialmente USDC en Base, Polygon PoS o ambas), direcciones propias que deben sincronizarse y bloque o fecha desde el que existe actividad.
 - **Pregunta:** ¿En qué cadenas y desde qué bloque o fecha se sincroniza cada dirección?
 - **Respuesta recomendada:** Configurar ambas redes con las direcciones nativas de Circle verificadas y fijar `bloque_desde` en el primer bloque con actividad conocida o en el despliegue del token, con aviso de que los RPC públicos no garantizan historial de archivo completo.
 - **Efecto:** Define `wallets`, `tokens`, `sync_history` y el coste de lectura de la fase 2.
@@ -36,11 +36,11 @@ Este fichero recoge lo que el proyecto no responde y lo que se ha supuesto para 
 - **Respuesta recomendada:** Registrar el contravalor EUR real de cada transacción cuando exista; para permutas y operaciones sin contravalor directo usar el tipo de referencia del BCE de la fecha de entrega vía Frankfurter (`providers=ecb`), con opción manual y fuente auditada. Confirmar ausencia de actividad económica.
 - **Efecto:** Determina `eur_amount`, `exchange_rates` y el régimen de la Fase 5.
 
-### H-04 · Tratamiento de USDC en Base y Polygon como mismo bien económico
+### H-04 · Tratamiento de un mismo criptoactivo en varias cadenas como bien económico
 
-- **Dato que falta:** Criterio fiscal del titular y de su asesor sobre si el USDC nativo de Base y el USDC nativo de Polygon son el mismo bien homogéneo a efectos de FIFO y de la regla de permutas.
-- **Pregunta:** ¿Se agrupan los saldos de USDC de ambas cadenas en un único lote FIFO por activo o se tratan por separado?
-- **Respuesta recomendada:** Modelar un único `asset` USDC con varios `tokens` (uno por cadena, ver `docs/ERD.md`) y aplicar FIFO global sobre `tax_lots` del activo, dejando explícita la decisión para revisión profesional antes de presentar cualquier declaración.
+- **Dato que falta:** Criterio fiscal del titular y de su asesor sobre si un mismo criptoactivo desplegado en dos cadenas (por ejemplo, USDC nativo en Base y en Polygon PoS) constituye el mismo bien homogéneo a efectos de FIFO y de la regla de permutas.
+- **Pregunta:** ¿Se agrupan los saldos del criptoactivo de ambas cadenas en un único lote FIFO por activo o se tratan por separado?
+- **Respuesta recomendada:** Modelar un único `asset` por criptoactivo con varios `tokens` (uno por cadena, ver `docs/ERD.md`) y aplicar FIFO global sobre `tax_lots` del activo, dejando explícita la decisión para revisión profesional antes de presentar cualquier declaración.
 - **Efecto:** Cambia el cálculo previsto de lotes y los `tax_events` de permutas entre cadenas en la Fase 5.
 
 ### H-05 · Datos personales de contrapartes
@@ -71,8 +71,8 @@ Estas dudas no las resuelve la guía orientativa `data-protection-guideline` ni 
   - _Artículos candidatos:_ RGPD 6.1.f (interés legítimo), RGPD 14, RGPD 5.1.c (minimización), LOPDGDD 11.
 
 - **CL-02 · Regla anti-recompra del art. 33.5.e LIRPF aplicada a monedas virtuales.**
-  - _Pregunta:_ ¿Debe aplicarse la regla de no cómputo de pérdidas por readquisición del mismo elemento dentro del año siguiente (art. 33.5.e LIRPF) a ventas de USDC con pérdida seguidas de recompra?
-  - _Contexto:_ La DGT no ha declarado expresamente esta regla para criptoactivos; el Manual Práctico IRPF 2025 de la AEAT la describe para «otros elementos patrimoniales» con un plazo de un año posterior y exige que se adquiera el mismo elemento patrimonial transmitido. Dado que la AEAT califica las monedas virtuales como bienes inmateriales, existe duda sobre su aplicación y sobre si USDC en dos cadenas constituye «el mismo elemento».
+  - _Pregunta:_ ¿Debe aplicarse la regla de no cómputo de pérdidas por readquisición del mismo elemento dentro del año siguiente (art. 33.5.e LIRPF) a ventas de criptoactivos con pérdida seguidas de recompra?
+  - _Contexto:_ La DGT no ha declarado expresamente esta regla para criptoactivos; el Manual Práctico IRPF 2025 de la AEAT la describe para «otros elementos patrimoniales» con un plazo de un año posterior y exige que se adquiera el mismo elemento patrimonial transmitido. Dado que la AEAT califica las monedas virtuales como bienes inmateriales, existe duda sobre su aplicación y sobre si un mismo criptoactivo en dos cadenas constituye «el mismo elemento».
   - _Artículos candidatos:_ Ley 35/2006 arts. 33.5.e y 34; Manual Práctico IRPF 2025, «Pérdidas patrimoniales que no se computan fiscalmente como tales» y «Concepto»; DGT V1149-18, V1604-18 y V1662-23; H-04.
 
 - **CL-03 · Obligaciones informativas 172, 173 y 721 para autocustodia personal.**
