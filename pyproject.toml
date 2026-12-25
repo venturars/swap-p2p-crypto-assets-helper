@@ -1,0 +1,77 @@
+[project]
+name = "crypto-manager"
+version = "0.1.0"
+description = "Local-first personal fiat EUR and crypto asset operations, documents and Spanish tax preparation system"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "sqlalchemy==2.1.10",
+    "alembic==1.20.1",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "python-dotenv==1.2.4",
+    "pandas==2.3.3",
+    "web3==7.16.0",
+    "openpyxl==3.1.5",
+    "ipywidgets==8.1.9",
+    "jupyterlab==4.7.0",
+    "ipykernel==6.31.0",
+    "requests==2.34.2",
+    "pycryptodome==3.24.1",
+    "tzdata==2026.6; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.4.2",
+    "import-linter==2.18",
+    "ruff==0.15.7",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+filterwarnings = ["error::sqlalchemy.exc.SADeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["src/crypto_manager/migrations/versions", "*.ipynb"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+
+[tool.importlinter]
+root_packages = ["crypto_manager"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Capas de la aplicación local"
+type = "layers"
+containers = ["crypto_manager"]
+layers = [
+    "ui",
+    "operations : reconciliation : taxation : documents : backup : reports : accounting",
+    "banking : blockchain",
+    "repositories : database : models : config",
+]
+
+[[tool.importlinter.contracts]]
+name = "UI sin acceso directo a modelos ni Web3"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = ["crypto_manager.ui"]
+forbidden_modules = [
+    "crypto_manager.models",
+    "crypto_manager.blockchain",
+    "crypto_manager.banking",
+    "web3",
+]

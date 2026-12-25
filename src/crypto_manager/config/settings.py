@@ -1,0 +1,128 @@
+"""Ajustes locales cargados desde variables de entorno y fichero .env."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from functools import lru_cache
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from crypto_manager.config.constants import DISPLAY_TZ
+from crypto_manager.models.types import as_utc
+
+
+class Settings(BaseSettings):
+    """Configuración del entorno local; no imprime ni registra valores sensibles."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: str = "development"
+    database_url: str = "sqlite:///./data/app.db"
+    documents_dir: Path = Path("./private_documents")
+    backup_dir: Path = Path("./backups")
+    base_rpc_url: str = "https://mainnet.base.org"
+    polygon_rpc_url: str = "https://polygon.drpc.org"
+    sync_on_startup: bool = True
+    log_level: str = "INFO"
+    display_timezone: str = DISPLAY_TZ
+    allowed_document_extensions: str = ".pdf,.jpg,.jpeg,.png,.csv,.xlsx,.txt"
+    max_document_size_bytes: int = 10485760
+    fx_rate_source: str = "frankfurter"
+    fx_rate_provider: str = "ecb"
+    fx_api_base_url: str = "https://api.frankfurter.dev/v2"
+    default_commission_pct: Decimal = Decimal("0.025")
+    # CL-02: "allow_loss" computa la pérdida en la venta y la recompra abre lote nuevo;
+    # "defer_loss" difiere la pérdida si hay recompra del mismo activo.
+    tax_repurchase_rule: str = "allow_loss"
+    jupyter_port: int = 8888
+    jupyter_token: str = ""
+
+    # Open Banking AIS de solo lectura (Enable Banking, modalidad cuentas vinculadas propias).
+    enable_banking_app_id: str = ""
+    enable_banking_private_key_path: Path | None = None
+    enable_banking_api_base_url: str = "https://api.enablebanking.com"
+    enable_banking_aspsp_name: str = "Revolut"
+    enable_banking_aspsp_country: str = "ES"
+    enable_banking_redirect_url: str = "http://127.0.0.1:8888/"
+
+    # Carteras propias y redes iniciales (direcciones públicas, solo lectura).
+    own_wallet_addresses: str = (
+        "0x99786fb0c8A42562F339A0675db82edD3415Ab56,0x3efBd6A1dAbEB972920119b8411492D8Bee765FE"
+    )
+    initial_chain_ids: str = "8453,137"
+
+    def wallet_addresses(self) -> tuple[str, ...]:
+        return tuple(a.strip() for a in self.own_wallet_addresses.split(",") if a.strip())
+
+    def chain_ids(self) -> tuple[int, ...]:
+        return tuple(int(c.strip()) for c in self.initial_chain_ids.split(",") if c.strip())
+
+    def allowed_extensions(self) -> frozenset[str]:
+        """Extensiones permitidas normalizadas en minúsculas con punto inicial."""
+        extensions = frozenset(
+            "." + part.strip().lower().lstrip(".")
+            for part in self.allowed_document_extensions.split(",")
+            if part.strip()
+        )
+        return extensions
+
+    def ensure_directories(self) -> None:
+        """Crea los directorios locales necesarios con permisos restrictivos."""
+        directories = [self.documents_dir, self.backup_dir]
+        if self.database_url.startswith("sqlite"):
+            db_path = self.sqlite_path()
+            if db_path is not None and str(db_path) != ":memory:":
+                directories.append(db_path.parent)
+        for directory in directories:
+            directory.mkdir(parents=True, exist_ok=True)
+            try:
+                directory.chmod(0o700)
+            except OSError:
+                # En sistemas sin chmod POSIX se mantiene el permiso del sistema.
+                pass
+        if self.database_url.startswith("sqlite"):
+            db_path = self.sqlite_path()
+            if db_path is not None and db_path.is_file():
+                try:
+                    db_path.chmod(0o600)
+                except OSError:
+                    pass
+
+    def sqlite_path(self) -> Path | None:
+        """Devuelve la ruta del fichero SQLite o None si el backend no es SQLite."""
+        if not self.database_url.startswith("sqlite"):
+            return None
+        raw = self.database_url.split("://", 1)[1].split("?", 1)[0].split("#", 1)[0]
+        # sqlite:////ruta/absoluta -> /ruta/absoluta; sqlite:///./ruta -> ./ruta
+        if raw.startswith("//"):
+            return Path(raw[1:])
+        if raw == "/:memory:":
+            return Path(":memory:")
+        return Path(raw.lstrip("/"))
+
+    def display_dt(self, dt: datetime) -> datetime:
+        """Convierte un instante a la zona horaria de visualización configurada."""
+        return as_utc(dt).astimezone(ZoneInfo(self.display_timezone))
+
+    def to_display(self, dt: datetime) -> datetime:
+        """Alias explícito de display_dt para USER-facing timestamps."""
+        return self.display_dt(dt)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Devuelve la configuración cacheada."""
+    return Settings()
+
+
+def reload_settings() -> Settings:
+    """Descarta la caché y vuelve a leer la configuración (útil en tests)."""
+    get_settings.cache_clear()
+    return get_settings()

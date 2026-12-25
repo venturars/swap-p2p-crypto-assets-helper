@@ -1,0 +1,613 @@
+# Modelo entidad-relación
+
+El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py` y `src/crypto_manager/src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py` y `src/crypto_manager/src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+
+## Diagrama Mermaid
+
+El diagrama refleja las 17 tablas tras las cuatro migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. Algunas tablas (`import_batches`, `bank_transactions`, `sync_history`, `wallets`, `blockchain_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 2 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
+
+```mermaid
+erDiagram
+    ASSETS ||--o{ TOKENS : "asset_id"
+    ASSETS ||--o{ OPERATIONS : "asset_id"
+    ASSETS ||--o{ BLOCKCHAIN_TRANSACTIONS : "asset_id"
+    ASSETS ||--o{ TAX_LOTS : "asset_id"
+    TOKENS ||--o{ BLOCKCHAIN_TRANSACTIONS : "token_id"
+    WALLETS ||--o{ BLOCKCHAIN_TRANSACTIONS : "wallet_id"
+    BANK_ACCOUNTS ||--o{ BANK_TRANSACTIONS : "account_id"
+    IMPORT_BATCHES ||--o{ BANK_TRANSACTIONS : "import_batch_id"
+    COUNTERPARTIES ||--o{ OPERATIONS : "counterparty_id"
+    OPERATIONS ||--o{ PAYMENTS : "operation_id"
+    OPERATIONS ||--o{ BANK_TRANSACTIONS : "operation_id"
+    OPERATIONS ||--o{ CASH_MOVEMENTS : "operation_id"
+    OPERATIONS ||--o{ BLOCKCHAIN_TRANSACTIONS : "operation_id"
+    OPERATIONS ||--o{ DOCUMENTS : "operation_id"
+    OPERATIONS ||--o{ TAX_LOTS : "source_operation_id"
+    OPERATIONS ||--o{ TAX_EVENTS : "operation_id"
+    BANK_TRANSACTIONS ||--o{ PAYMENTS : "bank_transaction_id"
+    CASH_MOVEMENTS ||--o{ PAYMENTS : "cash_movement_id"
+    DOCUMENTS ||--o{ CASH_MOVEMENTS : "document_id"
+    BLOCKCHAIN_TRANSACTIONS ||--o{ TAX_LOTS : "source_blockchain_tx_id"
+    BLOCKCHAIN_TRANSACTIONS ||--o{ TAX_EVENTS : "disposal_blockchain_tx_id"
+    TAX_LOTS ||--o{ TAX_EVENTS : "acquisition_lot_id"
+
+    ASSETS {
+        int id PK
+        string code UK
+        string name
+        string asset_type
+        int decimals
+        string economic_group
+        string notes
+        string created_at
+    }
+    TOKENS {
+        int id PK
+        int chain_id
+        string contract_address
+        string original_address
+        string symbol
+        int decimals
+        int asset_id FK
+        bool is_native_issuance
+        string created_at
+    }
+    BANK_ACCOUNTS {
+        int id PK
+        string provider
+        string external_account_id
+        string name
+        string iban_last4
+        string currency
+        bool is_active
+        string created_at
+    }
+    COUNTERPARTIES {
+        int id PK
+        string name UK
+        string reference
+        string kind
+        string created_at
+    }
+    OPERATIONS {
+        string id PK
+        string operation_type
+        string status
+        string occurred_at
+        numeric eur_amount
+        string crypto_amount
+        int asset_id FK
+        numeric exchange_rate
+        numeric fee_eur
+        string fee_crypto
+        numeric commission_pct
+        int counterparty_id FK
+        string tax_classification
+        string updated_at
+        string created_at
+    }
+    PAYMENTS {
+        int id PK
+        string operation_id FK
+        int bank_transaction_id FK
+        int cash_movement_id FK
+        string direction
+        numeric amount_eur
+        string currency
+        date value_date
+        string updated_at
+        string created_at
+    }
+    BANK_TRANSACTIONS {
+        int id PK
+        int account_id FK
+        string provider
+        string provider_tx_id
+        int import_batch_id FK
+        date booking_date
+        numeric amount_eur
+        string fingerprint
+        json raw_payload
+        string operation_id FK
+        string updated_at
+        string created_at
+    }
+    CASH_MOVEMENTS {
+        int id PK
+        string occurred_at
+        numeric amount_eur
+        string direction
+        string operation_id FK
+        string document_id FK
+        string updated_at
+        string created_at
+    }
+    WALLETS {
+        int id PK
+        string address
+        string display_address
+        int chain_id
+        string network
+        string label
+        bool is_own_wallet
+        string updated_at
+        string created_at
+    }
+    BLOCKCHAIN_TRANSACTIONS {
+        int id PK
+        int chain_id
+        string tx_hash
+        int log_index
+        int block_number
+        string block_timestamp
+        int token_id FK
+        int asset_id FK
+        int wallet_id FK
+        string direction
+        string amount
+        string operation_id FK
+        json raw_payload
+        string updated_at
+        string created_at
+    }
+    DOCUMENTS {
+        string id PK
+        string operation_id FK
+        string original_filename
+        string internal_filename UK
+        string file_type
+        int file_size
+        string sha256
+        string storage_path
+        string uploaded_at
+        string updated_at
+        string created_at
+    }
+    TAX_LOTS {
+        int id PK
+        int asset_id FK
+        string acquisition_date
+        numeric quantity
+        numeric remaining_quantity
+        numeric cost_basis_eur
+        numeric fee_eur
+        string source_operation_id FK
+        int source_blockchain_tx_id FK
+        string status
+        string updated_at
+        string created_at
+    }
+    TAX_EVENTS {
+        int id PK
+        int tax_year
+        string event_type
+        string operation_id FK
+        int acquisition_lot_id FK
+        int disposal_blockchain_tx_id FK
+        numeric gain_loss_eur
+        string review_status
+        json explanation
+        string updated_at
+        string created_at
+    }
+    SYNC_HISTORY {
+        int id PK
+        string source_type
+        string provider
+        int start_block
+        int end_block
+        string status
+        json checkpoint
+        string started_at
+        string created_at
+    }
+    AUDIT_LOG {
+        int id PK
+        string entity_type
+        string entity_id
+        string action
+        string actor
+        json before_json
+        json after_json
+        string created_at
+    }
+    EXCHANGE_RATES {
+        int id PK
+        date rate_date
+        string base_currency
+        string quote_currency
+        numeric rate
+        string source
+        string fetched_at
+        string created_at
+    }
+    IMPORT_BATCHES {
+        int id PK
+        string source_type
+        string provider
+        string source_file
+        int row_count
+        int inserted_count
+        int duplicate_count
+        json summary_json
+        string started_at
+        string created_at
+    }
+```
+
+## Catálogo de tablas
+
+Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime NOT NULL` y las columnas marcadas `NOT NULL` coinciden con el esquema tras `238fe829d9b3_initial_schema.py`, `b7c4e91a2d05_generic_asset_amounts.py` y `c2f8a10b4e71_rename_native_issuance.py` y `d4e7b91c3a20_operation_commission_pct.py`.
+
+### 1. `assets`
+
+Activo económico genérico: la condición de emisión nativa frente a puenteada vive en `tokens.is_native_issuance`.
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `code` | `String(32)` | `NOT NULL`, `UNIQUE` (`uq_assets_code`) |
+| `name` | `String(128)` | `NOT NULL` |
+| `asset_type` | `String(32)` | `NOT NULL` |
+| `decimals` | `Integer` | `NOT NULL`, `default=6` |
+| `economic_group` | `String(64)` | nullable |
+| `notes` | `Text` | nullable |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+### 2. `tokens`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `chain_id` | `Integer` | `NOT NULL` |
+| `contract_address` | `String(42)` | `NOT NULL` |
+| `original_address` | `String(42)` | `NOT NULL` |
+| `symbol` | `String(32)` | `NOT NULL` |
+| `decimals` | `Integer` | `NOT NULL`, `default=6` |
+| `asset_id` | `Integer` | `FK → assets.id`, nullable |
+| `is_native_issuance` | `Boolean` | `NOT NULL`, `default=False` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Única: `uq_tokens_chain_contract (chain_id, contract_address)`.
+- Check: `ck_tokens_decimals_non_negative (decimals >= 0)`.
+- `is_native_issuance` distingue un despliegue emitido por su emisor en esa red frente a un contrato puenteado o envuelto; permite excluir despliegues puenteados o envueltos del registro de contratos verificados.
+
+### 3. `bank_accounts`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `provider` | `String(64)` | `NOT NULL` |
+| `external_account_id` | `String(128)` | nullable |
+| `name` | `String(128)` | `NOT NULL` |
+| `iban_last4` | `String(4)` | nullable |
+| `currency` | `String(8)` | `NOT NULL`, `default='EUR'` |
+| `is_active` | `Boolean` | `NOT NULL`, `default=True` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Única: `uq_provider_external (provider, external_account_id)`.
+- Índice único parcial: `uq_bank_accounts_provider_external_partial (provider, external_account_id) WHERE external_account_id IS NOT NULL`.
+
+### 4. `counterparties`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `name` | `String(128)` | `NOT NULL`, `UNIQUE` (`uq_counterparties_name`) |
+| `reference` | `String(128)` | nullable |
+| `kind` | `String(32)` | `NOT NULL`, `default='individual'` |
+| `notes` | `Text` | nullable |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+### 5. `operations`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `String(36)` | PK (UUID) |
+| `operation_type` | `String(64)` | `NOT NULL` |
+| `status` | `String(32)` | `NOT NULL`, `default='pending'` |
+| `occurred_at` | `UTCDateTime` | `NOT NULL` |
+| `eur_amount` | `Numeric(20,2)` | nullable, `>= 0` |
+| `crypto_amount` | `ExactDecimal(64)` | nullable, `>= 0`; texto decimal exacto |
+| `asset_id` | `Integer` | `FK → assets.id`, nullable |
+| `exchange_rate` | `Numeric(20,10)` | nullable |
+| `fee_eur` | `Numeric(20,2)` | nullable, `>= 0` |
+| `fee_crypto` | `ExactDecimal(64)` | nullable, `>= 0`; texto decimal exacto |
+| `commission_pct` | `Numeric(10,6)` | nullable, `[0, 1)`; sustituye la comisión global por operación |
+| `counterparty_id` | `Integer` | `FK → counterparties.id`, nullable |
+| `tax_classification` | `String(64)` | `NOT NULL`, `default='unclassified'` |
+| `tax_notes` | `Text` | nullable |
+| `description` | `Text` | nullable |
+| `notes` | `Text` | nullable |
+| `updated_at` | `UTCDateTime` | `NOT NULL`, `onupdate=utcnow` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Índices: `ix_operations_occurred_at`, `ix_operations_operation_type`, `ix_operations_status`.
+- Checks: `ck_operations_eur_amount_non_negative`, `ck_operations_crypto_amount_non_negative`, `ck_operations_fee_eur_non_negative`, `ck_operations_fee_crypto_non_negative` (todos con `IS NULL OR ... >= 0`) y `ck_operations_commission_pct_range` (`IS NULL OR (commission_pct >= 0 AND commission_pct < 1)`).
+
+### 6. `payments`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `operation_id` | `String(36)` | `FK → operations.id`, nullable |
+| `bank_transaction_id` | `Integer` | `FK → bank_transactions.id`, nullable |
+| `cash_movement_id` | `Integer` | `FK → cash_movements.id`, nullable |
+| `direction` | `String(16)` | `NOT NULL`, `IN ('incoming','outgoing')` |
+| `amount_eur` | `Numeric(20,2)` | `NOT NULL`, `>= 0` |
+| `currency` | `String(8)` | `NOT NULL`, `default='EUR'` |
+| `value_date` | `Date` | nullable |
+| `reference` | `String(255)` | nullable |
+| `external_payment_id` | `String(128)` | nullable |
+| `updated_at` | `UTCDateTime` | `NOT NULL` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Checks: `ck_payments_direction_valid`, `ck_payments_amount_non_negative`.
+
+### 7. `bank_transactions`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `account_id` | `Integer` | `FK → bank_accounts.id`, `NOT NULL` |
+| `provider` | `String(64)` | `NOT NULL` |
+| `provider_tx_id` | `String(128)` | nullable |
+| `import_batch_id` | `Integer` | `FK → import_batches.id`, nullable |
+| `source_file` | `String(255)` | nullable |
+| `source_format` | `String(16)` | nullable |
+| `booking_date` | `Date` | `NOT NULL` |
+| `value_date` | `Date` | nullable |
+| `description` | `Text` | nullable |
+| `counterparty_name` | `String(255)` | nullable |
+| `counterparty_iban_masked` | `String(32)` | nullable |
+| `reference` | `String(255)` | nullable |
+| `amount_eur` | `Numeric(20,2)` | `NOT NULL` |
+| `currency` | `String(8)` | `NOT NULL`, `default='EUR'` |
+| `status` | `String(16)` | `NOT NULL`, `IN ('completed','pending')`, `default='completed'` |
+| `direction` | `String(16)` | `NOT NULL`, `IN ('incoming','outgoing')`, `default='incoming'` |
+| `classification` | `String(64)` | nullable |
+| `operation_id` | `String(36)` | `FK → operations.id`, nullable |
+| `fingerprint` | `String(64)` | `NOT NULL` |
+| `is_duplicate` | `Boolean` | `NOT NULL`, `default=False` |
+| `raw_payload` | `JSON` | nullable |
+| `imported_at` | `UTCDateTime` | `NOT NULL` |
+| `updated_at` | `UTCDateTime` | `NOT NULL` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Índices: `uq_bank_transactions_account_provider_tx (account_id, provider_tx_id)` único, `uq_bank_transactions_fingerprint (fingerprint)` único, `ix_bank_transactions_booking_date`, `ix_bank_transactions_classification`.
+- Checks: `ck_bank_transactions_status_valid`, `ck_bank_transactions_direction_valid`.
+
+### 8. `cash_movements`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `occurred_at` | `UTCDateTime` | `NOT NULL` |
+| `amount_eur` | `Numeric(20,2)` | `NOT NULL`, `> 0` |
+| `direction` | `String(16)` | `NOT NULL`, `IN ('incoming','outgoing')` |
+| `counterparty_reference` | `String(255)` | nullable |
+| `operation_id` | `String(36)` | `FK → operations.id`, nullable |
+| `description` | `Text` | nullable |
+| `receipt_number` | `String(128)` | nullable |
+| `document_id` | `String(36)` | `FK → documents.id`, nullable |
+| `notes` | `Text` | nullable |
+| `updated_at` | `UTCDateTime` | `NOT NULL` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Índice: `ix_cash_movements_occurred_at`.
+- Checks: `ck_cash_movements_direction_valid`, `ck_cash_movements_amount_positive`.
+
+### 9. `wallets`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `address` | `String(42)` | `NOT NULL` |
+| `display_address` | `String(42)` | `NOT NULL` |
+| `chain_id` | `Integer` | `NOT NULL`, `> 0` |
+| `network` | `String(16)` | `NOT NULL` (sin lista cerrada de redes) |
+| `label` | `String(128)` | nullable |
+| `is_own_wallet` | `Boolean` | `NOT NULL`, `default=True` |
+| `updated_at` | `UTCDateTime` | `NOT NULL` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Única: `uq_wallets_chain_address (chain_id, address)`.
+- Check: `ck_wallets_chain_id_positive (chain_id > 0)`; permite registrar redes adicionales sin migración.
+
+### 10. `blockchain_transactions`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `chain_id` | `Integer` | `NOT NULL` |
+| `tx_hash` | `String(66)` | `NOT NULL` |
+| `log_index` | `Integer` | `NOT NULL` |
+| `block_number` | `Integer` | `NOT NULL` |
+| `block_timestamp` | `UTCDateTime` | `NOT NULL` |
+| `token_id` | `Integer` | `FK → tokens.id`, `NOT NULL` |
+| `asset_id` | `Integer` | `FK → assets.id`, `NOT NULL` |
+| `wallet_id` | `Integer` | `FK → wallets.id`, `NOT NULL` |
+| `direction` | `String(16)` | `NOT NULL`, `IN ('incoming','outgoing')` |
+| `from_address` | `String(42)` | nullable |
+| `to_address` | `String(42)` | nullable |
+| `amount` | `ExactDecimal(64)` | `NOT NULL`, `>= 0`; texto decimal exacto en unidades del token |
+| `confirmation_status` | `String(32)` | `NOT NULL`, `default='confirmed'` |
+| `confirmations` | `Integer` | `NOT NULL`, `default=0` |
+| `reorged_at` | `UTCDateTime` | nullable |
+| `operation_id` | `String(36)` | `FK → operations.id`, nullable |
+| `raw_payload` | `JSON` | nullable |
+| `updated_at` | `UTCDateTime` | `NOT NULL` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Única: `uq_bctx_chain_hash_log (chain_id, tx_hash, log_index)`.
+- Índices: `ix_bctx_chain_block (chain_id, block_number)`, `ix_bctx_wallet_id`, `ix_bctx_block_timestamp`.
+- Checks: `ck_blockchain_transactions_amount_non_negative (amount >= 0)`, `ck_blockchain_transactions_direction_valid`.
+
+### 11. `documents`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `String(36)` | PK (UUID) |
+| `operation_id` | `String(36)` | `FK → operations.id`, nullable |
+| `original_filename` | `String(255)` | `NOT NULL` |
+| `internal_filename` | `String(255)` | `NOT NULL`, `UNIQUE` (`uq_documents_internal_filename`) |
+| `file_type` | `String(32)` | `NOT NULL` |
+| `mime_type` | `String(128)` | nullable |
+| `file_size` | `Integer` | `NOT NULL` |
+| `sha256` | `String(64)` | `NOT NULL` |
+| `category` | `String(64)` | nullable |
+| `description` | `Text` | nullable |
+| `storage_path` | `String(512)` | `NOT NULL` |
+| `uploaded_at` | `UTCDateTime` | `NOT NULL` |
+| `updated_at` | `UTCDateTime` | `NOT NULL` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+### 12. `tax_lots`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `asset_id` | `Integer` | `FK → assets.id`, `NOT NULL` |
+| `acquisition_date` | `UTCDateTime` | `NOT NULL` |
+| `quantity` | `Numeric(38,6)` | `NOT NULL`, `> 0` |
+| `remaining_quantity` | `Numeric(38,6)` | `NOT NULL`, `>= 0` |
+| `cost_basis_eur` | `Numeric(20,2)` | `NOT NULL` |
+| `fee_eur` | `Numeric(20,2)` | `NOT NULL`, `default=0.00` |
+| `fx_rate_eur_usd` | `Numeric(20,10)` | nullable |
+| `fx_source` | `String(64)` | nullable |
+| `fx_date` | `Date` | nullable |
+| `source_operation_id` | `String(36)` | `FK → operations.id`, nullable |
+| `source_blockchain_tx_id` | `Integer` | `FK → blockchain_transactions.id`, nullable |
+| `status` | `String(32)` | `NOT NULL`, `default='open'` |
+| `notes` | `Text` | nullable |
+| `updated_at` | `UTCDateTime` | `NOT NULL` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Checks: `ck_tax_lots_quantity_positive`, `ck_tax_lots_remaining_non_negative`.
+
+### 13. `tax_events`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `tax_year` | `Integer` | `NOT NULL` |
+| `event_type` | `String(64)` | `NOT NULL` |
+| `operation_id` | `String(36)` | `FK → operations.id`, nullable |
+| `acquisition_lot_id` | `Integer` | `FK → tax_lots.id`, nullable |
+| `disposal_blockchain_tx_id` | `Integer` | `FK → blockchain_transactions.id`, nullable |
+| `quantity` | `Numeric(38,6)` | nullable |
+| `proceeds_eur` | `Numeric(20,2)` | nullable |
+| `cost_basis_eur` | `Numeric(20,2)` | nullable |
+| `fee_eur` | `Numeric(20,2)` | nullable |
+| `gain_loss_eur` | `Numeric(20,2)` | nullable |
+| `fx_rate_eur_usd` | `Numeric(20,10)` | nullable |
+| `fx_source` | `String(64)` | nullable |
+| `fx_date` | `Date` | nullable |
+| `methodology` | `String(128)` | nullable |
+| `explanation` | `JSON` | nullable |
+| `review_status` | `String(32)` | `NOT NULL`, `default='pending'` |
+| `updated_at` | `UTCDateTime` | `NOT NULL` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Índice: `ix_tax_events_tax_year`.
+
+### 14. `sync_history`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `source_type` | `String(32)` | `NOT NULL` |
+| `provider` | `String(64)` | nullable |
+| `target` | `String(128)` | nullable |
+| `start_block` | `Integer` | nullable |
+| `end_block` | `Integer` | nullable |
+| `status` | `String(32)` | `NOT NULL` |
+| `records_inserted` | `Integer` | `NOT NULL`, `default=0` |
+| `records_skipped` | `Integer` | `NOT NULL`, `default=0` |
+| `error_summary` | `Text` | nullable |
+| `checkpoint` | `JSON` | nullable |
+| `started_at` | `UTCDateTime` | `NOT NULL` |
+| `finished_at` | `UTCDateTime` | nullable |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+La tabla existe desde la migración inicial; la escritura de ejecuciones de sincronización pertenece a la fase 2 (blockchain) y la fase 3 (banca).
+
+### 15. `audit_log`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `entity_type` | `String(64)` | `NOT NULL` |
+| `entity_id` | `String(128)` | `NOT NULL` |
+| `action` | `String(32)` | `NOT NULL` |
+| `actor` | `String(64)` | `NOT NULL`, `default='local_user'` |
+| `before_json` | `JSON` | nullable |
+| `after_json` | `JSON` | nullable |
+| `reason` | `Text` | nullable |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Índices: `ix_audit_log_entity (entity_type, entity_id)`, `ix_audit_log_created_at`.
+
+### 16. `exchange_rates`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `rate_date` | `Date` | `NOT NULL` |
+| `base_currency` | `String(8)` | `NOT NULL` |
+| `quote_currency` | `String(8)` | `NOT NULL` |
+| `rate` | `Numeric(20,10)` | `NOT NULL`, `> 0` |
+| `source` | `String(64)` | `NOT NULL` |
+| `provider` | `String(64)` | nullable |
+| `fetched_at` | `UTCDateTime` | `NOT NULL` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Única: `uq_rate_day_pair_source (rate_date, base_currency, quote_currency, source)`.
+- Check: `ck_exchange_rates_rate_positive`.
+
+### 17. `import_batches`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `source_type` | `String(32)` | `NOT NULL` |
+| `provider` | `String(64)` | nullable |
+| `source_file` | `String(255)` | nullable |
+| `source_format` | `String(16)` | nullable |
+| `row_count` | `Integer` | `NOT NULL`, `default=0` |
+| `inserted_count` | `Integer` | `NOT NULL`, `default=0` |
+| `duplicate_count` | `Integer` | `NOT NULL`, `default=0` |
+| `started_at` | `UTCDateTime` | `NOT NULL` |
+| `finished_at` | `UTCDateTime` | nullable |
+| `summary_json` | `JSON` | nullable |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+La tabla existe desde la migración inicial; su uso para lotes de importación pertenece a la fase 3 (banca).
+
+**Convenciones de tipo**
+
+- `UTCDateTime` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(40)`: guarda ISO-8601 UTC con sufijo `Z` (`iso_utc`) y devuelve `datetime` aware en UTC.
+- `ExactDecimal` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(64)`: guarda `Decimal` como cadena decimal exacta sin pasar por `float`. SQLite interpreta `Numeric` con coma flotante y perdía precisión a 18 decimales; por eso `operations.crypto_amount`, `operations.fee_crypto` y `blockchain_transactions.amount` usan `ExactDecimal(64)` y el esquema da cabida a tokens con cualquier número de decimales.
+- `created_at: UTCDateTime NOT NULL` está declarado en `Base` (`src/crypto_manager/models/base.py`) y presente en **todas** las tablas.
+- `updated_at: UTCDateTime NOT NULL` figura en las tablas que admiten corrección (`operations`, `payments`, `bank_transactions`, `cash_movements`, `wallets`, `blockchain_transactions`, `documents`, `tax_lots`, `tax_events`), con `default=utcnow` y `onupdate=utcnow`.
+- Importes EUR y tipos de cambio siguen en `Numeric(20,2)` y `Numeric(20,10)`. No existe ninguna columna `FLOAT` o `REAL`.
+- Campos `JSON` (`raw_payload`, `before_json`, `after_json`, `summary_json`, `checkpoint`, `explanation`) usan el serializador determinista `dumps_json` de `models/types.py`.
+- Convención de nombres de restricciones en `Base.metadata`: `pk_<tabla>`, `uq_<tabla>_<columna>`, `ck_<tabla>_<nombre>`, `fk_<tabla>_<columna>_<tabla_ref>`, `ix_<columna>`.
+
+## Finalidad y conservación de datos personales (DP-01; RGPD 5)
+
+Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema, no una rutina automática de conservación: hoy no hay plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a la política de conservación).
+
+| Tabla | Campos con datos personales o identificables | Finalidad | Conservación |
+| --- | --- | --- | --- |
+| `operations` | `counterparty_id`, `description`, `notes`, `tax_notes` | Registrar y corregir operaciones patrimoniales del titular y preparar información fiscal. | Permanece mientras exista la operación; el plazo fiscal se fijará en la Fase 6. |
+| `counterparties` | `name`, `reference`, `notes` | Identificar de forma mínima mediante un alias elegido por el titular. | Permanece mientras exista la operación vinculada; política confirmada de alias y sin NIF (`CounterpartyService` rechaza DNI/NIE). |
+| `cash_movements` | `counterparty_reference`, `description`, `notes`, `receipt_number` | Registrar entradas y salidas de efectivo en EUR y su justificación. | Permanece mientras exista el movimiento; el plazo fiscal se fijará en la Fase 6. |
+| `bank_transactions` | `counterparty_name`, `counterparty_iban_masked`, `description`, `reference`, `raw_payload`, `source_file` | Conservar el payload y la referencia original de los movimientos importados de Revolut (importación prevista para la Fase 3). | `raw_payload` y el fichero original se conservan sin sobrescritura; no hay borrado automático. |
+| `documents` | `original_filename`, `description`, `storage_path`, `sha256` | Asociar justificantes a operaciones y verificar su integridad. | Fichero `0600` en `private_documents/`; baja solo con `confirm_delete=True` y asiento en `audit_log`. |
+| `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos; sin asientos de bloqueo ni exportación hoy. |
+| `wallets` | `address`, `display_address`, `label` | Identificar direcciones propias para la sincronización prevista de la Fase 2. | Permanece mientras la dirección esté configurada; no guarda claves privadas. |
+| `bank_accounts` | `name`, `iban_last4`, `external_account_id` | Identificar la cuenta propia de Revolut en importaciones futuras sin guardar el IBAN completo. | Permanece mientras la cuenta esté activa; no hay borrado automático. |
+| `payments` | `reference`, `external_payment_id` | Relacionar pagos con movimientos de banca o efectivo y trazar su referencia externa (uso previsto de Fase 4). | Permanece mientras exista la operación vinculada; sin borrado automático. |
+| `import_batches` | `source_file`, `summary_json` | Registrar el origen y el resumen de cada lote importado (uso previsto de Fase 3). | Permanece como traza de importación; sin borrado automático. |
+| `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (uso previsto de Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático. |
