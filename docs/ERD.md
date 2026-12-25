@@ -596,6 +596,10 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 | `documents` | `original_filename`, `description`, `storage_path`, `sha256` | Asociar justificantes a operaciones y verificar su integridad. | Fichero `0600` en `private_documents/`; baja solo con `confirm_delete=True` y asiento en `audit_log`. |
 | `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos; sin asientos de bloqueo ni exportación hoy. |
 | `wallets` | `address`, `display_address`, `label` | Identificar direcciones propias para la sincronización prevista de la Fase 2. | Permanece mientras la dirección esté configurada; no guarda claves privadas. |
+| `bank_accounts` | `name`, `iban_last4`, `external_account_id` | Identificar la cuenta propia de Revolut en importaciones futuras sin guardar el IBAN completo. | Permanece mientras la cuenta esté activa; no hay borrado automático. |
+| `payments` | `reference`, `external_payment_id` | Relacionar pagos con movimientos de banca o efectivo y trazar su referencia externa (uso previsto de Fase 4). | Permanece mientras exista la operación vinculada; sin borrado automático. |
+| `import_batches` | `source_file`, `summary_json` | Registrar el origen y el resumen de cada lote importado (uso previsto de Fase 3). | Permanece como traza de importación; sin borrado automático. |
+| `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (uso previsto de Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático. |
 
 ## Política de auditoría y conservación
 

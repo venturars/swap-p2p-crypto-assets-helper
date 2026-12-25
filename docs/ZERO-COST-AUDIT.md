@@ -33,7 +33,7 @@ Coste recurrente: **€0/mes**. Ninguna dependencia ni integración de la aplica
 | Revolut España (importación CSV/XLSX) | No aplica (exportación del usuario) | Cuenta bancaria propia ya existente | No | Exportación de extractos incluida en la cuenta personal | No (para importar en la app) | No: la importación manual no depende de ningún servicio de terceros |
 | Base Mainnet RPC `https://mainnet.base.org` | No aplica (infraestructura pública) | No | No | Público, gratuito, con limitación de tasa y *best effort* | No | No hay suscripción; el endpoint público puede fallar, limitar o retirar namespaces |
 | Polygon PoS RPC `https://polygon.drpc.org` | Proveedor listado en docs oficiales | No | No | Público, gratuito, con posibles límites de tasa o tráfico | No | No hay suscripción; el proveedor público puede cambiar sus condiciones |
-| Frankfurter `https://api.frankfurter.dev/v2/rate/usd/eur?providers=ecb` | Sí (MIT) | No | No | Sin cuotas mensuales ni diarias; solo limitación de tasa anti-abuso; autoc-hostable con Docker | No | No; y la app funciona sin red con tipos manuales o cacheados |
+| Frankfurter `https://api.frankfurter.dev/v2/rate/usd/eur?providers=ecb` | Sí (MIT) | No | No | Sin cuotas mensuales ni diarias; solo limitación de tasa anti-abuso; autoalojable con Docker | No | No; está previsto para la fase 5 y hoy no se consulta ni se cachea |
 | BCE a través de Frankfurter (`providers=ecb`) | Datos públicos del BCE | No | No | Consulta de tipos de referencia publicados por el BCE | No | No |
 
 ## Hallazgos verificados
