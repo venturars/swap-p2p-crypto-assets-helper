@@ -1,7 +1,7 @@
 [project]
 name = "crypto-manager"
 version = "0.1.0"
-description = "Local-first personal EUR/USDC operations, documents and Spanish tax preparation system"
+description = "Local-first personal fiat EUR and crypto asset operations, documents and Spanish tax preparation system"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }

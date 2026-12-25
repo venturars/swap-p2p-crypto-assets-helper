@@ -33,7 +33,7 @@ def _audits(session: Session, doc_id: str) -> list[AuditLog]:
 def _create_operation(session: Session) -> Operation:
     op = OperationService(session).create_operation(
         OperationCreate(
-            operation_type="buy_usdc_eur",
+            operation_type="buy_crypto_eur",
             occurred_at="2026-06-10T09:00:00Z",
             eur_amount="100.00",
         )

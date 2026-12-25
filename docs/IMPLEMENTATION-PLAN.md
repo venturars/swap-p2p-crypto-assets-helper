@@ -26,7 +26,7 @@ La implementación consta de seis fases. La Fase 1 está implementada y verifica
 
 ## Fase 2 — Blockchain (pendiente)
 
-**Objetivo.** Registrar carteras propias y eventos `Transfer` de contratos ERC-20 configurados mediante RPC público de solo lectura (Fase 2: USDC nativo de Circle en Base y Polygon PoS).
+**Objetivo.** Registrar carteras propias y eventos `Transfer` de contratos ERC-20 configurados mediante RPC público de solo lectura.
 
 **Entregables previstos**
 

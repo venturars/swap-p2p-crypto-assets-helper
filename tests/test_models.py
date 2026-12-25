@@ -95,7 +95,7 @@ def test_utc_datetime_guarda_iso_utc_z_y_devuelve_aware_utc(engine: Engine, sess
     utc_instant = datetime(2026, 7, 15, 10, 30, 45, tzinfo=timezone.utc)
     op = OperationService(session).create_operation(
         OperationCreate(
-            operation_type="buy_usdc_eur",
+            operation_type="buy_crypto_eur",
             occurred_at=utc_instant,
             eur_amount=Decimal("100.00"),
         )
@@ -160,7 +160,7 @@ def test_no_hay_columnas_float_en_el_esquema() -> None:
 def test_decimal_exacto_tras_leer_de_sqlite(session: Session) -> None:
     op = OperationService(session).create_operation(
         OperationCreate(
-            operation_type="sell_usdc_cash",
+            operation_type="sell_crypto_cash",
             occurred_at=datetime(2026, 3, 1, 8, 0, tzinfo=timezone.utc),
             eur_amount=Decimal("1234.56"),
             crypto_amount=Decimal("1000.123456"),

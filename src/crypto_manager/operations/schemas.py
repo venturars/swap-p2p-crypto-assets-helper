@@ -26,18 +26,6 @@ class OperationType(str, Enum):
     OTHER = "other"
 
 
-_LEGACY_OPERATION_TYPES = {
-    "buy_usdc_eur": "buy_crypto_eur",
-    "sell_usdc_eur": "sell_crypto_eur",
-    "buy_usdc_cash": "buy_crypto_cash",
-    "sell_usdc_cash": "sell_crypto_cash",
-}
-
-
-def _normalize_operation_type(value: object) -> object:
-    if isinstance(value, str):
-        return _LEGACY_OPERATION_TYPES.get(value, value)
-    return value
 
 
 def _no_float(value: object, field_name: str) -> object:
@@ -82,11 +70,6 @@ class OperationCreate(BaseModel):
     description: str | None = None
     notes: str | None = None
 
-    @field_validator("operation_type", mode="before")
-    @classmethod
-    def normalize_operation_type(cls, value: object) -> object:
-        return _normalize_operation_type(value)
-
     @field_validator(
         "eur_amount", "crypto_amount", "exchange_rate", "fee_eur", "fee_crypto", mode="before"
     )
@@ -129,11 +112,6 @@ class OperationUpdate(BaseModel):
     tax_notes: str | None = None
     description: str | None = None
     notes: str | None = None
-
-    @field_validator("operation_type", mode="before")
-    @classmethod
-    def normalize_operation_type(cls, value: object) -> object:
-        return _normalize_operation_type(value)
 
     @field_validator(
         "eur_amount", "crypto_amount", "exchange_rate", "fee_eur", "fee_crypto", mode="before"

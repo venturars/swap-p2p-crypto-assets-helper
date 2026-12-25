@@ -243,7 +243,6 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                 f"<tr><td>Saldo Revolut EUR</td><td>{_format_decimal(summary['eur_revolut_balance'])}"
                 " (importación en Fase 3)</td></tr>"
                 f"<tr><td>Saldo efectivo EUR</td><td>{_format_decimal(summary['eur_cash_balance'])}</td></tr>"
-                f"<tr><td>Total USDC nativo</td><td>{_format_decimal(summary['total_usdc_holdings'], 6)}</td></tr>"
                 f"<tr><td>Operaciones este mes (Europe/Madrid)</td>"
                 f"<td>{_esc(summary['operations_this_month'])}</td></tr>"
                 f"<tr><td>Sin vincular (banca / blockchain)</td>"
@@ -456,7 +455,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     wallets_tab = _info_panel(
         "Wallets",
         "Fase 2",
-        "La sincronización de direcciones y eventos on-chain de USDC nativo "
+        "La sincronización de direcciones y eventos `Transfer` de contratos ERC-20 verificados "
         "llega en Fase 2; no se muestran datos simulados.",
     )
     cash_tab = widgets.VBox(

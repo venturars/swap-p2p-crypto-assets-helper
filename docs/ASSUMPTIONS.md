@@ -24,7 +24,7 @@ Este fichero recoge lo que el proyecto no responde y lo que se ha supuesto para 
 
 ### H-02 · Activos y redes a sincronizar y bloque inicial
 
-- **Dato que falta:** Qué criptoactivos y redes EVM tiene el titular (inicialmente USDC en Base, Polygon PoS o ambas), direcciones propias que deben sincronizarse y bloque o fecha desde el que existe actividad.
+- **Dato que falta:** Qué criptoactivos y redes EVM tiene el titular (Base, Polygon PoS u otras), direcciones propias que deben sincronizarse y bloque o fecha desde el que existe actividad.
 - **Pregunta:** ¿En qué cadenas y desde qué bloque o fecha se sincroniza cada dirección?
 - **Respuesta recomendada:** Configurar ambas redes con las direcciones nativas de Circle verificadas y fijar `bloque_desde` en el primer bloque con actividad conocida o en el despliegue del token, con aviso de que los RPC públicos no garantizan historial de archivo completo.
 - **Efecto:** Define `wallets`, `tokens`, `sync_history` y el coste de lectura de la fase 2.
@@ -38,7 +38,7 @@ Este fichero recoge lo que el proyecto no responde y lo que se ha supuesto para 
 
 ### H-04 · Tratamiento de un mismo criptoactivo en varias cadenas como bien económico
 
-- **Dato que falta:** Criterio fiscal del titular y de su asesor sobre si un mismo criptoactivo desplegado en dos cadenas (por ejemplo, USDC nativo en Base y en Polygon PoS) constituye el mismo bien homogéneo a efectos de FIFO y de la regla de permutas.
+- **Dato que falta:** Criterio fiscal del titular y de su asesor sobre si un mismo criptoactivo desplegado en dos cadenas (por ejemplo, Base y Polygon PoS) constituye el mismo bien homogéneo a efectos de FIFO y de la regla de permutas.
 - **Pregunta:** ¿Se agrupan los saldos del criptoactivo de ambas cadenas en un único lote FIFO por activo o se tratan por separado?
 - **Respuesta recomendada:** Modelar un único `asset` por criptoactivo con varios `tokens` (uno por cadena, ver `docs/ERD.md`) y aplicar FIFO global sobre `tax_lots` del activo, dejando explícita la decisión para revisión profesional antes de presentar cualquier declaración.
 - **Efecto:** Cambia el cálculo previsto de lotes y los `tax_events` de permutas entre cadenas en la Fase 5.

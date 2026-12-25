@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from crypto_manager.config.constants import ASSET_USDC, CHAIN_BASE, CHAIN_POLYGON, DISPLAY_TZ
+from crypto_manager.config.constants import DISPLAY_TZ
 from crypto_manager.models import (
     Asset,
     BankTransaction,
@@ -27,7 +27,6 @@ from crypto_manager.operations.schemas import (
     CashMovementCreate,
     CashMovementUpdate,
     OperationCreate,
-    _normalize_operation_type,
     OperationUpdate,
 )
 from crypto_manager.repositories.audit import record_audit
@@ -137,9 +136,7 @@ class OperationService:
 
         stmt = select(Operation)
         if operation_type:
-            stmt = stmt.where(
-                Operation.operation_type == _normalize_operation_type(operation_type)
-            )
+            stmt = stmt.where(Operation.operation_type == operation_type)
         if status:
             stmt = stmt.where(Operation.status == status)
         if date_from is not None:
@@ -282,10 +279,6 @@ class AccountingService:
             }
             for code, networks in sorted(by_asset.items())
         }
-        usdc_networks = by_asset.get(ASSET_USDC, {})
-        base_balance = usdc_networks.get(CHAIN_BASE, Decimal(0))
-        polygon_balance = usdc_networks.get(CHAIN_POLYGON, Decimal(0))
-        total_usdc = base_balance + polygon_balance
 
         tz = ZoneInfo(DISPLAY_TZ)
         now_local = datetime.now(tz)
@@ -322,9 +315,6 @@ class AccountingService:
         return {
             "eur_revolut_balance": Decimal("0.00"),
             "eur_cash_balance": cash_balance,
-            "usdc_base_balance": base_balance,
-            "usdc_polygon_balance": polygon_balance,
-            "total_usdc_holdings": total_usdc,
             "crypto_balances": crypto_balances,
             "operations_this_month": operations_this_month,
             "unmatched_movements": {

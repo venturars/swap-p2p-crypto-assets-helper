@@ -33,7 +33,7 @@ from crypto_manager.operations.schemas import (
 
 def _operation_data(**overrides: object) -> OperationCreate:
     payload: dict[str, object] = {
-        "operation_type": "buy_usdc_eur",
+        "operation_type": "buy_crypto_eur",
         "status": "pending",
         "occurred_at": datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
         "eur_amount": Decimal("250.75"),
@@ -134,7 +134,7 @@ def test_create_operation_genera_uuid_guarda_decimal_y_audita(
 def test_schemas_rechazan_float() -> None:
     with pytest.raises(ValidationError):
         OperationCreate(
-            operation_type="buy_usdc_eur",
+            operation_type="buy_crypto_eur",
             occurred_at=datetime(2026, 6, 10, tzinfo=timezone.utc),
             eur_amount=12.34,  # type: ignore[arg-type]
         )
@@ -213,7 +213,7 @@ def test_list_operations_filtra_por_tipo_estado_fecha_y_texto(
 ) -> None:
     services.operations.create_operation(
         _operation_data(
-            operation_type="buy_usdc_eur",
+            operation_type="buy_crypto_eur",
             status="completed",
             occurred_at=datetime(2026, 6, 1, 10, tzinfo=timezone.utc),
             description="Primera compra",
@@ -222,14 +222,14 @@ def test_list_operations_filtra_por_tipo_estado_fecha_y_texto(
     )
     services.operations.create_operation(
         _operation_data(
-            operation_type="sell_usdc_cash",
+            operation_type="sell_crypto_cash",
             status="pending",
             occurred_at=datetime(2026, 6, 15, 10, tzinfo=timezone.utc),
             description="Segunda venta",
             tax_notes="Revisar BETA",
         )
     )
-    assert len(services.operations.list_operations(operation_type="sell_usdc_cash")) == 1
+    assert len(services.operations.list_operations(operation_type="sell_crypto_cash")) == 1
     assert len(services.operations.list_operations(status="completed")) == 1
     assert len(
         services.operations.list_operations(
@@ -292,7 +292,7 @@ def test_accounting_dashboard_summary_claves_saldos_y_contadores(
     )
     services.operations.create_operation(_operation_data(occurred_at=now))
     services.operations.create_operation(
-        _operation_data(occurred_at=now, operation_type="sell_usdc_eur")
+        _operation_data(occurred_at=now, operation_type="sell_crypto_eur")
     )
     services.operations.create_operation(
         _operation_data(occurred_at=datetime(2020, 1, 1, tzinfo=timezone.utc))
@@ -305,9 +305,6 @@ def test_accounting_dashboard_summary_claves_saldos_y_contadores(
     required = {
         "eur_revolut_balance",
         "eur_cash_balance",
-        "usdc_base_balance",
-        "usdc_polygon_balance",
-        "total_usdc_holdings",
         "operations_this_month",
         "unmatched_movements",
         "last_sync_status",
@@ -316,15 +313,9 @@ def test_accounting_dashboard_summary_claves_saldos_y_contadores(
     for key in (
         "eur_revolut_balance",
         "eur_cash_balance",
-        "usdc_base_balance",
-        "usdc_polygon_balance",
-        "total_usdc_holdings",
     ):
         assert isinstance(summary[key], Decimal)
     assert summary["eur_cash_balance"] == Decimal("500.00")
-    assert summary["usdc_base_balance"] == Decimal("250.750000")
-    assert summary["usdc_polygon_balance"] == Decimal("0.000000")
-    assert summary["total_usdc_holdings"] == Decimal("250.750000")
     assert summary["operations_this_month"] == 2
     assert summary["unmatched_movements"] == {
         "bank_transactions": 1,

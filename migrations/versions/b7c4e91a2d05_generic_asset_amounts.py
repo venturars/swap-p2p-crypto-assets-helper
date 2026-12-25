@@ -21,7 +21,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # El activo económico es genérico; la condición de USDC nativo vive en tokens.
+    # El activo económico es genérico; la condición de emisión nativa vive en tokens.
     with op.batch_alter_table("assets") as batch:
         batch.drop_column("is_native_usdc")
 

@@ -51,7 +51,7 @@ def _seed_data(services: SimpleNamespace, session: Session) -> tuple[Operation, 
 
     op = services.operations.create_operation(
         OperationCreate(
-            operation_type="buy_usdc_eur",
+            operation_type="buy_crypto_eur",
             occurred_at=datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
             eur_amount=Decimal("1234.56"),
             crypto_amount=Decimal("987654.123456"),
