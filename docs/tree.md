@@ -11,11 +11,11 @@ src/crypto_manager/reports/        Exportación CSV/XLSX con Decimal como texto
 src/crypto_manager/repositories/   Escritura de audit_log y utilidades de acceso
 src/crypto_manager/database/       Motor SQLite, PRAGMA foreign_keys=ON y session_scope
 src/crypto_manager/models/         17 entidades ORM, Base.created_at y UTCDateTime
-src/crypto_manager/banking/        Interfaz BankProvider y proveedor sin credenciales (Fase 3)
-src/crypto_manager/blockchain/     Constantes y cliente RPC de solo lectura (Fase 2)
+src/crypto_manager/banking/        BankProvider, EnableBankingProvider (AIS) y contrato CSV/XLSX
+src/crypto_manager/blockchain/     Redes, contratos verificados, RPC y registro de carteras
 src/crypto_manager/reconciliation/ Motor de conciliación (Fase 4, pendiente)
 src/crypto_manager/taxation/       Lotes y eventos fiscales (Fase 5, pendiente)
 src/crypto_manager/config/         Settings, constantes y RedactingFilter
 tests/                             93 tests en ficheros planos test_*.py
-docs/                              Arquitectura, ERD, plan, seguridad, estado, estructura y huecos
+docs/                              Arquitectura, ERD, plan, seguridad, estado y estructura
 ```
