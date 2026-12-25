@@ -53,7 +53,7 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 - **Carteras**: dos direcciones propias registradas en Base y Polygon PoS, configurables en `.env`.
 - **Valoración**: tipo EUR/USD de Frankfurter (BCE) cacheado con fecha y fuente, comisión global 2,5 % o individual por operación, cálculo exacto en `Decimal`.
 - **Respaldos y exportación**: copia ZIP verificada por manifiesto SHA-256 de BD y documentos, restauración con confirmación, exportación CSV/XLSX.
-- **Calidad**: 98 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
+- **Calidad**: 99 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
 
 El estado detallado por fase está en [docs/status.md](docs/status.md).
 
@@ -63,7 +63,7 @@ El estado detallado por fase está en [docs/status.md](docs/status.md).
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 98 tests
+uv run pytest                  # 99 tests
 uv run alembic upgrade head    # 4 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```

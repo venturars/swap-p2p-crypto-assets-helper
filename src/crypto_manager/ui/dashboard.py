@@ -649,3 +649,12 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
     tab.refresh = refresh  # type: ignore[attr-defined]
     return tab
+
+
+def show_dashboard(settings: Settings | None = None) -> widgets.Tab:
+    """Muestra el tablero en el cuaderno; la configuración vive en `.env`."""
+    from IPython.display import display
+
+    dashboard = build_dashboard(settings)
+    display(dashboard)
+    return dashboard

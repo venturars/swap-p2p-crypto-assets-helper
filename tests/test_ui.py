@@ -131,3 +131,11 @@ def test_callbacks_actualizacion_funcionan_con_bd_temporal(
     _button(tab, "Eliminar").click()
     session.expire_all()
     assert session.get(Document, doc_id) is None
+
+
+def test_show_dashboard_devuelve_tab(settings: Settings) -> None:
+    from crypto_manager.ui import show_dashboard
+
+    tab = show_dashboard(settings)
+    assert isinstance(tab, widgets.Tab)
+    assert len(tab.children) == 8
