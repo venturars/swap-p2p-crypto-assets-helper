@@ -64,6 +64,7 @@ class OperationCreate(BaseModel):
     exchange_rate: Decimal | None = None
     fee_eur: Decimal | None = None
     fee_crypto: Decimal | None = None
+    commission_pct: Decimal | None = None
     counterparty_id: int | None = None
     tax_classification: str = "unclassified"
     tax_notes: str | None = None
@@ -71,7 +72,7 @@ class OperationCreate(BaseModel):
     notes: str | None = None
 
     @field_validator(
-        "eur_amount", "crypto_amount", "exchange_rate", "fee_eur", "fee_crypto", mode="before"
+        "eur_amount", "crypto_amount", "exchange_rate", "fee_eur", "fee_crypto", "commission_pct", mode="before"
     )
     @classmethod
     def reject_floats(cls, value: object, info: object) -> object:
@@ -86,6 +87,13 @@ class OperationCreate(BaseModel):
     @classmethod
     def check_non_negative(cls, value: Decimal | None, info: object) -> Decimal | None:
         return _non_negative_decimal(value, getattr(info, "field_name", "comisión"))
+
+    @field_validator("commission_pct")
+    @classmethod
+    def check_commission_pct(cls, value: Decimal | None) -> Decimal | None:
+        if value is not None and not (Decimal(0) <= value < Decimal(1)):
+            raise ValueError("commission_pct debe estar en [0, 1)")
+        return value
 
     @field_validator("occurred_at")
     @classmethod
@@ -107,6 +115,7 @@ class OperationUpdate(BaseModel):
     exchange_rate: Decimal | None = None
     fee_eur: Decimal | None = None
     fee_crypto: Decimal | None = None
+    commission_pct: Decimal | None = None
     counterparty_id: int | None = None
     tax_classification: str | None = None
     tax_notes: str | None = None
@@ -114,7 +123,7 @@ class OperationUpdate(BaseModel):
     notes: str | None = None
 
     @field_validator(
-        "eur_amount", "crypto_amount", "exchange_rate", "fee_eur", "fee_crypto", mode="before"
+        "eur_amount", "crypto_amount", "exchange_rate", "fee_eur", "fee_crypto", "commission_pct", mode="before"
     )
     @classmethod
     def reject_floats(cls, value: object, info: object) -> object:
@@ -129,6 +138,13 @@ class OperationUpdate(BaseModel):
     @classmethod
     def check_non_negative(cls, value: Decimal | None, info: object) -> Decimal | None:
         return _non_negative_decimal(value, getattr(info, "field_name", "comisión"))
+
+    @field_validator("commission_pct")
+    @classmethod
+    def check_commission_pct(cls, value: Decimal | None) -> Decimal | None:
+        if value is not None and not (Decimal(0) <= value < Decimal(1)):
+            raise ValueError("commission_pct debe estar en [0, 1)")
+        return value
 
     @field_validator("occurred_at")
     @classmethod

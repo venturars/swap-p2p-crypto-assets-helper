@@ -4,13 +4,6 @@ Este fichero recoge lo que el proyecto no responde. Los huecos detienen la imple
 
 ## Huecos
 
-### H-03 · Criterio de valoración EUR y existencia de actividad económica
-
-- **Dato que falta:** Criterio de conversión a euros que usará el titular para cada operación (tipo del BCE de la fecha de entrega, valor real de la transacción o bien contravalor otro) y confirmación de que no hay actividad económica.
-- **Pregunta:** ¿Qué valor en euros debe registrarse por operación y las operaciones se realizan al margen de cualquier actividad empresarial o profesional?
-- **Respuesta recomendada:** Registrar el contravalor EUR real de cada transacción cuando exista; para permutas y operaciones sin contravalor directo usar el tipo de referencia del BCE de la fecha de entrega vía Frankfurter (`providers=ecb`), con opción manual y fuente auditada. Confirmar ausencia de actividad económica.
-- **Efecto:** Determina `eur_amount`, `exchange_rates` y el régimen de la Fase 5.
-
 ### H-04 · Tratamiento de un mismo criptoactivo en varias cadenas como bien económico
 
 - **Dato que falta:** Criterio fiscal del titular y de su asesor sobre si un mismo criptoactivo desplegado en dos cadenas (por ejemplo, Base y Polygon PoS) constituye el mismo bien homogéneo a efectos de FIFO y de la regla de permutas.

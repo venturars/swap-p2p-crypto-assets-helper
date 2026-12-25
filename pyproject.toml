@@ -54,7 +54,7 @@ type = "layers"
 containers = ["crypto_manager"]
 layers = [
     "ui",
-    "operations : reconciliation : taxation : documents : backup : reports",
+    "operations : reconciliation : taxation : documents : backup : reports : accounting",
     "banking : blockchain",
     "repositories : database : models : config",
 ]

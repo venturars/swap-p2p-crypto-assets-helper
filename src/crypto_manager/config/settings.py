@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -35,6 +36,8 @@ class Settings(BaseSettings):
     max_document_size_bytes: int = 10485760
     fx_rate_source: str = "frankfurter"
     fx_rate_provider: str = "ecb"
+    fx_api_base_url: str = "https://api.frankfurter.dev/v2"
+    default_commission_pct: Decimal = Decimal("0.025")
 
     # Open Banking AIS de solo lectura (Enable Banking, modalidad cuentas vinculadas propias).
     enable_banking_app_id: str = ""

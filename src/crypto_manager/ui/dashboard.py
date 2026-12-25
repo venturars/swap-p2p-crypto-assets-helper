@@ -10,6 +10,7 @@ from typing import Any
 import ipywidgets as widgets
 
 from crypto_manager.config.logging import redact_text
+from crypto_manager.accounting.fx import FrankfurterFxClient, quote_commission
 from crypto_manager.config.plan_lifecycle import cleanup_completed_plan
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import session_scope
@@ -94,6 +95,8 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     op_rate = widgets.Text(description="Cambio", placeholder="0.0000000000")
     op_fee = widgets.Text(description="Comisión EUR", placeholder="0.00")
     op_fee_crypto = widgets.Text(description="Comisión activo", placeholder="0.000000")
+    op_commission_pct = widgets.Text(description="Comisión %", placeholder="vacío = global (2,5 %)")
+    btn_op_fx = widgets.Button(description="Tipo ECB", button_style="info")
     op_desc = widgets.Text(description="Descripción", placeholder="Concepto")
     op_counterparty = widgets.Text(description="Contraparte ID", placeholder="ID numérico")
     btn_op_create = widgets.Button(description="Dar de alta", button_style="success")
@@ -172,7 +175,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             f"<td>{_esc(o.id)}</td><td>{_esc(o.occurred_at)}</td>"
             f"<td>{_esc(o.operation_type)}</td><td>{_esc(o.status)}</td>"
             f"<td>{_esc(o.eur_amount)}</td><td>{_esc(o.crypto_amount)}</td>"
-            f"<td>{_esc(o.asset_id)}</td>"
+            f"<td>{_esc(o.asset_id)}</td><td>{_esc(o.commission_pct)}</td>"
             f"<td>{_esc(o.tax_classification)}</td><td>{_esc(o.description)}</td>"
             "</tr>"
             for o in ops
@@ -180,7 +183,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         op_list.value = (
             "<table border='1' cellpadding='4'>"
             "<tr><th>ID</th><th>Fecha UTC</th><th>Tipo</th><th>Estado</th>"
-            "<th>EUR</th><th>Cantidad</th><th>Activo ID</th><th>Clasificación</th><th>Descripción</th></tr>"
+            "<th>EUR</th><th>Cantidad</th><th>Activo ID</th><th>Comisión %</th><th>Clasificación</th><th>Descripción</th></tr>"
             f"{rows}</table>"
         )
 
@@ -291,12 +294,33 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                     exchange_rate=_parse_decimal(op_rate.value, "Tipo de cambio"),
                     fee_eur=_parse_decimal(op_fee.value, "Comisión EUR"),
                     fee_crypto=_parse_decimal(op_fee_crypto.value, "Comisión activo"),
+                    commission_pct=_parse_decimal(op_commission_pct.value, "Comisión %"),
                     counterparty_id=int(op_counterparty.value) if op_counterparty.value.strip() else None,
                     description=op_desc.value.strip() or None,
                 )
                 created = OperationService(session).create_operation(data)
                 print(f"Operación creada: {created.id}")
             refresh()
+
+        _run(action, op_out)
+
+    def on_op_fx(_: Any) -> None:
+        def action() -> None:
+            with session_scope() as session:
+                result = FrankfurterFxClient(settings, session).get_rate(op_date.value)
+                op_rate.value = str(result["rate"])
+                eur = _parse_decimal(op_eur.value, "EUR")
+                if eur is not None:
+                    quote = quote_commission(
+                        eur, result["rate"], _parse_decimal(op_commission_pct.value, "Comisión %"),
+                        settings=settings,
+                    )
+                    op_crypto.value = str(quote["net_asset"])
+                    op_fee_crypto.value = str(quote["commission_asset"])
+                print(
+                    f"Tipo {result['base']}/{result['quote']} {result['date']}: {result['rate']} "
+                    f"({result['source']}/{result['provider']})"
+                )
 
         _run(action, op_out)
 
@@ -421,6 +445,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
     btn_refresh.on_click(on_refresh)
     btn_op_create.on_click(on_op_create)
+    btn_op_fx.on_click(on_op_fx)
     btn_op_filter.on_click(on_op_filter)
     btn_op_review.on_click(on_op_review)
     btn_cash_add.on_click(on_cash_add)
@@ -481,7 +506,8 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                 "Alta de operación",
                 widgets.HBox([op_type, op_date]),
                 widgets.HBox([op_eur, op_asset, op_crypto, op_rate]),
-                widgets.HBox([op_fee, op_fee_crypto, op_desc, op_counterparty]),
+                widgets.HBox([op_fee, op_fee_crypto, op_commission_pct, btn_op_fx]),
+                widgets.HBox([op_desc, op_counterparty]),
                 btn_op_create,
                 op_out,
             ),

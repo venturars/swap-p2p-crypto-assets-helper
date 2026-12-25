@@ -2,7 +2,7 @@
 
 ```text
 alembic.ini                        Configuración de Alembic (script_location = migrations)
-migrations/                        Migraciones 238fe829d9b3 (inicial), b7c4e91a2d05 (multi-activo) y c2f8a10b4e71 (emisión nativa genérica)
+migrations/                        Migraciones 238fe829d9b3 (inicial), b7c4e91a2d05 (multi-activo) y c2f8a10b4e71 (emisión nativa genérica) y d4e7b91c3a20 (comisión por operación)
 notebooks/                         Cuadernos JupyterLab; dashboard.ipynb es el punto de entrada
 src/crypto_manager/ui/             Tablero ipywidgets (build_dashboard) y raíz de composición
 src/crypto_manager/operations/     Servicios de operaciones/efectivo, esquemas y DomainError
@@ -17,6 +17,6 @@ src/crypto_manager/blockchain/     Constantes y cliente RPC de solo lectura (Fas
 src/crypto_manager/reconciliation/ Motor de conciliación (Fase 4, pendiente)
 src/crypto_manager/taxation/       Lotes y eventos fiscales (Fase 5, pendiente)
 src/crypto_manager/config/         Settings, constantes y RedactingFilter
-tests/                             75 tests en ficheros planos test_*.py
+tests/                             84 tests en ficheros planos test_*.py
 docs/                              Arquitectura, ERD, plan, seguridad, estado, estructura y huecos
 ```

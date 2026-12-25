@@ -110,6 +110,10 @@ class Operation(Base):
         CheckConstraint("crypto_amount IS NULL OR crypto_amount >= 0", name="crypto_amount_non_negative"),
         CheckConstraint("fee_eur IS NULL OR fee_eur >= 0", name="fee_eur_non_negative"),
         CheckConstraint("fee_crypto IS NULL OR fee_crypto >= 0", name="fee_crypto_non_negative"),
+        CheckConstraint(
+            "commission_pct IS NULL OR (commission_pct >= 0 AND commission_pct < 1)",
+            name="commission_pct_range",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -122,6 +126,7 @@ class Operation(Base):
     exchange_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
     fee_eur: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
     fee_crypto: Mapped[Decimal | None] = mapped_column(ExactDecimal(64), nullable=True)
+    commission_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
     counterparty_id: Mapped[int | None] = mapped_column(ForeignKey("counterparties.id"), nullable=True)
     tax_classification: Mapped[str] = mapped_column(String(64), default="unclassified", nullable=False)
     tax_notes: Mapped[str | None] = mapped_column(Text, nullable=True)

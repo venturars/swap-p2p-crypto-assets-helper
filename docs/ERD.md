@@ -1,10 +1,10 @@
 # Modelo entidad-relación
 
-El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `migrations/versions/238fe829d9b3_initial_schema.py`, `migrations/versions/b7c4e91a2d05_generic_asset_amounts.py` y `migrations/versions/c2f8a10b4e71_rename_native_issuance.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `migrations/versions/238fe829d9b3_initial_schema.py`, `migrations/versions/b7c4e91a2d05_generic_asset_amounts.py` y `migrations/versions/c2f8a10b4e71_rename_native_issuance.py` y `migrations/versions/d4e7b91c3a20_operation_commission_pct.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
 ## Diagrama Mermaid
 
-El diagrama refleja las 17 tablas tras las tres migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. Algunas tablas (`import_batches`, `bank_transactions`, `sync_history`, `wallets`, `blockchain_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 2 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
+El diagrama refleja las 17 tablas tras las cuatro migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. Algunas tablas (`import_batches`, `bank_transactions`, `sync_history`, `wallets`, `blockchain_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 2 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
 
 ```mermaid
 erDiagram
@@ -80,6 +80,7 @@ erDiagram
         numeric exchange_rate
         numeric fee_eur
         string fee_crypto
+        numeric commission_pct
         int counterparty_id FK
         string tax_classification
         string updated_at
@@ -236,7 +237,7 @@ erDiagram
 
 ## Catálogo de tablas
 
-Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime NOT NULL` y las columnas marcadas `NOT NULL` coinciden con el esquema tras `238fe829d9b3_initial_schema.py`, `b7c4e91a2d05_generic_asset_amounts.py` y `c2f8a10b4e71_rename_native_issuance.py`.
+Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime NOT NULL` y las columnas marcadas `NOT NULL` coinciden con el esquema tras `238fe829d9b3_initial_schema.py`, `b7c4e91a2d05_generic_asset_amounts.py` y `c2f8a10b4e71_rename_native_issuance.py` y `d4e7b91c3a20_operation_commission_pct.py`.
 
 ### 1. `assets`
 
@@ -312,6 +313,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 | `exchange_rate` | `Numeric(20,10)` | nullable |
 | `fee_eur` | `Numeric(20,2)` | nullable, `>= 0` |
 | `fee_crypto` | `ExactDecimal(64)` | nullable, `>= 0`; texto decimal exacto |
+| `commission_pct` | `Numeric(10,6)` | nullable, `[0, 1)`; sustituye la comisión global por operación |
 | `counterparty_id` | `Integer` | `FK → counterparties.id`, nullable |
 | `tax_classification` | `String(64)` | `NOT NULL`, `default='unclassified'` |
 | `tax_notes` | `Text` | nullable |
@@ -321,7 +323,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
 - Índices: `ix_operations_occurred_at`, `ix_operations_operation_type`, `ix_operations_status`.
-- Checks: `ck_operations_eur_amount_non_negative`, `ck_operations_crypto_amount_non_negative`, `ck_operations_fee_eur_non_negative`, `ck_operations_fee_crypto_non_negative` (todos con `IS NULL OR ... >= 0`).
+- Checks: `ck_operations_eur_amount_non_negative`, `ck_operations_crypto_amount_non_negative`, `ck_operations_fee_eur_non_negative`, `ck_operations_fee_crypto_non_negative` (todos con `IS NULL OR ... >= 0`) y `ck_operations_commission_pct_range` (`IS NULL OR (commission_pct >= 0 AND commission_pct < 1)`).
 
 ### 6. `payments`
 

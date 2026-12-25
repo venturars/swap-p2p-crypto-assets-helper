@@ -7,18 +7,18 @@ La implementación consta de seis fases. La Fase 1 está implementada y verifica
 **Entregables reales**
 
 - `pyproject.toml` con Python `>=3.12`, dependencias y extra `dev` (`pytest`, `import-linter`), 2 contratos de `import-linter` y configuración de `pytest`; `requirements.txt` y `.env.example`.
-- `alembic.ini` en la raíz, `migrations/env.py` y las migraciones `238fe829d9b3_initial_schema.py`, `b7c4e91a2d05_generic_asset_amounts.py` y `c2f8a10b4e71_rename_native_issuance.py` con las 17 tablas de `docs/ERD.md`, `UTCDateTime` (`String(40)` ISO-8601 UTC `Z`), `ExactDecimal(64)` para cantidades de activo sin float en SQLite, `created_at` en todas las tablas, `Numeric(20,2)` EUR y `Numeric(20,10)` tipos.
+- `alembic.ini` en la raíz, `migrations/env.py` y las migraciones `238fe829d9b3_initial_schema.py`, `b7c4e91a2d05_generic_asset_amounts.py` y `c2f8a10b4e71_rename_native_issuance.py` y `d4e7b91c3a20_operation_commission_pct.py` con las 17 tablas de `docs/ERD.md`, `UTCDateTime` (`String(40)` ISO-8601 UTC `Z`), `ExactDecimal(64)` para cantidades de activo sin float en SQLite, `created_at` en todas las tablas, `Numeric(20,2)` EUR y `Numeric(20,10)` tipos.
 - `src/crypto_manager/config/settings.py`, `constants.py` y `logging.py`: ajustes desde `.env`, direcciones de contratos verificados y `RedactingFilter`/`redact_text` para credenciales.
 - `src/crypto_manager/models/base.py`, `types.py` y `entities.py`; `database/session.py` con `PRAGMA foreign_keys=ON`, `journal_mode=WAL` y `session_scope`; `repositories/audit.py` con `record_audit`.
 - `src/crypto_manager/operations/errors.py` (`DomainError`, `NotFoundError` y las clases previstas para fases futuras), `schemas.py` (Pydantic v2 con rechazo de `float`) y `service.py` (`create_operation`, `update_operation`, `link_bank_transaction`, `link_blockchain_transaction`, `get_operation`, `list_operations`, `add_movement`, `update_movement`, `cash_balance`, `list_movements`, `dashboard_summary`).
 - `src/crypto_manager/documents/service.py` (carga, validación, vista previa, asociación, baja confirmada, inventario), `backup/service.py` (ZIP con manifiesto y hashes), `reports/exporter.py` (CSV/XLSX con `Decimal` como texto).
 - `src/crypto_manager/ui/dashboard.py` con `build_dashboard`: 8 pestañas (4 operativas y 4 informativas de fases pendientes, sin datos simulados) y `notebooks/dashboard.ipynb` como raíz de composición.
-- `tests/conftest.py` y `tests/test_*.py` planos: **75 tests** recogidos.
+- `tests/conftest.py` y `tests/test_*.py` planos: **84 tests** recogidos.
 
 **Verificación realizada**
 
 - `uv run alembic upgrade head` crea el esquema sobre una base limpia sin `-c`.
-- `uv run pytest`: 75 tests en verde (configuración, 17 tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
+- `uv run pytest`: 84 tests en verde (configuración, 17 tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
 - `uv run lint-imports`: 2 contratos kept, 0 broken.
 - `notebooks/dashboard.ipynb` ejecutable en `127.0.0.1` con token.
 

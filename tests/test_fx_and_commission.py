@@ -1,0 +1,107 @@
+"""Tipo de cambio Frankfurter/BCE y comisión global o por operación."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+import requests
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from crypto_manager.accounting.fx import FrankfurterFxClient, quote_commission
+from crypto_manager.config.settings import Settings
+from crypto_manager.models import ExchangeRate, Operation
+from crypto_manager.operations.errors import ExternalError
+from crypto_manager.operations.schemas import OperationCreate
+from crypto_manager.operations.service import OperationService
+
+
+class FakeResponse:
+    def __init__(self, payload: dict[str, object], status: int = 200) -> None:
+        self._payload = payload
+        self.status_code = status
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"HTTP {self.status_code}")
+
+    def json(self) -> dict[str, object]:
+        return self._payload
+
+
+class FakeHttp:
+    def __init__(self, payload: dict[str, object] | None = None, error: bool = False) -> None:
+        self.payload = payload or {"date": "2026-06-10", "base": "EUR", "quote": "USD", "rate": 1.1539}
+        self.error = error
+        self.calls = 0
+
+    def get(self, _url: str, *, params: dict[str, str], timeout: int) -> FakeResponse:
+        self.calls += 1
+        if self.error:
+            raise requests.ConnectionError("sin red")
+        return FakeResponse(self.payload)
+
+
+def test_tipo_cambiose_guarda_en_exchange_rates_y_se_reutiliza(
+    settings: Settings, session: Session
+) -> None:
+    http = FakeHttp()
+    client = FrankfurterFxClient(settings, session, http=http)
+    first = client.get_rate(date(2026, 6, 10))
+    assert first["rate"] == Decimal("1.1539")
+    assert isinstance(first["rate"], Decimal)
+    assert first["source"] == "frankfurter" and first["provider"] == "ecb"
+    assert first["cached"] is False
+    second = client.get_rate(date(2026, 6, 10))
+    assert second["cached"] is True and second["rate"] == first["rate"]
+    assert http.calls == 1
+    assert session.scalars(select(ExchangeRate)).first() is not None
+
+
+def test_sin_red_no_inventa_tipo_y_permite_manual(settings: Settings, session: Session) -> None:
+    client = FrankfurterFxClient(settings, session, http=FakeHttp(error=True))
+    with pytest.raises(ExternalError):
+        client.get_rate(date(2026, 6, 10))
+    assert session.scalars(select(ExchangeRate)).all() == []
+    assert quote_commission(Decimal("100.00"), Decimal("1.1539"), settings=settings)["net_asset"] > 0
+
+
+def test_comision_global_25_por_ciento_y_sustitucion_individual(settings: Settings) -> None:
+    assert settings.default_commission_pct == Decimal("0.025")
+    default = quote_commission(Decimal("1000.00"), Decimal("1.1000"), settings=settings)
+    assert default["gross_asset"] == Decimal("1100.000000")
+    assert default["commission_asset"] == Decimal("27.500000")
+    assert default["net_asset"] == Decimal("1072.500000")
+    assert default["commission_pct"] == Decimal("0.025")
+
+    individual = quote_commission(Decimal("1000.00"), Decimal("1.1000"), Decimal("0.010000"), settings=settings)
+    assert individual["commission_asset"] == Decimal("11.000000")
+    assert individual["net_asset"] == Decimal("1089.000000")
+
+    zero = quote_commission(Decimal("1000.00"), Decimal("1.1000"), Decimal("0"), settings=settings)
+    assert zero["commission_asset"] == Decimal("0.000000")
+
+
+def test_operacion_guarda_comision_individual_y_rechaza_rango(
+    services: SimpleNamespace, session: Session
+) -> None:
+    data = OperationCreate(
+        operation_type="buy_crypto_eur",
+        occurred_at="2026-06-10T10:00:00Z",
+        eur_amount=Decimal("1000.00"),
+        exchange_rate=Decimal("1.1539"),
+        commission_pct=Decimal("0.015000"),
+    )
+    op = services.operations.create_operation(data)
+    session.expire_all()
+    assert session.get(Operation, op.id).commission_pct == Decimal("0.015000")
+    with pytest.raises(ValidationError):
+        OperationCreate(
+            operation_type="buy_crypto_eur",
+            occurred_at="2026-06-10T10:00:00Z",
+            commission_pct=Decimal("1.5"),
+        )
