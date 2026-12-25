@@ -582,6 +582,16 @@ La tabla existe desde la migración inicial; la escritura de ejecuciones de sinc
 
 La tabla existe desde la migración inicial; su uso para lotes de importación pertenece a la fase 3 (banca).
 
+**Convenciones de tipo**
+
+- `UTCDateTime` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(40)`: guarda ISO-8601 UTC con sufijo `Z` (`iso_utc`) y devuelve `datetime` aware en UTC.
+- `ExactDecimal` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(64)`: guarda `Decimal` como cadena decimal exacta sin pasar por `float`. SQLite interpreta `Numeric` con coma flotante y perdía precisión a 18 decimales; por eso `operations.crypto_amount`, `operations.fee_crypto` y `blockchain_transactions.amount` usan `ExactDecimal(64)` y el esquema da cabida a tokens con cualquier número de decimales.
+- `created_at: UTCDateTime NOT NULL` está declarado en `Base` (`src/crypto_manager/models/base.py`) y presente en **todas** las tablas.
+- `updated_at: UTCDateTime NOT NULL` figura en las tablas que admiten corrección (`operations`, `payments`, `bank_transactions`, `cash_movements`, `wallets`, `blockchain_transactions`, `documents`, `tax_lots`, `tax_events`), con `default=utcnow` y `onupdate=utcnow`.
+- Importes EUR y tipos de cambio siguen en `Numeric(20,2)` y `Numeric(20,10)`. No existe ninguna columna `FLOAT` o `REAL`.
+- Campos `JSON` (`raw_payload`, `before_json`, `after_json`, `summary_json`, `checkpoint`, `explanation`) usan el serializador determinista `dumps_json` de `models/types.py`.
+- Convención de nombres de restricciones en `Base.metadata`: `pk_<tabla>`, `uq_<tabla>_<columna>`, `ck_<tabla>_<nombre>`, `fk_<tabla>_<columna>_<tabla_ref>`, `ix_<columna>`.
+
 ## Finalidad y conservación de datos personales (DP-01; RGPD 5)
 
 Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema, no una rutina automática de conservación: hoy no hay plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a H-05 y CL-01).
@@ -599,13 +609,3 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 | `payments` | `reference`, `external_payment_id` | Relacionar pagos con movimientos de banca o efectivo y trazar su referencia externa (uso previsto de Fase 4). | Permanece mientras exista la operación vinculada; sin borrado automático. |
 | `import_batches` | `source_file`, `summary_json` | Registrar el origen y el resumen de cada lote importado (uso previsto de Fase 3). | Permanece como traza de importación; sin borrado automático. |
 | `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (uso previsto de Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático. |
-
-**Convenciones de tipo**
-
-- `UTCDateTime` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(40)`: guarda ISO-8601 UTC con sufijo `Z` (`iso_utc`) y devuelve `datetime` aware en UTC.
-- `ExactDecimal` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(64)`: guarda `Decimal` como cadena decimal exacta sin pasar por `float`. SQLite interpreta `Numeric` con coma flotante y perdía precisión a 18 decimales; por eso `operations.crypto_amount`, `operations.fee_crypto` y `blockchain_transactions.amount` usan `ExactDecimal(64)` y el esquema da cabida a tokens con cualquier número de decimales.
-- `created_at: UTCDateTime NOT NULL` está declarado en `Base` (`src/crypto_manager/models/base.py`) y presente en **todas** las tablas.
-- `updated_at: UTCDateTime NOT NULL` figura en las tablas que admiten corrección (`operations`, `payments`, `bank_transactions`, `cash_movements`, `wallets`, `blockchain_transactions`, `documents`, `tax_lots`, `tax_events`), con `default=utcnow` y `onupdate=utcnow`.
-- Importes EUR y tipos de cambio siguen en `Numeric(20,2)` y `Numeric(20,10)`. No existe ninguna columna `FLOAT` o `REAL`.
-- Campos `JSON` (`raw_payload`, `before_json`, `after_json`, `summary_json`, `checkpoint`, `explanation`) usan el serializador determinista `dumps_json` de `models/types.py`.
-- Convención de nombres de restricciones en `Base.metadata`: `pk_<tabla>`, `uq_<tabla>_<columna>`, `ck_<tabla>_<nombre>`, `fk_<tabla>_<columna>_<tabla_ref>`, `ix_<columna>`.
