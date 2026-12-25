@@ -80,10 +80,14 @@ def session_scope() -> Iterator[Session]:
         session.close()
 
 
-def init_db() -> Engine:
-    """Crea directorios necesarios y tablas para desarrollo; Alembic en producción."""
-    settings = get_settings()
-    settings.ensure_directories()
-    engine = get_engine()
+def ensure_schema(database_url: str | None = None) -> Engine:
+    """Crea directorios y tablas para la URL indicada; Alembic gestiona migraciones."""
+    get_settings().ensure_directories()
+    engine = get_engine(database_url)
     Base.metadata.create_all(engine)
     return engine
+
+
+def init_db() -> Engine:
+    """Inicializa el esquema de la base configurada para desarrollo local."""
+    return ensure_schema()

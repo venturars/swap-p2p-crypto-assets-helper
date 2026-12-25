@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     fx_rate_provider: str = "ecb"
     fx_api_base_url: str = "https://api.frankfurter.dev/v2"
     default_commission_pct: Decimal = Decimal("0.025")
+    # CL-02: "allow_loss" computa la pérdida en la venta y la recompra abre lote nuevo;
+    # "defer_loss" difiere la pérdida si hay recompra del mismo activo.
+    tax_repurchase_rule: str = "allow_loss"
 
     # Open Banking AIS de solo lectura (Enable Banking, modalidad cuentas vinculadas propias).
     enable_banking_app_id: str = ""

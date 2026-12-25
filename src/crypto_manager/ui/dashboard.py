@@ -13,7 +13,10 @@ from crypto_manager.config.logging import redact_text
 from crypto_manager.accounting.fx import FrankfurterFxClient, quote_commission
 from crypto_manager.config.plan_lifecycle import cleanup_completed_plan
 from crypto_manager.config.settings import Settings, get_settings
-from crypto_manager.database.session import session_scope
+from contextlib import contextmanager
+
+from crypto_manager.database.session import ensure_schema
+from sqlalchemy.orm import Session
 from crypto_manager.documents.service import DocumentService
 from crypto_manager.operations.schemas import (
     CashMovementCreate,
@@ -68,7 +71,21 @@ def _info_panel(title: str, phase: str, message: str) -> widgets.VBox:
 def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     """Construye el tablero con pestañas de Fase 1 y paneles informativos."""
     settings = settings or get_settings()
+    engine = ensure_schema(settings.database_url)
     cleanup_completed_plan()
+
+    @contextmanager
+    def session_scope():
+        session = Session(engine)
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
     tab = widgets.Tab(layout={"width": "100%"})
 
     # --- Dashboard ---
