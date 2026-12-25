@@ -13,12 +13,12 @@ La implementación consta de seis fases. La Fase 1 está implementada y verifica
 - `src/crypto_manager/operations/errors.py` (`DomainError`, `NotFoundError` y las clases previstas para fases futuras), `schemas.py` (Pydantic v2 con rechazo de `float`) y `service.py` (`create_operation`, `update_operation`, `link_bank_transaction`, `link_blockchain_transaction`, `get_operation`, `list_operations`, `add_movement`, `update_movement`, `cash_balance`, `list_movements`, `dashboard_summary`).
 - `src/crypto_manager/documents/service.py` (carga, validación, vista previa, asociación, baja confirmada, inventario), `backup/service.py` (ZIP con manifiesto y hashes), `reports/exporter.py` (CSV/XLSX con `Decimal` como texto).
 - `src/crypto_manager/ui/dashboard.py` con `build_dashboard`: 8 pestañas (4 operativas y 4 informativas de fases pendientes, sin datos simulados) y `notebooks/dashboard.ipynb` como raíz de composición.
-- `tests/conftest.py` y `tests/test_*.py` planos: **85 tests** recogidos.
+- `tests/conftest.py` y `tests/test_*.py` planos: **91 tests** recogidos.
 
 **Verificación realizada**
 
 - `uv run alembic upgrade head` crea el esquema sobre una base limpia sin `-c`.
-- `uv run pytest`: 85 tests en verde (configuración, 17 tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
+- `uv run pytest`: 91 tests en verde (configuración, 17 tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
 - `uv run lint-imports`: 2 contratos kept, 0 broken.
 - `notebooks/dashboard.ipynb` ejecutable en `127.0.0.1` con token.
 

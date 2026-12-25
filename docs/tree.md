@@ -17,6 +17,6 @@ src/crypto_manager/blockchain/     Constantes y cliente RPC de solo lectura (Fas
 src/crypto_manager/reconciliation/ Motor de conciliación (Fase 4, pendiente)
 src/crypto_manager/taxation/       Lotes y eventos fiscales (Fase 5, pendiente)
 src/crypto_manager/config/         Settings, constantes y RedactingFilter
-tests/                             85 tests en ficheros planos test_*.py
+tests/                             91 tests en ficheros planos test_*.py
 docs/                              Arquitectura, ERD, plan, seguridad, estado, estructura y huecos
 ```
