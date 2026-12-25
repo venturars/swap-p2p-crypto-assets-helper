@@ -1,3 +1,4 @@
+<!-- setup-compliance sha256=80aa3e414342a2cde09e2cb290e1ae0ad2bca4dd9448871c22328fe41e0dd56f -->
 <!-- setup-compliance sha256=0927b0c86064e0562680958753fd6c869ed9f827493e5c6599ccaa37f0800aac -->
 # Evaluación de impacto en la protección de datos (DPIA)
 
@@ -41,10 +42,11 @@ Fuente: docs/CONSTITUTION.md, sección «Datos personales» y «Principios»; do
 | Copias activas o ausencia de bloqueo al corregir o borrar datos personales | Media | Media | DP-07 (RGPD 15 a 21), DP-13 (LOPDGDD 32) |
 | Combinación de fuentes propias (banca AIS, on-chain y justificantes) sin perfilado | Baja | Baja | DP-14 (RGPD 35) |
 | Envío de fragmentos del proyecto o datos personales a servicios o herramientas de IA externas | Media | Alta | DP-10 (RGPD 28, LOPDGDD 28), DP-11 (RGPD 32) |
+| Registro local de trazas del ciclo de entrega con fragmentos del proyecto o datos personales en los spans | Baja | Media | DP-11 (RGPD 32, LOPDGDD 5) |
 
-Fuente: docs/SECURITY.md, «Protección de datos: criterio orientativo»; .agents/skills/data-protection-guideline/assets/checklist.md; entrevista (2026-12-25)
+Fuente: docs/SECURITY.md, «Protección de datos: criterio orientativo»; .agents/skills/data-protection-guideline/assets/checklist.md; .env; entrevista (2026-12-25)
 
-> **Hueco:** no se han evaluado probability y gravedad con una metodología cuantitativa; los valores son orientativos y los riesgos de Fase 6 (bloqueo, cifrado de copias) están abiertos.
+> **Hueco:** no se han evaluado probabilidad y gravedad con una metodología cuantitativa; los valores son orientativos y los riesgos de Fase 6 (bloqueo, cifrado de copias) están abiertos.
 
 ## 4. Medidas previstas
 
@@ -57,21 +59,22 @@ Fuente: docs/SECURITY.md, «Protección de datos: criterio orientativo»; .agent
 | Copias activas y bloqueo al corregir o borrar | `UPDATE` con `updated_at` y `audit_log` (`before_json`/`after_json`), baja de documentos con confirmación explícita; bloqueo RGPD y asientos de exportación previstos para Fase 6 | Implementado parcialmente; hueco el bloqueo (`docs/SECURITY.md`, `docs/CONSTITUTION.md`) |
 | Combinación de fuentes propias | Sin perfilado, predicción ni rankings de personas; estado de DPIA «no necesaria en principio» y nota orientativa por combinación de fuentes | Declarado (`docs/CONSTITUTION.md`, `docs/SECURITY.md` DP-14) |
 | Envío a herramientas de IA externas | Prohibición documentada de pegar extractos, documentos o datos personales en IA externa y sin cloud ni telemetría; revisar qué datos del repositorio tratan los agentes de desarrollo con modelos remotos (`opencode-go`) | Hueco abierto (`docs/SECURITY.md`, `opencode.json`, `.git/delivery-workflow-models.json`) |
+| Trazas locales del ciclo de entrega | `PHOENIX_COLLECTOR_ENDPOINT` apunta solo a `127.0.0.1:6006`, el plugin de opencode envía spans OTLP enmascarando secretos y encola fallos bajo `.phoenix/telemetry-queue/`; retención documentada de 30 días sin purga automática | Configurado localmente; queda revisar el contenido de los spans y la purga (`.env`, `.opencode/plugins/delivery-workflow-phoenix`) |
 
-Fuente: docs/SECURITY.md; docs/CONSTITUTION.md, sección «Datos personales» y «Principios»; docs/status.md; opencode.json; entrevista (2026-12-25)
+Fuente: docs/SECURITY.md; docs/CONSTITUTION.md, sección «Datos personales» y «Principios»; docs/status.md; opencode.json; .env; entrevista (2026-12-25)
 
 > **Hueco:** revisar la política de protección de datos aplicable a las sesiones de desarrollo con modelos remotos y completar el bloqueo RGPD, la redacción de importes y rutas, la conservación y el cifrado de copias previstos para Fase 6. Ninguna medida aquí descrita acredita conformidad legal.
 
 ## Registro local de trazas
 
-- **Monitoreo local de trazas:** sin señales de un registro local activo o declarado; no se activa ni configura monitoreo en esta evaluación.
-- **Dónde se guardan:** no aplica en el estado actual.
-- **Retención documentada:** la política de 30 días corresponde a un eventual registro local con Phoenix y no está activa en este proyecto.
-- **Ámbito y acceso:** no aplica en el estado actual.
+- **Monitoreo local de trazas:** declarado y activo en la configuración de entrega: `setup-phoenix` aplicado para opencode con `PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006` en `.env` y plugin `.opencode/plugins/delivery-workflow-phoenix`. Hay una traza por sesión del orquestador y cada subagente es un span hijo; `send.mjs` enmascara secretos, envía un span OTLP en protobuf al colector local y encola los fallos bajo `.phoenix/telemetry-queue/`. `apply` no arranca Phoenix: se inicia con `/start-phoenix` y su estado en marcha aún no se ha comprobado.
+- **Dónde se guardan:** trazas y cola en `.phoenix/data` y `.phoenix/telemetry-queue/` (carpeta `.phoenix/` ignorada por git), en el equipo del titular; el colector escucha en `127.0.0.1:6006` con el proyecto `delivery-workflow`.
+- **Retención documentada:** 30 días sin purga automática; `reset --drop-data` borra los datos de inmediato (pide `/stop-phoenix` si el proceso sigue vivo).
+- **Ámbito y acceso:** sin autenticación y accesible solo desde `127.0.0.1` en este equipo; puede verlas quien tenga acceso al equipo y al puerto local. Límites conocidos de Phoenix: licencia Elastic 2.0, descarga de `arize-phoenix==23.0.0` y dependencias desde PyPI en la primera ejecución, analítica del producto desactivada con `PHOENIX_TELEMETRY_ENABLED=false` y sin recursos externos con `PHOENIX_ALLOW_EXTERNAL_RESOURCES=false`.
 
-Fuente: detect de setup-compliance (2026-12-25), `traceMonitoring.declared: false`, `traceMonitoring.active: false`, `source: null`; entrevista (2026-12-25)
+Fuente: .env (`PHOENIX_COLLECTOR_ENDPOINT`, sin valores de secretos); .env.example; .opencode/plugins/delivery-workflow-phoenix; .phoenix/; detect de setup-compliance (2026-12-25), `traceMonitoring.declared: true`, `active: true`, `source: .env`, `retentionDays: 30`
 
-> **Hueco:** si se activa un registro local de trazas, documentar qué trazas se guardan en `.phoenix/`, la retención de 30 días sin purga automática, quién puede verlas y sus límites conocidos (sin autenticación, acceso solo desde `127.0.0.1`, licencia Elastic 2.0 y descarga de PyPI en la primera ejecución), como dato a revisar y no como prueba de conformidad.
+> **Hueco:** revisar qué fragmentos del proyecto y de las sesiones entran en los spans antes de compartir o exportar trazas, y establecer una purga o revisión periódica de la retención de 30 días. Esta descripción es un dato a revisar y no una prueba de conformidad.
 
 ## Revisión
 

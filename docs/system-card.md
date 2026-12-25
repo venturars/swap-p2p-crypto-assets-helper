@@ -1,3 +1,4 @@
+<!-- setup-compliance sha256=0cdd127f269b85e4395052f9100d8edd1290a2f1acbcb6cc6bb737f8d008a56f -->
 <!-- setup-compliance sha256=43e76b0bdd7662f80f6b32ca77f3302e1b11f044e2f145b07c028a0da9b8ea1d -->
 # System card
 
@@ -31,11 +32,11 @@ Fuente: README.md; docs/CONSTITUTION.md, sección «Alcance» y «Principios»; 
 
 ## Evaluación
 
-La verificación actual se apoya en 99 tests con Pytest, Ruff (linter y formateador), `import-linter` con dos contratos de fronteras en verde y `alembic check`, además de la comprobación de hashes SHA-256 en documentos y respaldos y la validación de permisos y rutas. La supervisión humana se ejerce en la confirmación manual de borrados, restauraciones y conciliaciones, y en la revisión profesional de la información fiscal. No hay registro local de trazas declarado ni activo: no se activa ni configura monitoreo en esta ficha, y la política de retención de 30 días y los límites conocidos de Phoenix (sin autenticación, acceso solo desde `127.0.0.1`, licencia Elastic 2.0 y descarga de PyPI en la primera ejecución) no aplican al estado actual.
+La verificación actual se apoya en 99 tests con Pytest, Ruff (linter y formateador), `import-linter` con dos contratos de fronteras en verde y `alembic check`, además de la comprobación de hashes SHA-256 en documentos y respaldos y la validación de permisos y rutas. La supervisión humana se ejerce en la confirmación manual de borrados, restauraciones y conciliaciones, y en la revisión profesional de la información fiscal. El proyecto declara y activa un registro local de trazas del ciclo de entrega con Phoenix: `PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006` en `.env`, plugin `.opencode/plugins/delivery-workflow-phoenix`, trazas y cola en `.phoenix/` y retención documentada de 30 días sin purga automática. Phoenix no arranca con `apply` y corre sin autenticación y solo desde `127.0.0.1`; entre sus límites conocidos están la licencia Elastic 2.0 y la descarga de `arize-phoenix==23.0.0` desde PyPI en la primera ejecución de `/start-phoenix`. Esta descripción es un dato a revisar, no una afirmación de conformidad.
 
-Fuente: README.md, «Comprobaciones» y «Capacidades implementadas»; docs/status.md; docs/SECURITY.md; detect de setup-compliance (2026-12-25), `traceMonitoring.declared: false`, `traceMonitoring.active: false`, `source: null`; entrevista (2026-12-25)
+Fuente: README.md, «Comprobaciones» y «Capacidades implementadas»; docs/status.md; docs/SECURITY.md; .env; .opencode/plugins/delivery-workflow-phoenix; detect de setup-compliance (2026-12-25), `traceMonitoring.declared: true`, `active: true`, `source: .env`, `retentionDays: 30`; entrevista (2026-12-25)
 
-> **Hueco:** si se activa un registro local de trazas, documentar su alcance, ubicación `.phoenix/`, retención de 30 días, acceso y límites conocidos como dato a revisar y no como prueba de conformidad.
+> **Hueco:** revisar qué fragmentos del proyecto entran en los spans y cómo se purgan las trazas tras los 30 días documentados, sin afirmar conformidad legal.
 
 ## Limitaciones y riesgos
 
