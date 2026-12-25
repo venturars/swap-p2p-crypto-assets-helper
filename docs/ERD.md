@@ -2,16 +2,6 @@
 
 El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `migrations/versions/238fe829d9b3_initial_schema.py`, `migrations/versions/b7c4e91a2d05_generic_asset_amounts.py` y `migrations/versions/c2f8a10b4e71_rename_native_issuance.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
-**Convenciones de tipo**
-
-- `UTCDateTime` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(40)`: guarda ISO-8601 UTC con sufijo `Z` (`iso_utc`) y devuelve `datetime` aware en UTC.
-- `ExactDecimal` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(64)`: guarda `Decimal` como cadena decimal exacta sin pasar por `float`. SQLite interpreta `Numeric` con coma flotante y perdía precisión a 18 decimales; por eso `operations.crypto_amount`, `operations.fee_crypto` y `blockchain_transactions.amount` usan `ExactDecimal(64)` y el esquema da cabida a tokens con cualquier número de decimales.
-- `created_at: UTCDateTime NOT NULL` está declarado en `Base` (`src/crypto_manager/models/base.py`) y presente en **todas** las tablas.
-- `updated_at: UTCDateTime NOT NULL` figura en las tablas que admiten corrección (`operations`, `payments`, `bank_transactions`, `cash_movements`, `wallets`, `blockchain_transactions`, `documents`, `tax_lots`, `tax_events`), con `default=utcnow` y `onupdate=utcnow`.
-- Importes EUR y tipos de cambio siguen en `Numeric(20,2)` y `Numeric(20,10)`. No existe ninguna columna `FLOAT` o `REAL`.
-- Campos `JSON` (`raw_payload`, `before_json`, `after_json`, `summary_json`, `checkpoint`, `explanation`) usan el serializador determinista `dumps_json` de `models/types.py`.
-- Convención de nombres de restricciones en `Base.metadata`: `pk_<tabla>`, `uq_<tabla>_<columna>`, `ck_<tabla>_<nombre>`, `fk_<tabla>_<columna>_<tabla_ref>`, `ix_<columna>`.
-
 ## Diagrama Mermaid
 
 El diagrama refleja las 17 tablas tras las tres migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. Algunas tablas (`import_batches`, `bank_transactions`, `sync_history`, `wallets`, `blockchain_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 2 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
@@ -610,20 +600,12 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 | `import_batches` | `source_file`, `summary_json` | Registrar el origen y el resumen de cada lote importado (uso previsto de Fase 3). | Permanece como traza de importación; sin borrado automático. |
 | `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (uso previsto de Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático. |
 
-## Política de auditoría y conservación
+**Convenciones de tipo**
 
-1. **Corrección con traza.** `OperationService.update_operation`, `CashService.update_movement` y `DocumentService.update_description`/`associate`/`unassociate` actualizan la fila existente mediante `UPDATE` con `updated_at` y escriben un registro `audit_log` con `before_json` y `after_json` generados por `record_audit` (`src/crypto_manager/repositories/audit.py`). La fila anterior queda conservada en ese registro, no como versión inmutable de la tabla.
-2. **Conservación de originales importados.** `bank_transactions.raw_payload` y `blockchain_transactions.raw_payload` guardan el payload original en JSON; los ficheros de extracto y los justificantes cargados se conservan en disco con `sha256` registrado y sin sobrescritura (`open("xb")` en `DocumentService.upload`).
-3. **Baja confirmada de documentos.** `DocumentService.delete_document` exige `confirm_delete=True`, elimina fichero y fila y deja en `audit_log` el `before_json` con `after_json=None`.
-4. **Bloqueo y supresión de datos personales:** previstos para la fase 6 y ligados a los huecos H-05 y a la consulta legal CL-01 de `docs/ASSUMPTIONS.md`; hoy no existe un mecanismo de bloqueo ni asientos de bloqueo o exportación en `audit_log`.
-
-## Extensibilidad a nuevos activos y redes
-
-El esquema es multi-activo y multired: incorporar otro activo o red no exige una migración nueva.
-
-1. **Activo económico.** Alta de una fila en `assets` con `code`, `name`, `asset_type`, `decimals`, `economic_group` y `notes` opcionales.
-2. **Contratos por red.** Alta de una fila en `tokens` por cada `chain_id` y `contract_address` (`uq_tokens_chain_contract`), con `original_address`, `symbol`, `decimals` propios del despliegue, `asset_id` y `is_native_issuance`. El índice de USDC nativo sigue limitado a los contratos verificados de Circle en Base (`8453`) y Polygon PoS (`137`) definidos en `src/crypto_manager/config/constants.py`; los contratos puenteados y los nuevos activos no entran en ese índice.
-3. **Redes y carteras.** Alta de una fila en `wallets` por red y dirección con `chain_id > 0` y `network`; la restricción `ck_wallets_chain_id_positive` no fija una lista de redes, así que una red adicional no requiere cambiar el esquema.
-4. **Movimientos on-chain.** Cada fila de `blockchain_transactions` toma `amount` en unidades del token expresadas con los `decimals` de `tokens` (o del activo), mediante `ExactDecimal(64)`, y referencia `asset_id` (`NOT NULL`), `token_id`, `wallet_id` y `chain_id`.
-5. **Operaciones y fiscalidad.** Las operaciones del activo se registran con `operations.asset_id`, `crypto_amount` y `fee_crypto`; los lotes fiscales con `tax_lots.asset_id`.
-6. **Saldos del tablero.** `AccountingService.dashboard_summary()` (`src/crypto_manager/operations/service.py`) devuelve `crypto_balances` indexado por código de activo, con `by_chain` por `chain_id` y `total` por activo, además de los saldos concretos de USDC nativo en Base y Polygon.
+- `UTCDateTime` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(40)`: guarda ISO-8601 UTC con sufijo `Z` (`iso_utc`) y devuelve `datetime` aware en UTC.
+- `ExactDecimal` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(64)`: guarda `Decimal` como cadena decimal exacta sin pasar por `float`. SQLite interpreta `Numeric` con coma flotante y perdía precisión a 18 decimales; por eso `operations.crypto_amount`, `operations.fee_crypto` y `blockchain_transactions.amount` usan `ExactDecimal(64)` y el esquema da cabida a tokens con cualquier número de decimales.
+- `created_at: UTCDateTime NOT NULL` está declarado en `Base` (`src/crypto_manager/models/base.py`) y presente en **todas** las tablas.
+- `updated_at: UTCDateTime NOT NULL` figura en las tablas que admiten corrección (`operations`, `payments`, `bank_transactions`, `cash_movements`, `wallets`, `blockchain_transactions`, `documents`, `tax_lots`, `tax_events`), con `default=utcnow` y `onupdate=utcnow`.
+- Importes EUR y tipos de cambio siguen en `Numeric(20,2)` y `Numeric(20,10)`. No existe ninguna columna `FLOAT` o `REAL`.
+- Campos `JSON` (`raw_payload`, `before_json`, `after_json`, `summary_json`, `checkpoint`, `explanation`) usan el serializador determinista `dumps_json` de `models/types.py`.
+- Convención de nombres de restricciones en `Base.metadata`: `pk_<tabla>`, `uq_<tabla>_<columna>`, `ck_<tabla>_<nombre>`, `fk_<tabla>_<columna>_<tabla_ref>`, `ix_<columna>`.
