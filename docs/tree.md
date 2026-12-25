@@ -3,7 +3,7 @@
 ```text
 alembic.ini                        Configuración de Alembic (script_location = src/crypto_manager/migrations)
 src/crypto_manager/migrations/     Migraciones 238fe829d9b3 (inicial), b7c4e91a2d05 (multi-activo) c2f8a10b4e71 (emisión nativa genérica) y d4e7b91c3a20 (comisión por operación)
-src/crypto_manager/ui/             Capa de presentación: dashboard.py, dashboard.ipynb, launch.ipynb y launcher.py
+src/crypto_manager/ui/             Capa de presentación: dashboard.py, dashboard.ipynb y launcher.py
 src/crypto_manager/operations/     Servicios de operaciones/efectivo, esquemas y DomainError
 src/crypto_manager/documents/      Carga, validación y baja confirmada de justificantes
 src/crypto_manager/backup/         Copia ZIP y restauración verificada por manifiesto

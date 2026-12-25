@@ -18,7 +18,7 @@ uv run alembic upgrade head
 uv run python -m crypto_manager.ui.launcher
 ```
 
-El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab (abre directamente `dashboard.ipynb`) **solo en `127.0.0.1`**, lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador. También puede ejecutarse `src/crypto_manager/ui/launch.ipynb` desde un kernel local. El tablero de trabajo es `src/crypto_manager/ui/dashboard.ipynb`.
+El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab (abre directamente `dashboard.ipynb`) **solo en `127.0.0.1`**, lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador. El tablero de trabajo es `src/crypto_manager/ui/dashboard.ipynb`.
 
 La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, fuera del control de versiones y con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado para futuras sincronizaciones y hoy no activa ninguna tarea.
 
