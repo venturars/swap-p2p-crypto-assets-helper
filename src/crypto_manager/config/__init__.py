@@ -10,6 +10,7 @@ from crypto_manager.config.constants import (
     NATIVE_USDC_DECIMALS,
 )
 from crypto_manager.config.logging import RedactingFilter, configure_logging
+from crypto_manager.config.plan_lifecycle import cleanup_completed_plan, project_root
 from crypto_manager.config.settings import Settings, get_settings, reload_settings
 
 __all__ = [
@@ -22,7 +23,9 @@ __all__ = [
     "NATIVE_USDC_DECIMALS",
     "RedactingFilter",
     "Settings",
+    "cleanup_completed_plan",
     "configure_logging",
     "get_settings",
+    "project_root",
     "reload_settings",
 ]

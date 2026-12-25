@@ -10,3 +10,5 @@
 | 6 · Hardening                      | Parcial (base en Fase 1)      | Logging con redacción de credenciales, `.gitignore`, permisos restrictivos, confirmación de borrado y respaldo verificado; restan bloqueo RGPD, `PRAGMA integrity_check`, mapeo de códigos de error, cifrado de copias y revisión final                                                     |
 
 Antes de implementar las fases 2 a 5 deben resolverse los huecos y consultas legales de [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md).
+
+`docs/IMPLEMENTATION-PLAN.md` es un fichero temporal de trabajo: cuando todas las fases de esta tabla quedan marcadas como *Implementada*, al construir el tablero (`build_dashboard`) se elimina automáticamente junto con sus enlaces en `README.md` y `AGENTS.md`.

@@ -10,6 +10,7 @@ from typing import Any
 import ipywidgets as widgets
 
 from crypto_manager.config.logging import redact_text
+from crypto_manager.config.plan_lifecycle import cleanup_completed_plan
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import session_scope
 from crypto_manager.documents.service import DocumentService
@@ -66,6 +67,7 @@ def _info_panel(title: str, phase: str, message: str) -> widgets.VBox:
 def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     """Construye el tablero con pestañas de Fase 1 y paneles informativos."""
     settings = settings or get_settings()
+    cleanup_completed_plan()
     tab = widgets.Tab(layout={"width": "100%"})
 
     # --- Dashboard ---
