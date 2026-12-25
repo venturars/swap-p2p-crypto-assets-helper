@@ -32,7 +32,7 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 ## Corrección, borrado y auditoría
 
 - Las correcciones de `operations`, `cash_movements` y `documents` aplican `UPDATE` con `updated_at` y escriben `audit_log` mediante `record_audit` con `before_json` y `after_json` (`src/crypto_manager/repositories/audit.py`). La traza conserva el estado previo en `before_json` y los payloads `raw_payload` y ficheros originales permanecen intactos.
-- Hoy no hay mecanismo de bloqueo RGPD ni asientos de bloqueo o exportación en `audit_log`; están previstos para la Fase 6 y ligados a la consulta legal CL-01 de `docs/ASSUMPTIONS.md`.
+- Hoy no hay mecanismo de bloqueo RGPD ni asientos de bloqueo o exportación en `audit_log`; están previstos para la Fase 6 y conforme a la política de minimización y al alcance doméstico documentado en `docs/status.md`.
 
 ## Copias de seguridad
 
@@ -47,13 +47,13 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 | Ítem  | Estado y aplicación                                                                                                                                                                                     | Artículos                   |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
 | DP-01 | Política confirmada de alias sin NIF (`CounterpartyService`); implementado parcialmente: finalidad por tabla y campo en `docs/ERD.md` y campos mínimos; plazo de conservación y bloqueo pendientes de Fase 6.                                                         | RGPD 5                      |
-| DP-02 | Declarada para datos propios del titular; datos de contrapartes abiertos en CL-01.                                                                                                                      | RGPD 6, RGPD 2.2.c          |
+| DP-02 | Declarada para datos propios del titular; datos de contrapartes limitados a alias y alcance doméstico (CL-01 resuelta).                                                                                                                      | RGPD 6, RGPD 2.2.c          |
 | DP-06 | El cuaderno declara el alcance local; la información completa de derechos queda prevista para la Fase 6.                                                                                                | RGPD 12, 13, 14, LOPDGDD 11 |
 | DP-07 | Exportación CSV/XLSX de operaciones, efectivo e inventario y acceso directo a los datos locales; bloqueo, limitación y oposición quedan previstos para Fase 6.                                          | RGPD 15 a 21                |
 | DP-09 | Implementado: sin NIF de contrapartes, permisos `0700`/`0600`, sin IBAN completo, sin NIF de contrapartes y sin telemetría.                                                                                                      | RGPD 25                     |
 | DP-11 | Implementado parcialmente: `RedactingFilter` para credenciales, control de acceso del sistema operativo y respaldo verificado por hashes; redacción de importes y rutas absolutas prevista para Fase 6. | RGPD 32, LOPDGDD 5          |
 | DP-12 | `audit_log` registra altas, correcciones, vinculaciones y bajas confirmadas; sin asientos todavía de bloqueo ni exportación.                                                                            | RGPD 33, 34                 |
-| DP-13 | Bloqueo antes de destruir datos personales previsto para Fase 6, ligado a CL-01.                                                                                                                 | LOPDGDD 32                  |
+| DP-13 | Bloqueo antes de destruir datos personales previsto para Fase 6, ligado a la política de conservación documentada.                                                                                                                 | LOPDGDD 32                  |
 | DP-14 | Sin perfilado, predicción ni rankings de personas; nota orientativa por combinación de fuentes propias.                                                                                                 | RGPD 35                     |
 
-Las dudas sobre contrapartes (CL-01), art. 33.5.e LIRPF (CL-02) y modelos 172/173/721 (CL-03) figuran en `docs/ASSUMPTIONS.md`. Este documento no constituye asesoramiento jurídico ni certificación de cumplimiento.
+Las dudas sobre art. 33.5.e LIRPF (CL-02) y modelos 172/173/721 (CL-03) figuran en `docs/ASSUMPTIONS.md`. Este documento no constituye asesoramiento jurídico ni certificación de cumplimiento.

@@ -4,11 +4,6 @@ Este fichero recoge las dudas jurídicas que la guía orientativa no resuelve y 
 
 ## Consultas legales
 
-- **CL-01 · Datos personales de contrapartes en extractos propios.**
-  - _Pregunta:_ ¿Cuál es la base jurídica (RGPD 6) y el alcance de la obligación de información (RGPD 14) cuando el titular registra en su gestor local los alias o nombres de terceros que aparecen en sus propios extractos bancarios y justificantes?
-  - _Contexto:_ `counterparties`, `bank_transactions.description`, `bank_transactions.counterparty_name` y `documents` pueden contener datos de terceros sin relación contractual con el proyecto.
-  - _Artículos candidatos:_ RGPD 6.1.f (interés legítimo), RGPD 14, RGPD 5.1.c (minimización), LOPDGDD 11.
-
 - **CL-02 · Regla anti-recompra del art. 33.5.e LIRPF aplicada a monedas virtuales.**
   - _Pregunta:_ ¿Debe aplicarse la regla de no cómputo de pérdidas por readquisición del mismo elemento dentro del año siguiente (art. 33.5.e LIRPF) a ventas de criptoactivos con pérdida seguidas de recompra?
   - _Contexto:_ La DGT no ha declarado expresamente esta regla para criptoactivos; el Manual Práctico IRPF 2025 de la AEAT la describe para «otros elementos patrimoniales» con un plazo de un año posterior y exige que se adquiera el mismo elemento patrimonial transmitido. Dado que la AEAT califica las monedas virtuales como bienes inmateriales, existe duda sobre su aplicación y sobre si un mismo criptoactivo en dos cadenas constituye «el mismo elemento».
