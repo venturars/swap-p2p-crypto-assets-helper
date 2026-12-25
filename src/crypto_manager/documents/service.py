@@ -89,6 +89,10 @@ class DocumentService:
         target = root / internal_filename
         with target.open("xb") as handle:
             handle.write(file_bytes)
+        try:
+            target.chmod(0o600)
+        except OSError:
+            pass
 
         doc = Document(
             id=str(uuid4()),

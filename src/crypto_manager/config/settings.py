@@ -59,6 +59,13 @@ class Settings(BaseSettings):
             except OSError:
                 # En sistemas sin chmod POSIX se mantiene el permiso del sistema.
                 pass
+        if self.database_url.startswith("sqlite"):
+            db_path = self.sqlite_path()
+            if db_path is not None and db_path.is_file():
+                try:
+                    db_path.chmod(0o600)
+                except OSError:
+                    pass
 
     def sqlite_path(self) -> Path | None:
         """Devuelve la ruta del fichero SQLite o None si el backend no es SQLite."""

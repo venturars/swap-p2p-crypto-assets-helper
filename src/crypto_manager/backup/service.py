@@ -118,6 +118,10 @@ class BackupService:
                     if item.is_file():
                         archive.write(item, item.relative_to(staging).as_posix())
             os.replace(temp_zip, final_path)
+            try:
+                final_path.chmod(0o600)
+            except OSError:
+                pass
             return final_path
 
     def restore_backup(self, archive_path: Path | str, *, confirm: bool = False) -> None:
