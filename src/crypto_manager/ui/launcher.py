@@ -60,15 +60,14 @@ def ui_root() -> Path:
     return project_root() / "src" / "crypto_manager" / "ui"
 
 
-def jupyter_command(settings: Settings, token: str) -> list[str]:
-    """Comando de arranque con raíz en `ui/` y token inyectado por entorno."""
+def jupyter_command(settings: Settings) -> list[str]:
+    """Comando de arranque con raíz en `ui/`; el token va solo en `JUPYTER_TOKEN`."""
     return [
         sys.executable,
         "-m",
         "jupyterlab",
         "--ip=127.0.0.1",
         f"--port={settings.jupyter_port}",
-        f"--ServerApp.token={token}",
         f"--ServerApp.root_dir={ui_root()}",
         "--no-browser",
     ]
@@ -79,15 +78,26 @@ def dashboard_url(port: int, token: str) -> str:
     return f"http://127.0.0.1:{port}/lab/tree/dashboard.ipynb?token={token}"
 
 
-def _server_ready(port: int, timeout: float = 30.0) -> bool:
+def _server_ready(port: int, token: str, timeout: float = 30.0) -> bool:
+    """Espera a que el servidor sirva `dashboard.ipynb` desde `ui/`.
+
+    Si el puerto ya estaba ocupado por otro Jupyter con distinta raíz, falla
+    con un mensaje claro en lugar de abrir una ruta inexistente.
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
             response = requests.get(
-                f"http://127.0.0.1:{port}/lab", timeout=1, allow_redirects=False
+                f"http://127.0.0.1:{port}/api/contents/dashboard.ipynb?token={token}",
+                timeout=1,
             )
-            if response.status_code in (200, 302):
+            if response.status_code == 200:
                 return True
+            if response.status_code == 404:
+                raise RuntimeError(
+                    f"El puerto {port} ya tiene un servidor Jupyter con otra raíz; "
+                    "ciérralo o cambia JUPYTER_PORT en .env"
+                )
         except requests.RequestException:
             pass
         time.sleep(0.3)
@@ -107,7 +117,7 @@ def start_jupyterlab(*, open_browser: bool = True, settings: Settings | None = N
     env["JUPYTER_TOKEN"] = token
     root = ui_root()
     process = subprocess.Popen(
-        jupyter_command(cfg, token),
+        jupyter_command(cfg),
         cwd=root,
         env=env,
         stdin=subprocess.DEVNULL,
@@ -115,7 +125,7 @@ def start_jupyterlab(*, open_browser: bool = True, settings: Settings | None = N
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
-    if not _server_ready(port):
+    if not _server_ready(port, token):
         raise RuntimeError(
             f"JupyterLab no respondió en 127.0.0.1:{port}; revisa el puerto o el entorno local"
         )

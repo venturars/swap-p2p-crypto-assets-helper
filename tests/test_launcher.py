@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from crypto_manager.config.settings import Settings
 from crypto_manager.ui.launcher import ensure_jupyter_token
 
@@ -44,9 +46,21 @@ def test_filtro_de_secreto_no_imprime_token(tmp_path: Path, settings: Settings) 
 def test_comando_y_url_abren_directamente_en_ui(settings: Settings) -> None:
     from crypto_manager.ui.launcher import dashboard_url, jupyter_command, ui_root
 
-    cmd = jupyter_command(settings, "token-de-prueba")
+    cmd = jupyter_command(settings)
     assert f"--ServerApp.root_dir={ui_root()}" in cmd
     assert ui_root().name == "ui" and ui_root().parts[-3:] == ("src", "crypto_manager", "ui")
     assert dashboard_url(8888, "token-de-prueba") == (
         "http://127.0.0.1:8888/lab/tree/dashboard.ipynb?token=token-de-prueba"
     )
+
+
+def test_servidor_en_otra_raiz_se_detecta(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from crypto_manager.ui import launcher
+
+    monkeypatch.setattr(
+        launcher.requests, "get", lambda *_a, **_k: SimpleNamespace(status_code=404)
+    )
+    with pytest.raises(RuntimeError, match="otra raíz"):
+        launcher._server_ready(8899, "token-de-prueba", timeout=0.5)
