@@ -33,3 +33,26 @@ Las fases se ejecutan en orden y cada una entrega un resultado verificable antes
 ## Idioma
 
 La documentación, los comentarios del código y las respuestas van en español declarativo y concreto. Los commits siguen el formato conventional commit en inglés.
+
+## Referencias de dependencias
+
+<!-- delivery-workflow:context7 -->
+
+- sqlalchemy
+- alembic
+- pydantic
+- pydantic-settings
+- python-dotenv
+- pandas
+- web3
+- openpyxl
+- ipywidgets
+- jupyterlab
+- ipykernel
+- requests
+- tzdata
+- pytest
+- import-linter
+- pycryptodome
+
+<!-- /delivery-workflow:context7 -->
