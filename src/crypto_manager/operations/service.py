@@ -346,3 +346,15 @@ class BankSyncService:
 
     def disconnect(self) -> None:
         self.provider.disconnect()
+
+
+class WalletService:
+    """Registro de carteras propias de solo lectura para la capa de UI."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def register_default_wallets(self) -> int:
+        from crypto_manager.blockchain.wallets import seed_default_wallets
+
+        return len(seed_default_wallets(self.session))

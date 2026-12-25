@@ -20,7 +20,7 @@ from crypto_manager.operations.schemas import (
     OperationType,
     OperationUpdate,
 )
-from crypto_manager.operations.service import AccountingService, BankSyncService, CashService, OperationService
+from crypto_manager.operations.service import AccountingService, BankSyncService, CashService, OperationService, WalletService
 
 
 def _parse_decimal(text: str, field: str, *, required: bool = False) -> Decimal | None:
@@ -82,6 +82,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         description="Tipo",
     )
     with session_scope() as session:
+        WalletService(session).register_default_wallets()
         available_assets = AccountingService(session).list_assets()
     op_date = widgets.DatePicker(description="Fecha", value=date.today())
     op_eur = widgets.Text(description="EUR", placeholder="0.00")
@@ -518,8 +519,8 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     wallets_tab = _info_panel(
         "Wallets",
         "Fase 2",
-        "La sincronización de direcciones y eventos `Transfer` de contratos ERC-20 verificados "
-        "llega en Fase 2; no se muestran datos simulados.",
+        "Direcciones propias registradas en Base y Polygon PoS. La sincronización de eventos "
+        "`Transfer` de USDC nativo llega en Fase 2; no se muestran datos simulados.",
     )
     cash_tab = widgets.VBox(
         [

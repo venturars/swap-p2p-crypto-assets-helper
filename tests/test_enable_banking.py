@@ -215,3 +215,18 @@ def test_sync_transactions_idempotente_y_auditable(
     assert session.scalars(select(ImportBatch)).first() is not None
     assert len(session.scalars(select(SyncHistory)).all()) >= 2
     assert len(session.scalars(select(AuditLog)).all()) >= 2
+
+
+def test_seed_default_wallets_idempotente(session: Session) -> None:
+    from crypto_manager.blockchain.wallets import seed_default_wallets
+
+    first = seed_default_wallets(session)
+    second = seed_default_wallets(session)
+    assert len(first) == len(second) == 4
+    assert {(w.chain_id, w.address) for w in second} == {
+        (8453, "0x99786fb0c8a42562f339a0675db82edd3415ab56"),
+        (8453, "0x3efbd6a1dabeb972920119b8411492d8bee765fe"),
+        (137, "0x99786fb0c8a42562f339a0675db82edd3415ab56"),
+        (137, "0x3efbd6a1dabeb972920119b8411492d8bee765fe"),
+    }
+    assert all(w.display_address.startswith("0x") and w.is_own_wallet for w in second)

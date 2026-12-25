@@ -4,13 +4,6 @@ Este fichero recoge lo que el proyecto no responde. Los huecos detienen la imple
 
 ## Huecos
 
-### H-02 · Activos y redes a sincronizar y bloque inicial
-
-- **Dato que falta:** Qué criptoactivos y redes EVM tiene el titular (Base, Polygon PoS u otras), direcciones propias que deben sincronizarse y bloque o fecha desde el que existe actividad.
-- **Pregunta:** ¿En qué cadenas y desde qué bloque o fecha se sincroniza cada dirección?
-- **Respuesta recomendada:** Configurar ambas redes con las direcciones nativas de Circle verificadas y fijar `bloque_desde` en el primer bloque con actividad conocida o en el despliegue del token, con aviso de que los RPC públicos no garantizan historial de archivo completo.
-- **Efecto:** Define `wallets`, `tokens`, `sync_history` y el coste de lectura de la fase 2.
-
 ### H-03 · Criterio de valoración EUR y existencia de actividad económica
 
 - **Dato que falta:** Criterio de conversión a euros que usará el titular para cada operación (tipo del BCE de la fecha de entrega, valor real de la transacción o bien contravalor otro) y confirmación de que no hay actividad económica.

@@ -7,6 +7,7 @@ from crypto_manager.blockchain.networks import (
     get_network,
     validate_contract,
 )
+from crypto_manager.blockchain.wallets import seed_default_wallets
 from crypto_manager.blockchain.rpc import RateLimiter, RetryPolicy, RpcClient
 
 __all__ = [
@@ -18,4 +19,5 @@ __all__ = [
     "contracts_for_chain",
     "get_network",
     "validate_contract",
+    "seed_default_wallets",
 ]
