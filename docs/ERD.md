@@ -1,6 +1,6 @@
 # Modelo entidad-relación
 
-El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `migrations/versions/238fe829d9b3_initial_schema.py` y `migrations/versions/b7c4e91a2d05_generic_asset_amounts.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `migrations/versions/238fe829d9b3_initial_schema.py` , `migrations/versions/b7c4e91a2d05_generic_asset_amounts.py` y `migrations/versions/c2f8a10b4e71_rename_native_issuance.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
 **Convenciones de tipo**
 
@@ -14,7 +14,7 @@ El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` 
 
 ## Diagrama Mermaid
 
-El diagrama refleja las 17 tablas tras las dos migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. Algunas tablas (`import_batches`, `bank_transactions`, `sync_history`, `wallets`, `blockchain_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 2 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
+El diagrama refleja las 17 tablas tras las tres migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. Algunas tablas (`import_batches`, `bank_transactions`, `sync_history`, `wallets`, `blockchain_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 2 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
 
 ```mermaid
 erDiagram
@@ -59,7 +59,7 @@ erDiagram
         string symbol
         int decimals
         int asset_id FK
-        bool is_native_usdc
+        bool is_native_issuance
         string created_at
     }
     BANK_ACCOUNTS {
@@ -246,11 +246,11 @@ erDiagram
 
 ## Catálogo de tablas
 
-Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime NOT NULL` y las columnas marcadas `NOT NULL` coinciden con el esquema tras `238fe829d9b3_initial_schema.py` y `b7c4e91a2d05_generic_asset_amounts.py`.
+Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime NOT NULL` y las columnas marcadas `NOT NULL` coinciden con el esquema tras `238fe829d9b3_initial_schema.py`, `b7c4e91a2d05_generic_asset_amounts.py` y `c2f8a10b4e71_rename_native_issuance.py`.
 
 ### 1. `assets`
 
-Activo económico genérico: no distingue entre USDC nativo y puenteado, condición que vive en `tokens.is_native_usdc`.
+Activo económico genérico: la condición de emisión nativa frente a puenteada vive en `tokens.is_native_issuance`.
 
 | Columna | Tipo | Restricción |
 | --- | --- | --- |
@@ -274,12 +274,12 @@ Activo económico genérico: no distingue entre USDC nativo y puenteado, condici
 | `symbol` | `String(32)` | `NOT NULL` |
 | `decimals` | `Integer` | `NOT NULL`, `default=6` |
 | `asset_id` | `Integer` | `FK → assets.id`, nullable |
-| `is_native_usdc` | `Boolean` | `NOT NULL`, `default=False` |
+| `is_native_issuance` | `Boolean` | `NOT NULL`, `default=False` |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
 - Única: `uq_tokens_chain_contract (chain_id, contract_address)`.
 - Check: `ck_tokens_decimals_non_negative (decimals >= 0)`.
-- `is_native_usdc` identifica el contrato Circle nativo frente al puenteado; no restringe los demás activos.
+- `is_native_issuance` distingue un despliegue emitido por su emisor en esa red frente a un contrato puenteado o envuelto; para USDC, permite excluir USDbC y USDC.e del índice de USDC nativo.
 
 ### 3. `bank_accounts`
 
@@ -622,7 +622,7 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 El esquema es multi-activo y multired: incorporar otro activo o red no exige una migración nueva.
 
 1. **Activo económico.** Alta de una fila en `assets` con `code`, `name`, `asset_type`, `decimals`, `economic_group` y `notes` opcionales.
-2. **Contratos por red.** Alta de una fila en `tokens` por cada `chain_id` y `contract_address` (`uq_tokens_chain_contract`), con `original_address`, `symbol`, `decimals` propios del despliegue, `asset_id` y `is_native_usdc`. El índice de USDC nativo sigue limitado a los contratos verificados de Circle en Base (`8453`) y Polygon PoS (`137`) definidos en `src/crypto_manager/config/constants.py`; los contratos puenteados y los nuevos activos no entran en ese índice.
+2. **Contratos por red.** Alta de una fila en `tokens` por cada `chain_id` y `contract_address` (`uq_tokens_chain_contract`), con `original_address`, `symbol`, `decimals` propios del despliegue, `asset_id` y `is_native_issuance`. El índice de USDC nativo sigue limitado a los contratos verificados de Circle en Base (`8453`) y Polygon PoS (`137`) definidos en `src/crypto_manager/config/constants.py`; los contratos puenteados y los nuevos activos no entran en ese índice.
 3. **Redes y carteras.** Alta de una fila en `wallets` por red y dirección con `chain_id > 0` y `network`; la restricción `ck_wallets_chain_id_positive` no fija una lista de redes, así que una red adicional no requiere cambiar el esquema.
 4. **Movimientos on-chain.** Cada fila de `blockchain_transactions` toma `amount` en unidades del token expresadas con los `decimals` de `tokens` (o del activo), mediante `ExactDecimal(64)`, y referencia `asset_id` (`NOT NULL`), `token_id`, `wallet_id` y `chain_id`.
 5. **Operaciones y fiscalidad.** Las operaciones del activo se registran con `operations.asset_id`, `crypto_amount` y `fee_crypto`; los lotes fiscales con `tax_lots.asset_id`.

@@ -55,7 +55,7 @@ class Token(Base):
     symbol: Mapped[str] = mapped_column(String(32), nullable=False)
     decimals: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
     asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id"), nullable=True)
-    is_native_usdc: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_native_issuance: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     asset: Mapped[Asset | None] = relationship(back_populates="tokens")
     blockchain_transactions: Mapped[list[BlockchainTransaction]] = relationship(

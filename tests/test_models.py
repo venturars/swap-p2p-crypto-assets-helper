@@ -184,7 +184,7 @@ def _seed_wallet_and_token(session: Session) -> tuple[Asset, Token, Wallet]:
         symbol="USDC",
         decimals=6,
         asset_id=None,
-        is_native_usdc=True,
+        is_native_issuance=True,
     )
     wallet = Wallet(
         address="0x1111111111111111111111111111111111111111",

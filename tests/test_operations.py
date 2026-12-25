@@ -81,7 +81,7 @@ def _seed_blockchain_transaction(session: Session) -> BlockchainTransaction:
         original_address="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
         symbol="USDC",
         decimals=6,
-        is_native_usdc=True,
+        is_native_issuance=True,
     )
     wallet = Wallet(
         address="0x2222222222222222222222222222222222222222",
@@ -356,7 +356,7 @@ def test_saldo_por_acto_y_red_soporta_multiples_activos_y_18_decimales(
         original_address="0x" + "c" * 40,
         symbol="OTRO",
         decimals=18,
-        is_native_usdc=False,
+        is_native_issuance=False,
     )
     wallet = Wallet(
         address="0x" + "3" * 40,
