@@ -6,8 +6,8 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow
   host: github.com
-  resolved_commit: 082919ad61a3822034c5d6008f67199479b5978a
-  version: 4.8.0
+  resolved_commit: e455eda38b648f893eadcd05d576e0d21f20470f
+  version: 4.8.1
   package_type: apm_package
   deployed_files:
   - .agents/skills/assign-author
@@ -316,6 +316,7 @@ dependencies:
   - .agents/skills/setup-docs-rag/scripts/docs_rag/docs_rag/sources.py
   - .agents/skills/setup-docs-rag/scripts/docs_rag/docs_rag/store.py
   - .agents/skills/setup-docs-rag/scripts/docs_rag/pyproject.toml
+  - .agents/skills/setup-docs-rag/scripts/manifests.mjs
   - .agents/skills/setup-docs-rag/scripts/setup-docs-rag.mjs
   - .agents/skills/setup-phoenix
   - .agents/skills/setup-phoenix/LICENSE
@@ -629,12 +630,12 @@ dependencies:
     .agents/skills/setup-compliance/assets/reglamento-ia/articulo-6.md: sha256:280704ccc4affec89734b6e8e8cdf554593396ada3b5187a6d44fae794a92419
     .agents/skills/setup-compliance/assets/security.md: sha256:dc39a0830308da5b0b3e8c826f93d316c4b764bb8030ff6dfe9f77b9a3040e1a
     .agents/skills/setup-compliance/assets/system-card.md: sha256:51549cde1615d0df18d12799d4e0e4bb7deee1e63aa5f62425b256e73f0d3a9c
-    .agents/skills/setup-compliance/scripts/setup-compliance.mjs: sha256:74d6590a79fc497995f04812259428ad32378c485c1dc0c177c309d435401f64
+    .agents/skills/setup-compliance/scripts/setup-compliance.mjs: sha256:5f406b31f8c95b3175905ad6f2a53a309b881f2f14c4d868a3f361d8f01df85f
     .agents/skills/setup-constitution/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/setup-constitution/SKILL.md: sha256:e24f2d1c9d286a90ee6bde8e68ea07507f3a9d69944d49042525d3ddc7639ec4
     .agents/skills/setup-constitution/assets/AGENTS.template.md: sha256:5448695a187226e100d1dead14e46c5e714b41929ed175c0ddf2a1b2356d32cd
     .agents/skills/setup-constitution/assets/CONSTITUTION.template.md: sha256:d1f1fa56912e12bdce803b56da0b1af731543866cc26b7e8fc5f5e31ed63d885
-    .agents/skills/setup-constitution/scripts/setup-constitution.mjs: sha256:19b3aa21663ece10d72ef9244cc34d50855c4a39b9e5c317f79b4d2dfcd512bf
+    .agents/skills/setup-constitution/scripts/setup-constitution.mjs: sha256:1a6e5cc04d948abbbf3065db5931ac2c95efb813127281976e730f293f2fb9ce
     .agents/skills/setup-discord-notifications/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/setup-discord-notifications/SKILL.md: sha256:695c8182f222fef5bd4075fe097bfd07e87e559a4dad79684a2f641c9903924c
     .agents/skills/setup-discord-notifications/assets/discord-pr-notifications/action.yml: sha256:97e1fe763961edbb8a99090d9d929e71f20354610ce596e2f4acd47e31ba9da7
@@ -664,7 +665,8 @@ dependencies:
     .agents/skills/setup-docs-rag/scripts/docs_rag/docs_rag/sources.py: sha256:3f88f3868e1e9fd24541203f8127a3641e6cbe552c436113009ea565d13fb35a
     .agents/skills/setup-docs-rag/scripts/docs_rag/docs_rag/store.py: sha256:92397eab2a7876dcc1f1618e3546fc2b3f6c1dd06ea23f99c2bb360c0d025ba0
     .agents/skills/setup-docs-rag/scripts/docs_rag/pyproject.toml: sha256:f9c4bdf7412bb11c65ce1bd85559193e27df91953839ee552808a5f990af4bea
-    .agents/skills/setup-docs-rag/scripts/setup-docs-rag.mjs: sha256:5b89b0a0b4c734dfd3810c89c9a0e5724910bba29c2f1c25d2d8d09a1997d585
+    .agents/skills/setup-docs-rag/scripts/manifests.mjs: sha256:dca21ff60c24b559e66ebfd6facab8af93a720fd5473d43ebc3779508445cacb
+    .agents/skills/setup-docs-rag/scripts/setup-docs-rag.mjs: sha256:65727c4d1ce7091394295c935a29e278082714512da78498c62e6fd643ee3b4b
     .agents/skills/setup-phoenix/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/setup-phoenix/SKILL.md: sha256:bf1803d993b949049759a128971e37bf37a36fd8237b7e1770fdf2be39915b1f
     .agents/skills/setup-phoenix/assets/adapter-design.json: sha256:c7691c3a8a48e88ffc8d2dd869de20d1dcc80f1b8f0cae5fafc531bce13d3ba4
@@ -735,7 +737,7 @@ dependencies:
     .opencode/agents/pr-reviewer.md: sha256:e6d685d833990303b7ed56240ceebacdac241803ff955c387ad7f1087ab391a1
     .opencode/agents/pr-second-reviewer.md: sha256:ab8dcb26710b595d827c2e036b20e727ca616154477625b4b0bc5008020c40d9
     .opencode/agents/repo-reader.md: sha256:62c2e4d495ae65c41f5dc657565cf003f672f39ae84e8f76171eb35f796e5b43
-  content_hash: sha256:665501b38e7ece4c72c91b79e4f6c2332dccce06ea70ae2b2cc56ff49ec491f4
+  content_hash: sha256:ea04b0ba71414de95cbb07a11b05a116b01dd39b814fed51765f2e7a1d2a79cb
   package_targets:
   - claude
   - codex
@@ -877,8 +879,8 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow-opencode-commands
   host: github.com
-  resolved_commit: 082919ad61a3822034c5d6008f67199479b5978a
-  resolved_ref: 082919ad61a3822034c5d6008f67199479b5978a
+  resolved_commit: e455eda38b648f893eadcd05d576e0d21f20470f
+  resolved_ref: e455eda38b648f893eadcd05d576e0d21f20470f
   version: 0.0.0
   virtual_path: opencode-commands
   is_virtual: true
@@ -985,8 +987,8 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow-rules-guard-claude
   host: github.com
-  resolved_commit: 082919ad61a3822034c5d6008f67199479b5978a
-  resolved_ref: 082919ad61a3822034c5d6008f67199479b5978a
+  resolved_commit: e455eda38b648f893eadcd05d576e0d21f20470f
+  resolved_ref: e455eda38b648f893eadcd05d576e0d21f20470f
   version: 0.0.0
   virtual_path: rules-guard-claude
   is_virtual: true
@@ -1003,8 +1005,8 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow-rules-guard-codex
   host: github.com
-  resolved_commit: 082919ad61a3822034c5d6008f67199479b5978a
-  resolved_ref: 082919ad61a3822034c5d6008f67199479b5978a
+  resolved_commit: e455eda38b648f893eadcd05d576e0d21f20470f
+  resolved_ref: e455eda38b648f893eadcd05d576e0d21f20470f
   version: 0.0.0
   virtual_path: rules-guard-codex
   is_virtual: true
@@ -1021,8 +1023,8 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow-rules-guard-cursor
   host: github.com
-  resolved_commit: 082919ad61a3822034c5d6008f67199479b5978a
-  resolved_ref: 082919ad61a3822034c5d6008f67199479b5978a
+  resolved_commit: e455eda38b648f893eadcd05d576e0d21f20470f
+  resolved_ref: e455eda38b648f893eadcd05d576e0d21f20470f
   version: 0.0.0
   virtual_path: rules-guard-cursor
   is_virtual: true
@@ -3475,7 +3477,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:74d6590a79fc497995f04812259428ad32378c485c1dc0c177c309d435401f64
+  content_hash: sha256:5f406b31f8c95b3175905ad6f2a53a309b881f2f14c4d868a3f361d8f01df85f
 - kind: project-relative
   target: opencode
   value: .agents/skills/setup-constitution
@@ -3529,7 +3531,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:19b3aa21663ece10d72ef9244cc34d50855c4a39b9e5c317f79b4d2dfcd512bf
+  content_hash: sha256:1a6e5cc04d948abbbf3065db5931ac2c95efb813127281976e730f293f2fb9ce
 - kind: project-relative
   target: opencode
   value: .agents/skills/setup-discord-notifications
@@ -3811,13 +3813,22 @@ deployments:
   content_hash: sha256:f9c4bdf7412bb11c65ce1bd85559193e27df91953839ee552808a5f990af4bea
 - kind: project-relative
   target: opencode
+  value: .agents/skills/setup-docs-rag/scripts/manifests.mjs
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:dca21ff60c24b559e66ebfd6facab8af93a720fd5473d43ebc3779508445cacb
+- kind: project-relative
+  target: opencode
   value: .agents/skills/setup-docs-rag/scripts/setup-docs-rag.mjs
   runtime: null
   scope: project
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:5b89b0a0b4c734dfd3810c89c9a0e5724910bba29c2f1c25d2d8d09a1997d585
+  content_hash: sha256:65727c4d1ce7091394295c935a29e278082714512da78498c62e6fd643ee3b4b
 - kind: project-relative
   target: opencode
   value: .agents/skills/setup-phoenix

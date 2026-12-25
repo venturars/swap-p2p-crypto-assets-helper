@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Select, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
@@ -23,7 +23,7 @@ def list_all[T](
     **filters: Any,
 ) -> list[T]:
     """Lista entidades con filtros de igualdad (se ignoran valores None)."""
-    stmt: Select[tuple[T]] = select(model)
+    stmt = select(model)
     for column, value in filters.items():
         if value is not None:
             stmt = stmt.where(getattr(model, column) == value)

@@ -194,7 +194,6 @@ class EnableBankingProvider(BankProvider):
                 return response.json()
             except ValueError as exc:
                 raise EnableBankingError("Respuesta JSON inválida de Enable Banking") from exc
-        raise EnableBankingError("Sin respuesta de Enable Banking tras reintentos")
 
     def connect(self) -> None:
         """Comprueba credenciales y sesión activa; no abre sesión sin consentimiento SCA."""
