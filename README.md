@@ -43,7 +43,7 @@ uv run alembic upgrade head  # migraciones 238fe829d9b3, b7c4e91a2d05 y c2f8a10b
 - [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación, 17 tablas, 3 migraciones y política de auditoría.
 - [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) — fases 1 a 6, criterios de aceptación y tests.
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.
-- [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) — supuestos, huecos, consultas legales y fuentes oficiales.
+- [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) — huecos, consultas legales y fuentes oficiales.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.
 - [docs/status.md](docs/status.md) — estado de las fases.
 

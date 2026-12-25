@@ -12,3 +12,5 @@
 Antes de implementar las fases 2 a 5 deben resolverse los huecos y consultas legales de [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md).
 
 `docs/IMPLEMENTATION-PLAN.md` es un fichero temporal de trabajo: cuando todas las fases de esta tabla quedan marcadas como *Implementada*, al construir el tablero (`build_dashboard`) se elimina automáticamente junto con sus enlaces en `README.md` y `AGENTS.md`.
+
+Supuestos S-01 a S-06 confirmados por el titular el 2026-12-25 y retirados de `docs/ASSUMPTIONS.md`. Ese documento queda limitado a huecos y consultas legales abiertas y se eliminará cuando se cierren.

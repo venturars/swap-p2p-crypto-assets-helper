@@ -14,7 +14,7 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 | [docs/ERD.md](docs/ERD.md) | Entidades, columnas, tipos Decimal, índices, FKs, constraints únicas y política de auditoría. |
 | [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) | Fases 1 a 6, entregables, criterios de aceptación, tests y orden de implementación. |
 | [docs/SECURITY.md](docs/SECURITY.md) | Seguridad local, Jupyter en loopback, documentos, secretos, borrado, respaldos y criterio RGPD/LOPDGDD orientativo. |
-| [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) | Supuestos, huecos pendientes de respuesta, consultas legales y fuentes oficiales verificadas. |
+| [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) | Huecos pendientes, consultas legales y fuentes oficiales verificadas. |
 | [docs/tree.md](docs/tree.md) | Estructura del proyecto. |
 | [docs/status.md](docs/status.md) | Estado de las fases. |
 

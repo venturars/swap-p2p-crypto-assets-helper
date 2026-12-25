@@ -18,5 +18,5 @@ src/crypto_manager/reconciliation/ Motor de conciliación (Fase 4, pendiente)
 src/crypto_manager/taxation/       Lotes y eventos fiscales (Fase 5, pendiente)
 src/crypto_manager/config/         Settings, constantes y RedactingFilter
 tests/                             75 tests en ficheros planos test_*.py
-docs/                              Arquitectura, ERD, plan, dependencias, seguridad, coste y supuestos
+docs/                              Arquitectura, ERD, plan, seguridad, estado, estructura y huecos
 ```
