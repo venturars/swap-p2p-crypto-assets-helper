@@ -1,6 +1,6 @@
 # Modelo entidad-relación
 
-El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `migrations/versions/238fe829d9b3_initial_schema.py` , `migrations/versions/b7c4e91a2d05_generic_asset_amounts.py` y `migrations/versions/c2f8a10b4e71_rename_native_issuance.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `migrations/versions/238fe829d9b3_initial_schema.py`, `migrations/versions/b7c4e91a2d05_generic_asset_amounts.py` y `migrations/versions/c2f8a10b4e71_rename_native_issuance.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
 **Convenciones de tipo**
 
