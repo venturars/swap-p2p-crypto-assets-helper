@@ -1,0 +1,270 @@
+"""Esquema de 17 tablas, tipos Decimal/UTC y contratos de integridad."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+import pytest
+from sqlalchemy import Engine, Float, Numeric, UniqueConstraint, inspect as sa_inspect, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from crypto_manager.banking.base import BankProvider
+from crypto_manager.banking.revolut_statements import RevolutStatementProvider
+from crypto_manager.models import (
+    Base,
+    BlockchainTransaction,
+    CashMovement,
+    Operation,
+    Token,
+    UTCDateTime,
+    Wallet,
+    to_madrid,
+)
+from crypto_manager.operations.schemas import OperationCreate
+from crypto_manager.operations.service import OperationService
+
+EXPECTED_TABLES = {
+    "assets",
+    "tokens",
+    "bank_accounts",
+    "counterparties",
+    "operations",
+    "payments",
+    "bank_transactions",
+    "cash_movements",
+    "wallets",
+    "blockchain_transactions",
+    "documents",
+    "tax_lots",
+    "tax_events",
+    "sync_history",
+    "audit_log",
+    "exchange_rates",
+    "import_batches",
+}
+
+ABSTRACT_METHODS = {
+    "connect",
+    "get_accounts",
+    "get_balances",
+    "get_transactions",
+    "sync_transactions",
+    "get_connection_status",
+    "disconnect",
+}
+
+
+def test_metadatos_tienen_17_tablas_con_fk_indices_y_unicidades() -> None:
+    tables = Base.metadata.tables
+    assert set(tables) == EXPECTED_TABLES
+    assert len(tables) == 17
+
+    foreign_keys = [
+        fk
+        for table in tables.values()
+        for col in table.columns
+        for fk in col.foreign_keys
+    ]
+    assert len(foreign_keys) >= 15
+    assert {fk.column.table.name for fk in foreign_keys} >= {
+        "operations",
+        "assets",
+        "wallets",
+        "tokens",
+        "documents",
+        "bank_accounts",
+    }
+    indexes = [idx for table in tables.values() for idx in table.indexes]
+    assert len(indexes) >= 10
+    unique_constraints = [
+        uc for table in tables.values() for uc in table.constraints
+        if isinstance(uc, UniqueConstraint)
+    ]
+    assert {"uq_wallets_chain_address", "uq_bctx_chain_hash_log"} <= {
+        uc.name for uc in unique_constraints if uc.name
+    }
+    assert sa_inspect(tables["operations"]).indexes
+
+
+def test_utc_datetime_guarda_iso_utc_z_y_devuelve_aware_utc(engine: Engine, session: Session) -> None:
+    utc_instant = datetime(2026, 7, 15, 10, 30, 45, tzinfo=timezone.utc)
+    op = OperationService(session).create_operation(
+        OperationCreate(
+            operation_type="buy_usdc_eur",
+            occurred_at=utc_instant,
+            eur_amount=Decimal("100.00"),
+        )
+    )
+    session.flush()
+    stored = session.execute(
+        text("SELECT occurred_at FROM operations WHERE id = :id"), {"id": op.id}
+    ).scalar_one()
+    assert isinstance(stored, str)
+    assert stored.endswith("Z")
+    assert stored.startswith("2026-07-15T10:30:45")
+
+    loaded = session.get(Operation, op.id)
+    assert loaded is not None
+    assert loaded.occurred_at.tzinfo == timezone.utc
+    assert loaded.occurred_at == utc_instant
+    madrid = to_madrid(loaded.occurred_at)
+    assert madrid.tzinfo == ZoneInfo("Europe/Madrid")
+    assert madrid.hour == 12
+
+    type_dec = UTCDateTime()
+    assert type_dec.process_bind_param(utc_instant, None) == "2026-07-15T10:30:45.000000Z"
+    assert type_dec.process_result_value("2026-07-15T10:30:45.000000Z", None) == utc_instant
+
+
+@pytest.mark.parametrize(
+    ("table", "column"),
+    [
+        ("operations", "eur_amount"),
+        ("operations", "usdc_amount"),
+        ("operations", "exchange_rate"),
+        ("operations", "fee_eur"),
+        ("operations", "fee_usdc"),
+        ("payments", "amount_eur"),
+        ("bank_transactions", "amount_eur"),
+        ("cash_movements", "amount_eur"),
+        ("blockchain_transactions", "amount_usdc"),
+        ("tax_lots", "cost_basis_eur"),
+        ("tax_lots", "quantity"),
+        ("tax_events", "proceeds_eur"),
+        ("tax_events", "cost_basis_eur"),
+        ("tax_events", "gain_loss_eur"),
+        ("exchange_rates", "rate"),
+    ],
+)
+def test_columnas_financieras_son_numeric_y_no_float(table: str, column: str) -> None:
+    col = Base.metadata.tables[table].columns[column]
+    assert isinstance(col.type, Numeric)
+    assert not isinstance(col.type, Float)
+
+
+def test_no_hay_columnas_float_en_el_esquema() -> None:
+    floats = [
+        f"{table}.{col.name}"
+        for table in Base.metadata.tables.values()
+        for col in table.columns
+        if isinstance(col.type, Float)
+    ]
+    assert floats == []
+
+
+def test_decimal_exacto_tras_leer_de_sqlite(session: Session) -> None:
+    op = OperationService(session).create_operation(
+        OperationCreate(
+            operation_type="sell_usdc_cash",
+            occurred_at=datetime(2026, 3, 1, 8, 0, tzinfo=timezone.utc),
+            eur_amount=Decimal("1234.56"),
+            usdc_amount=Decimal("1000.123456"),
+            exchange_rate=Decimal("0.9234000000"),
+        )
+    )
+    session.expire_all()
+    loaded = session.get(Operation, op.id)
+    assert loaded is not None
+    assert isinstance(loaded.eur_amount, Decimal)
+    assert loaded.eur_amount == Decimal("1234.56")
+    assert loaded.usdc_amount == Decimal("1000.123456")
+
+
+def _seed_wallet_and_token(session: Session) -> tuple[Token, Wallet]:
+    token = Token(
+        chain_id=8453,
+        contract_address="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        original_address="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        symbol="USDC",
+        decimals=6,
+        is_native_usdc=True,
+    )
+    wallet = Wallet(
+        address="0x1111111111111111111111111111111111111111",
+        display_address="0x1111...1111",
+        chain_id=8453,
+        network="base",
+    )
+    session.add_all([token, wallet])
+    session.flush()
+    return token, wallet
+
+
+def test_constraint_unica_wallet_chain_address(session: Session) -> None:
+    _seed_wallet_and_token(session)
+    duplicate = Wallet(
+        address="0x1111111111111111111111111111111111111111",
+        display_address="otra",
+        chain_id=8453,
+        network="base",
+    )
+    session.add(duplicate)
+    with pytest.raises(IntegrityError):
+        session.flush()
+    session.rollback()
+
+
+def test_constraint_unica_blockchain_tx_chain_hash_log(session: Session) -> None:
+    token, wallet = _seed_wallet_and_token(session)
+    kwargs = {
+        "chain_id": 8453,
+        "tx_hash": "0x" + "a" * 64,
+        "log_index": 3,
+        "block_number": 100,
+        "block_timestamp": datetime(2026, 3, 1, tzinfo=timezone.utc),
+        "token_id": token.id,
+        "wallet_id": wallet.id,
+        "direction": "incoming",
+        "amount_usdc": Decimal("10.000000"),
+    }
+    session.add(BlockchainTransaction(**kwargs))
+    session.add(BlockchainTransaction(**{**kwargs, "amount_usdc": Decimal("20.000000")}))
+    with pytest.raises(IntegrityError):
+        session.flush()
+    session.rollback()
+
+
+@pytest.mark.parametrize("amount", [Decimal("0.00"), Decimal("-1.00")])
+def test_check_cash_movement_amount_positivo(session: Session, amount: Decimal) -> None:
+    session.add(
+        CashMovement(
+            occurred_at=datetime(2026, 3, 1, tzinfo=timezone.utc),
+            amount_eur=amount,
+            direction="incoming",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        session.flush()
+    session.rollback()
+
+
+def test_bank_provider_expone_7_metodos_abstractos() -> None:
+    assert BankProvider.__abstractmethods__ == ABSTRACT_METHODS
+    with pytest.raises(TypeError):
+        BankProvider()  # type: ignore[abstract]
+
+
+def test_revolut_provider_sin_credenciales_ni_scraping() -> None:
+    provider = RevolutStatementProvider()
+    assert isinstance(provider, BankProvider)
+    assert "__init__" not in RevolutStatementProvider.__dict__
+    assert provider.__dict__ == {}
+    assert not hasattr(provider, "username")
+    assert not hasattr(provider, "password")
+    assert not hasattr(provider, "api_key")
+    assert not hasattr(provider, "token")
+    assert provider.get_connection_status() == {
+        "provider": "revolut",
+        "status": "phase_3_pending",
+        "connected": False,
+    }
+    for method_name in ABSTRACT_METHODS - {"get_connection_status"}:
+        with pytest.raises(NotImplementedError):
+            getattr(provider, method_name)()
+    from pathlib import Path
+
+    with pytest.raises(NotImplementedError):
+        provider.import_file(Path("extracto.csv"))

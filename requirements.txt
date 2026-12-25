@@ -1,0 +1,17 @@
+# All dependencies are open source, free, and require no account, API key or payment.
+# See docs/DEPENDENCIES.md and docs/ZERO-COST-AUDIT.md for the full audit.
+sqlalchemy>=2.0.30,<3
+alembic>=1.13.0,<2
+pydantic>=2.7.0,<3
+pydantic-settings>=2.3.0,<3
+python-dotenv>=1.0.0,<2
+pandas>=2.2.0,<3
+web3>=7.0.0,<8
+openpyxl>=3.1.0,<4
+ipywidgets>=8.1.0,<9
+jupyterlab>=4.2.0,<5
+ipykernel>=6.29.0,<7
+requests>=2.32.0,<3
+tzdata>=2024.1; sys_platform == "win32"
+pytest>=8.2.0,<9
+import-linter>=2.0,<3

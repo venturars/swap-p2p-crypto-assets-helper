@@ -1,0 +1,93 @@
+"""Ajustes locales cargados desde variables de entorno y fichero .env."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from crypto_manager.config.constants import DISPLAY_TZ
+from crypto_manager.models.types import as_utc, to_madrid
+
+
+class Settings(BaseSettings):
+    """Configuración del entorno local; no imprime ni registra valores sensibles."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: str = "development"
+    database_url: str = "sqlite:///./data/app.db"
+    documents_dir: Path = Path("./private_documents")
+    backup_dir: Path = Path("./backups")
+    base_rpc_url: str = "https://mainnet.base.org"
+    polygon_rpc_url: str = "https://polygon.drpc.org"
+    sync_on_startup: bool = True
+    log_level: str = "INFO"
+    display_timezone: str = DISPLAY_TZ
+    allowed_document_extensions: str = ".pdf,.jpg,.jpeg,.png,.csv,.xlsx,.txt"
+    max_document_size_bytes: int = 10485760
+    fx_rate_source: str = "frankfurter"
+    fx_rate_provider: str = "ecb"
+
+    def allowed_extensions(self) -> frozenset[str]:
+        """Extensiones permitidas normalizadas en minúsculas con punto inicial."""
+        extensions = frozenset(
+            "." + part.strip().lower().lstrip(".")
+            for part in self.allowed_document_extensions.split(",")
+            if part.strip()
+        )
+        return extensions
+
+    def ensure_directories(self) -> None:
+        """Crea los directorios locales necesarios con permisos restrictivos."""
+        directories = [self.documents_dir, self.backup_dir]
+        if self.database_url.startswith("sqlite"):
+            db_path = self.sqlite_path()
+            if db_path is not None and str(db_path) != ":memory:":
+                directories.append(db_path.parent)
+        for directory in directories:
+            directory.mkdir(parents=True, exist_ok=True)
+            try:
+                directory.chmod(0o700)
+            except OSError:
+                # En sistemas sin chmod POSIX se mantiene el permiso del sistema.
+                pass
+
+    def sqlite_path(self) -> Path | None:
+        """Devuelve la ruta del fichero SQLite o None si el backend no es SQLite."""
+        if not self.database_url.startswith("sqlite"):
+            return None
+        raw = self.database_url.split("://", 1)[1].split("?", 1)[0].split("#", 1)[0]
+        # sqlite:////ruta/absoluta -> /ruta/absoluta; sqlite:///./ruta -> ./ruta
+        if raw.startswith("//"):
+            return Path(raw[1:])
+        if raw == "/:memory:":
+            return Path(":memory:")
+        return Path(raw.lstrip("/"))
+
+    def display_dt(self, dt: datetime) -> datetime:
+        """Convierte un instante a la zona horaria de visualización configurada."""
+        return as_utc(dt).astimezone(ZoneInfo(self.display_timezone))
+
+    def to_display(self, dt: datetime) -> datetime:
+        """Alias explícito de display_dt para USER-facing timestamps."""
+        return self.display_dt(dt)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Devuelve la configuración cacheada."""
+    return Settings()
+
+
+def reload_settings() -> Settings:
+    """Descarta la caché y vuelve a leer la configuración (útil en tests)."""
+    get_settings.cache_clear()
+    return get_settings()
