@@ -1,23 +1,26 @@
 # Modelo entidad-relación
 
-El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por la migración `migrations/versions/238fe829d9b3_initial_schema.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `migrations/versions/238fe829d9b3_initial_schema.py` y `migrations/versions/b7c4e91a2d05_generic_asset_amounts.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
 **Convenciones de tipo**
 
 - `UTCDateTime` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(40)`: guarda ISO-8601 UTC con sufijo `Z` (`iso_utc`) y devuelve `datetime` aware en UTC.
+- `ExactDecimal` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(64)`: guarda `Decimal` como cadena decimal exacta sin pasar por `float`. SQLite interpreta `Numeric` con coma flotante y perdía precisión a 18 decimales; por eso `operations.crypto_amount`, `operations.fee_crypto` y `blockchain_transactions.amount` usan `ExactDecimal(64)` y el esquema da cabida a tokens con cualquier número de decimales.
 - `created_at: UTCDateTime NOT NULL` está declarado en `Base` (`src/crypto_manager/models/base.py`) y presente en **todas** las tablas.
 - `updated_at: UTCDateTime NOT NULL` figura en las tablas que admiten corrección (`operations`, `payments`, `bank_transactions`, `cash_movements`, `wallets`, `blockchain_transactions`, `documents`, `tax_lots`, `tax_events`), con `default=utcnow` y `onupdate=utcnow`.
-- Importes EUR y tipos de cambio: `Numeric(20,2)` y `Numeric(20,10)`. Cantidades USDC: `Numeric(38,6)`. No existe ninguna columna `FLOAT` o `REAL`.
+- Importes EUR y tipos de cambio siguen en `Numeric(20,2)` y `Numeric(20,10)`. No existe ninguna columna `FLOAT` o `REAL`.
 - Campos `JSON` (`raw_payload`, `before_json`, `after_json`, `summary_json`, `checkpoint`, `explanation`) usan el serializador determinista `dumps_json` de `models/types.py`.
 - Convención de nombres de restricciones en `Base.metadata`: `pk_<tabla>`, `uq_<tabla>_<columna>`, `ck_<tabla>_<nombre>`, `fk_<tabla>_<columna>_<tabla_ref>`, `ix_<columna>`.
 
 ## Diagrama Mermaid
 
-El diagrama refleja las 17 tablas de la migración inicial con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. Algunas tablas (`import_batches`, `bank_transactions`, `sync_history`, `wallets`, `blockchain_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 2 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
+El diagrama refleja las 17 tablas tras las dos migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. Algunas tablas (`import_batches`, `bank_transactions`, `sync_history`, `wallets`, `blockchain_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 2 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
 
 ```mermaid
 erDiagram
     ASSETS ||--o{ TOKENS : "asset_id"
+    ASSETS ||--o{ OPERATIONS : "asset_id"
+    ASSETS ||--o{ BLOCKCHAIN_TRANSACTIONS : "asset_id"
     ASSETS ||--o{ TAX_LOTS : "asset_id"
     TOKENS ||--o{ BLOCKCHAIN_TRANSACTIONS : "token_id"
     WALLETS ||--o{ BLOCKCHAIN_TRANSACTIONS : "wallet_id"
@@ -45,7 +48,7 @@ erDiagram
         string asset_type
         int decimals
         string economic_group
-        bool is_native_usdc
+        string notes
         string created_at
     }
     TOKENS {
@@ -82,10 +85,11 @@ erDiagram
         string status
         string occurred_at
         numeric eur_amount
-        numeric usdc_amount
+        string crypto_amount
+        int asset_id FK
         numeric exchange_rate
         numeric fee_eur
-        numeric fee_usdc
+        string fee_crypto
         int counterparty_id FK
         string tax_classification
         string updated_at
@@ -146,9 +150,10 @@ erDiagram
         int block_number
         string block_timestamp
         int token_id FK
+        int asset_id FK
         int wallet_id FK
         string direction
-        numeric amount_usdc
+        string amount
         string operation_id FK
         json raw_payload
         string updated_at
@@ -241,9 +246,11 @@ erDiagram
 
 ## Catálogo de tablas
 
-Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime NOT NULL` y las columnas marcadas `NOT NULL` coinciden con la migración `238fe829d9b3_initial_schema.py`.
+Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime NOT NULL` y las columnas marcadas `NOT NULL` coinciden con el esquema tras `238fe829d9b3_initial_schema.py` y `b7c4e91a2d05_generic_asset_amounts.py`.
 
 ### 1. `assets`
+
+Activo económico genérico: no distingue entre USDC nativo y puenteado, condición que vive en `tokens.is_native_usdc`.
 
 | Columna | Tipo | Restricción |
 | --- | --- | --- |
@@ -253,7 +260,6 @@ Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime N
 | `asset_type` | `String(32)` | `NOT NULL` |
 | `decimals` | `Integer` | `NOT NULL`, `default=6` |
 | `economic_group` | `String(64)` | nullable |
-| `is_native_usdc` | `Boolean` | `NOT NULL`, `default=False` |
 | `notes` | `Text` | nullable |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
@@ -273,6 +279,7 @@ Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime N
 
 - Única: `uq_tokens_chain_contract (chain_id, contract_address)`.
 - Check: `ck_tokens_decimals_non_negative (decimals >= 0)`.
+- `is_native_usdc` identifica el contrato Circle nativo frente al puenteado; no restringe los demás activos.
 
 ### 3. `bank_accounts`
 
@@ -310,10 +317,11 @@ Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime N
 | `status` | `String(32)` | `NOT NULL`, `default='pending'` |
 | `occurred_at` | `UTCDateTime` | `NOT NULL` |
 | `eur_amount` | `Numeric(20,2)` | nullable, `>= 0` |
-| `usdc_amount` | `Numeric(38,6)` | nullable, `>= 0` |
+| `crypto_amount` | `ExactDecimal(64)` | nullable, `>= 0`; texto decimal exacto |
+| `asset_id` | `Integer` | `FK → assets.id`, nullable |
 | `exchange_rate` | `Numeric(20,10)` | nullable |
 | `fee_eur` | `Numeric(20,2)` | nullable, `>= 0` |
-| `fee_usdc` | `Numeric(38,6)` | nullable, `>= 0` |
+| `fee_crypto` | `ExactDecimal(64)` | nullable, `>= 0`; texto decimal exacto |
 | `counterparty_id` | `Integer` | `FK → counterparties.id`, nullable |
 | `tax_classification` | `String(64)` | `NOT NULL`, `default='unclassified'` |
 | `tax_notes` | `Text` | nullable |
@@ -323,7 +331,7 @@ Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime N
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
 - Índices: `ix_operations_occurred_at`, `ix_operations_operation_type`, `ix_operations_status`.
-- Checks: `ck_operations_eur_amount_non_negative`, `ck_operations_usdc_amount_non_negative`, `ck_operations_fee_eur_non_negative`, `ck_operations_fee_usdc_non_negative` (todos con `IS NULL OR ... >= 0`).
+- Checks: `ck_operations_eur_amount_non_negative`, `ck_operations_crypto_amount_non_negative`, `ck_operations_fee_eur_non_negative`, `ck_operations_fee_crypto_non_negative` (todos con `IS NULL OR ... >= 0`).
 
 ### 6. `payments`
 
@@ -404,15 +412,15 @@ Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime N
 | `id` | `Integer` | PK |
 | `address` | `String(42)` | `NOT NULL` |
 | `display_address` | `String(42)` | `NOT NULL` |
-| `chain_id` | `Integer` | `NOT NULL` |
-| `network` | `String(16)` | `NOT NULL`, `IN ('base','polygon')` |
+| `chain_id` | `Integer` | `NOT NULL`, `> 0` |
+| `network` | `String(16)` | `NOT NULL` (sin lista cerrada de redes) |
 | `label` | `String(128)` | nullable |
 | `is_own_wallet` | `Boolean` | `NOT NULL`, `default=True` |
 | `updated_at` | `UTCDateTime` | `NOT NULL` |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
 - Única: `uq_wallets_chain_address (chain_id, address)`.
-- Check: `ck_wallets_network_valid`.
+- Check: `ck_wallets_chain_id_positive (chain_id > 0)`; permite registrar redes adicionales sin migración.
 
 ### 10. `blockchain_transactions`
 
@@ -425,11 +433,12 @@ Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime N
 | `block_number` | `Integer` | `NOT NULL` |
 | `block_timestamp` | `UTCDateTime` | `NOT NULL` |
 | `token_id` | `Integer` | `FK → tokens.id`, `NOT NULL` |
+| `asset_id` | `Integer` | `FK → assets.id`, `NOT NULL` |
 | `wallet_id` | `Integer` | `FK → wallets.id`, `NOT NULL` |
 | `direction` | `String(16)` | `NOT NULL`, `IN ('incoming','outgoing')` |
 | `from_address` | `String(42)` | nullable |
 | `to_address` | `String(42)` | nullable |
-| `amount_usdc` | `Numeric(38,6)` | `NOT NULL`, `>= 0` |
+| `amount` | `ExactDecimal(64)` | `NOT NULL`, `>= 0`; texto decimal exacto en unidades del token |
 | `confirmation_status` | `String(32)` | `NOT NULL`, `default='confirmed'` |
 | `confirmations` | `Integer` | `NOT NULL`, `default=0` |
 | `reorged_at` | `UTCDateTime` | nullable |
@@ -440,7 +449,7 @@ Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime N
 
 - Única: `uq_bctx_chain_hash_log (chain_id, tx_hash, log_index)`.
 - Índices: `ix_bctx_chain_block (chain_id, block_number)`, `ix_bctx_wallet_id`, `ix_bctx_block_timestamp`.
-- Checks: `ck_blockchain_transactions_amount_non_negative`, `ck_blockchain_transactions_direction_valid`.
+- Checks: `ck_blockchain_transactions_amount_non_negative (amount >= 0)`, `ck_blockchain_transactions_direction_valid`.
 
 ### 11. `documents`
 
@@ -607,3 +616,14 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 2. **Conservación de originales importados.** `bank_transactions.raw_payload` y `blockchain_transactions.raw_payload` guardan el payload original en JSON; los ficheros de extracto y los justificantes cargados se conservan en disco con `sha256` registrado y sin sobrescritura (`open("xb")` en `DocumentService.upload`).
 3. **Baja confirmada de documentos.** `DocumentService.delete_document` exige `confirm_delete=True`, elimina fichero y fila y deja en `audit_log` el `before_json` con `after_json=None`.
 4. **Bloqueo y supresión de datos personales:** previstos para la fase 6 y ligados a los huecos H-05 y a la consulta legal CL-01 de `docs/ASSUMPTIONS.md`; hoy no existe un mecanismo de bloqueo ni asientos de bloqueo o exportación en `audit_log`.
+
+## Extensibilidad a nuevos activos y redes
+
+El esquema es multi-activo y multired: incorporar otro activo o red no exige una migración nueva.
+
+1. **Activo económico.** Alta de una fila en `assets` con `code`, `name`, `asset_type`, `decimals`, `economic_group` y `notes` opcionales.
+2. **Contratos por red.** Alta de una fila en `tokens` por cada `chain_id` y `contract_address` (`uq_tokens_chain_contract`), con `original_address`, `symbol`, `decimals` propios del despliegue, `asset_id` y `is_native_usdc`. El índice de USDC nativo sigue limitado a los contratos verificados de Circle en Base (`8453`) y Polygon PoS (`137`) definidos en `src/crypto_manager/config/constants.py`; los contratos puenteados y los nuevos activos no entran en ese índice.
+3. **Redes y carteras.** Alta de una fila en `wallets` por red y dirección con `chain_id > 0` y `network`; la restricción `ck_wallets_chain_id_positive` no fija una lista de redes, así que una red adicional no requiere cambiar el esquema.
+4. **Movimientos on-chain.** Cada fila de `blockchain_transactions` toma `amount` en unidades del token expresadas con los `decimals` de `tokens` (o del activo), mediante `ExactDecimal(64)`, y referencia `asset_id` (`NOT NULL`), `token_id`, `wallet_id` y `chain_id`.
+5. **Operaciones y fiscalidad.** Las operaciones del activo se registran con `operations.asset_id`, `crypto_amount` y `fee_crypto`; los lotes fiscales con `tax_lots.asset_id`.
+6. **Saldos del tablero.** `AccountingService.dashboard_summary()` (`src/crypto_manager/operations/service.py`) devuelve `crypto_balances` indexado por código de activo, con `by_chain` por `chain_id` y `total` por activo, además de los saldos concretos de USDC nativo en Base y Polygon.

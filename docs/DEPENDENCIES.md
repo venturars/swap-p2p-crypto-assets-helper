@@ -17,7 +17,7 @@ Todas las dependencias son de código abierto y se instalan localmente con `uv` 
 | ipykernel | 6.29.0 | BSD-3-Clause | Núcleo Python para ejecutar los cuadernos en JupyterLab | No | No | No | No |
 | requests | 2.32.0 | Apache-2.0 | Cliente HTTP previsto para consultas a Frankfurter en Fase 5 | No | No | No | No |
 | tzdata | 2024.1 | Python-2.0 | Zonas horarias en sistemas Windows | No | No | No | No |
-| Pytest | 8.2.0 | MIT | Suite de 70 tests del proyecto | No | No | No | No |
+| Pytest | 8.2.0 | MIT | Suite de 75 tests del proyecto | No | No | No | No |
 | openpyxl | 3.1.0 | MIT | Exportación de informes a XLSX | No | No | No | No |
 | import-linter | 2.0 | MIT | Verificación automática de 2 contratos de fronteras (`uv run lint-imports`) | No | No | No | No |
 | uv (herramienta de instalación) | — | Apache-2.0 OR MIT | Gestor de entornos y dependencias; alternativa: `pip` + `venv` | No | No | No | No |
