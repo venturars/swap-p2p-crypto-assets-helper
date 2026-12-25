@@ -1,0 +1,194 @@
+"""Esquemas Pydantic v2 con Decimal y validación de fechas e importes."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, field_validator
+
+from crypto_manager.models.types import as_utc
+
+Direction = Literal["incoming", "outgoing"]
+
+
+class OperationType(str, Enum):
+    """Tipos de operación reconocidos."""
+
+    BUY_USDC_EUR = "buy_usdc_eur"
+    SELL_USDC_EUR = "sell_usdc_eur"
+    BUY_USDC_CASH = "buy_usdc_cash"
+    SELL_USDC_CASH = "sell_usdc_cash"
+    INTERNAL_TRANSFER_WALLET = "internal_transfer_wallet"
+    INTERNAL_TRANSFER_NETWORK = "internal_transfer_network"
+    OTHER = "other"
+
+
+def _no_float(value: object, field_name: str) -> object:
+    if isinstance(value, float):
+        raise ValueError(f"{field_name}: no se admiten floats; use Decimal o cadena")
+    return value
+
+
+def _positive_decimal(value: Decimal | None, field_name: str) -> Decimal | None:
+    if value is not None and value <= 0:
+        raise ValueError(f"{field_name} debe ser mayor que 0")
+    return value
+
+
+def _non_negative_decimal(value: Decimal | None, field_name: str) -> Decimal | None:
+    if value is not None and value < 0:
+        raise ValueError(f"{field_name} no puede ser negativo")
+    return value
+
+
+def _utc_datetime(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return as_utc(value)
+
+
+class OperationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation_type: OperationType
+    status: str = "pending"
+    occurred_at: datetime
+    eur_amount: Decimal | None = None
+    usdc_amount: Decimal | None = None
+    exchange_rate: Decimal | None = None
+    fee_eur: Decimal | None = None
+    fee_usdc: Decimal | None = None
+    counterparty_id: int | None = None
+    tax_classification: str = "unclassified"
+    tax_notes: str | None = None
+    description: str | None = None
+    notes: str | None = None
+
+    @field_validator(
+        "eur_amount", "usdc_amount", "exchange_rate", "fee_eur", "fee_usdc", mode="before"
+    )
+    @classmethod
+    def reject_floats(cls, value: object, info: object) -> object:
+        return _no_float(value, getattr(info, "field_name", "importe"))
+
+    @field_validator("eur_amount", "usdc_amount", "exchange_rate")
+    @classmethod
+    def check_positive(cls, value: Decimal | None, info: object) -> Decimal | None:
+        return _positive_decimal(value, getattr(info, "field_name", "importe"))
+
+    @field_validator("fee_eur", "fee_usdc")
+    @classmethod
+    def check_non_negative(cls, value: Decimal | None, info: object) -> Decimal | None:
+        return _non_negative_decimal(value, getattr(info, "field_name", "comisión"))
+
+    @field_validator("occurred_at")
+    @classmethod
+    def check_occurred_at(cls, value: datetime) -> datetime:
+        normalized = _utc_datetime(value)
+        assert normalized is not None
+        return normalized
+
+
+class OperationUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation_type: OperationType | None = None
+    status: str | None = None
+    occurred_at: datetime | None = None
+    eur_amount: Decimal | None = None
+    usdc_amount: Decimal | None = None
+    exchange_rate: Decimal | None = None
+    fee_eur: Decimal | None = None
+    fee_usdc: Decimal | None = None
+    counterparty_id: int | None = None
+    tax_classification: str | None = None
+    tax_notes: str | None = None
+    description: str | None = None
+    notes: str | None = None
+
+    @field_validator(
+        "eur_amount", "usdc_amount", "exchange_rate", "fee_eur", "fee_usdc", mode="before"
+    )
+    @classmethod
+    def reject_floats(cls, value: object, info: object) -> object:
+        return _no_float(value, getattr(info, "field_name", "importe"))
+
+    @field_validator("eur_amount", "usdc_amount", "exchange_rate")
+    @classmethod
+    def check_positive(cls, value: Decimal | None, info: object) -> Decimal | None:
+        return _positive_decimal(value, getattr(info, "field_name", "importe"))
+
+    @field_validator("fee_eur", "fee_usdc")
+    @classmethod
+    def check_non_negative(cls, value: Decimal | None, info: object) -> Decimal | None:
+        return _non_negative_decimal(value, getattr(info, "field_name", "comisión"))
+
+    @field_validator("occurred_at")
+    @classmethod
+    def check_occurred_at(cls, value: datetime | None) -> datetime | None:
+        return _utc_datetime(value)
+
+
+class CashMovementCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    occurred_at: datetime
+    amount_eur: Decimal
+    direction: Direction
+    counterparty_reference: str | None = None
+    operation_id: str | None = None
+    description: str | None = None
+    receipt_number: str | None = None
+    document_id: str | None = None
+    notes: str | None = None
+
+    @field_validator("amount_eur", mode="before")
+    @classmethod
+    def reject_floats(cls, value: object) -> object:
+        return _no_float(value, "amount_eur")
+
+    @field_validator("amount_eur")
+    @classmethod
+    def check_amount(cls, value: Decimal) -> Decimal:
+        checked = _positive_decimal(value, "amount_eur")
+        assert checked is not None
+        return checked
+
+    @field_validator("occurred_at")
+    @classmethod
+    def check_occurred_at(cls, value: datetime) -> datetime:
+        normalized = _utc_datetime(value)
+        assert normalized is not None
+        return normalized
+
+
+class CashMovementUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    occurred_at: datetime | None = None
+    amount_eur: Decimal | None = None
+    direction: Direction | None = None
+    counterparty_reference: str | None = None
+    operation_id: str | None = None
+    description: str | None = None
+    receipt_number: str | None = None
+    document_id: str | None = None
+    notes: str | None = None
+
+    @field_validator("amount_eur", mode="before")
+    @classmethod
+    def reject_floats(cls, value: object) -> object:
+        return _no_float(value, "amount_eur")
+
+    @field_validator("amount_eur")
+    @classmethod
+    def check_amount(cls, value: Decimal | None) -> Decimal | None:
+        return _positive_decimal(value, "amount_eur")
+
+    @field_validator("occurred_at")
+    @classmethod
+    def check_occurred_at(cls, value: datetime | None) -> datetime | None:
+        return _utc_datetime(value)

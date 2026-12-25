@@ -1,0 +1,14 @@
+"""Constantes de red y de activos de la aplicación."""
+
+CHAIN_BASE = 8453
+CHAIN_POLYGON = 137
+
+NATIVE_USDC_CONTRACTS: dict[int, str] = {
+    CHAIN_BASE: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    CHAIN_POLYGON: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+}
+
+ASSET_EUR = "EUR"
+ASSET_USDC = "USDC_NATIVE"
+NATIVE_USDC_DECIMALS = 6
+DISPLAY_TZ = "Europe/Madrid"

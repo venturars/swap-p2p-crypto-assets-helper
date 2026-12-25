@@ -1,0 +1,37 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Application private data
+data/
+private_documents/
+backups/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Delivery workflow / APM local artifacts
+apm_modules/
+.opencode/
+.agents/
+.pd-cache/

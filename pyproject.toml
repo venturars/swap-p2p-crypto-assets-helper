@@ -1,0 +1,71 @@
+[project]
+name = "crypto-manager"
+version = "0.1.0"
+description = "Local-first personal EUR/USDC operations, documents and Spanish tax preparation system"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "sqlalchemy>=2.0.30,<3",
+    "alembic>=1.13.0,<2",
+    "pydantic>=2.7.0,<3",
+    "pydantic-settings>=2.3.0,<3",
+    "python-dotenv>=1.0.0,<2",
+    "pandas>=2.2.0,<3",
+    "web3>=7.0.0,<8",
+    "openpyxl>=3.1.0,<4",
+    "ipywidgets>=8.1.0,<9",
+    "jupyterlab>=4.2.0,<5",
+    "ipykernel>=6.29.0,<7",
+    "requests>=2.32.0,<3",
+    "tzdata>=2024.1; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2.0,<9",
+    "import-linter>=2.0,<3",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+filterwarnings = ["error::sqlalchemy.exc.SADeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.importlinter]
+root_packages = ["crypto_manager"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Capas de la aplicación local"
+type = "layers"
+containers = ["crypto_manager"]
+layers = [
+    "ui",
+    "operations : reconciliation : taxation : documents : backup : reports",
+    "banking : blockchain",
+    "repositories : database : models : config",
+]
+
+[[tool.importlinter.contracts]]
+name = "UI sin acceso directo a modelos ni Web3"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = ["crypto_manager.ui"]
+forbidden_modules = [
+    "crypto_manager.models",
+    "crypto_manager.blockchain",
+    "crypto_manager.banking",
+    "web3",
+]

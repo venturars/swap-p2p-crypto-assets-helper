@@ -1,0 +1,507 @@
+"""Tablero ipywidgets: solo presenta datos y delega el cálculo a los servicios."""
+
+from __future__ import annotations
+
+import html
+from datetime import date, datetime, time, timezone
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+import ipywidgets as widgets
+
+from crypto_manager.config.logging import redact_text
+from crypto_manager.config.settings import Settings, get_settings
+from crypto_manager.database.session import session_scope
+from crypto_manager.documents.service import DocumentService
+from crypto_manager.operations.schemas import (
+    CashMovementCreate,
+    OperationCreate,
+    OperationType,
+    OperationUpdate,
+)
+from crypto_manager.operations.service import AccountingService, CashService, OperationService
+
+
+def _parse_decimal(text: str, field: str, *, required: bool = False) -> Decimal | None:
+    value = str(text or "").strip()
+    if not value:
+        if required:
+            raise ValueError(f"{field} es obligatorio")
+        return None
+    try:
+        return Decimal(value.replace(",", "."))
+    except InvalidOperation as exc:
+        raise ValueError(f"{field} debe ser un número decimal válido") from exc
+
+
+def _date_to_utc(value: date | datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return datetime.combine(value, time.min, tzinfo=timezone.utc)
+
+
+def _format_decimal(value: Decimal, places: int = 2) -> str:
+    return f"{Decimal(value):,.{places}f}"
+
+
+def _esc(value: Any) -> str:
+    return html.escape("" if value is None else str(value))
+
+
+def _panel(title: str, *children: widgets.Widget) -> widgets.VBox:
+    header = widgets.HTML(value=f"<h3>{_esc(title)}</h3>")
+    return widgets.VBox([header, *children], layout={"padding": "8px"})
+
+
+def _info_panel(title: str, phase: str, message: str) -> widgets.VBox:
+    body = widgets.HTML(
+        value=f"<h3>{_esc(title)}</h3><p>{_esc(message)}</p>"
+        f"<p><em>Fase pendiente: {_esc(phase)}</em></p>"
+    )
+    return widgets.VBox([body], layout={"padding": "8px"})
+
+
+def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
+    """Construye el tablero con pestañas de Fase 1 y paneles informativos."""
+    settings = settings or get_settings()
+    tab = widgets.Tab(layout={"width": "100%"})
+
+    # --- Dashboard ---
+    dash_metrics = widgets.HTML(value="<p>Pulsa Actualizar para cargar el resumen.</p>")
+    dash_out = widgets.Output()
+    btn_refresh = widgets.Button(description="Actualizar", button_style="info")
+
+    # --- Operaciones ---
+    op_type = widgets.Dropdown(
+        options=[(t.value, t.value) for t in OperationType],
+        value=OperationType.BUY_USDC_EUR.value,
+        description="Tipo",
+    )
+    op_date = widgets.DatePicker(description="Fecha", value=date.today())
+    op_eur = widgets.Text(description="EUR", placeholder="0.00")
+    op_usdc = widgets.Text(description="USDC", placeholder="0.000000")
+    op_rate = widgets.Text(description="Cambio", placeholder="0.0000000000")
+    op_fee = widgets.Text(description="Comisión", placeholder="0.00")
+    op_desc = widgets.Text(description="Descripción", placeholder="Concepto")
+    op_counterparty = widgets.Text(description="Contraparte ID", placeholder="ID numérico")
+    btn_op_create = widgets.Button(description="Dar de alta", button_style="success")
+    op_out = widgets.Output()
+
+    flt_type = widgets.Dropdown(
+        options=[("Todos", None)] + [(t.value, t.value) for t in OperationType],
+        description="Filtrar tipo",
+    )
+    flt_status = widgets.Text(description="Estado", placeholder="pending / completed")
+    flt_from = widgets.DatePicker(description="Desde")
+    flt_to = widgets.DatePicker(description="Hasta")
+    flt_text = widgets.Text(description="Texto", placeholder="Buscar en descripción")
+    btn_op_filter = widgets.Button(description="Filtrar")
+    op_list = widgets.HTML(value="<p>Sin datos cargados.</p>")
+
+    op_review_id = widgets.Text(description="Operación ID", placeholder="UUID")
+    op_review_status = widgets.Dropdown(
+        options=["manual_review", "pending"], description="Clasificación"
+    )
+    btn_op_review = widgets.Button(description="Cambiar clasificación")
+    op_review_out = widgets.Output()
+
+    # --- Efectivo ---
+    cash_date = widgets.DatePicker(description="Fecha", value=date.today())
+    cash_amount = widgets.Text(description="Importe EUR", placeholder="0.00")
+    cash_direction = widgets.Dropdown(
+        options=[("incoming", "incoming"), ("outgoing", "outgoing")],
+        value="incoming",
+        description="Dirección",
+    )
+    cash_reference = widgets.Text(description="Referencia")
+    cash_desc = widgets.Text(description="Descripción")
+    cash_receipt = widgets.Text(description="Nº recibo")
+    btn_cash_add = widgets.Button(description="Añadir movimiento", button_style="success")
+    cash_out = widgets.Output()
+    cash_balance_html = widgets.HTML(value="<p>Saldo: —</p>")
+    btn_cash_refresh = widgets.Button(description="Actualizar efectivo")
+    cash_list = widgets.HTML(value="<p>Sin datos cargados.</p>")
+
+    # --- Documentos ---
+    doc_upload = widgets.FileUpload(accept="", multiple=False, description="Seleccionar")
+    doc_op_id = widgets.Text(description="Operación ID", placeholder="UUID opcional")
+    doc_category = widgets.Text(description="Categoría", placeholder="justificante")
+    doc_desc = widgets.Text(description="Descripción")
+    btn_doc_upload = widgets.Button(description="Subir", button_style="success")
+    btn_doc_list = widgets.Button(description="Listar")
+    doc_id = widgets.Text(description="Documento ID", placeholder="UUID")
+    btn_doc_download = widgets.Button(description="Descargar / vista previa")
+    doc_confirm = widgets.Checkbox(value=False, description="Confirmo eliminación")
+    btn_doc_delete = widgets.Button(description="Eliminar", button_style="danger")
+    doc_out = widgets.Output()
+    doc_list_html = widgets.HTML(value="<p>Sin documentos cargados.</p>")
+
+    def _render_ops(session: Any) -> None:
+        ops = OperationService(session).list_operations(
+            operation_type=flt_type.value,
+            status=flt_status.value.strip() or None,
+            date_from=_date_to_utc(flt_from.value),
+            date_to=_date_to_utc(flt_to.value),
+            text=flt_text.value.strip() or None,
+        )
+        if not ops:
+            op_list.value = "<p>No hay operaciones que coincidan.</p>"
+            return
+        rows = "".join(
+            "<tr>"
+            f"<td>{_esc(o.id)}</td><td>{_esc(o.occurred_at)}</td>"
+            f"<td>{_esc(o.operation_type)}</td><td>{_esc(o.status)}</td>"
+            f"<td>{_esc(o.eur_amount)}</td><td>{_esc(o.usdc_amount)}</td>"
+            f"<td>{_esc(o.tax_classification)}</td><td>{_esc(o.description)}</td>"
+            "</tr>"
+            for o in ops
+        )
+        op_list.value = (
+            "<table border='1' cellpadding='4'>"
+            "<tr><th>ID</th><th>Fecha UTC</th><th>Tipo</th><th>Estado</th>"
+            "<th>EUR</th><th>USDC</th><th>Clasificación</th><th>Descripción</th></tr>"
+            f"{rows}</table>"
+        )
+
+    def _render_cash(session: Any) -> None:
+        service = CashService(session)
+        balance = service.cash_balance()
+        cash_balance_html.value = f"<p><b>Saldo efectivo EUR:</b> {_format_decimal(balance)}</p>"
+        movements = service.list_movements()
+        if not movements:
+            cash_list.value = "<p>No hay movimientos de efectivo.</p>"
+            return
+        rows = "".join(
+            "<tr>"
+            f"<td>{_esc(m.id)}</td><td>{_esc(m.occurred_at)}</td>"
+            f"<td>{_esc(m.direction)}</td><td>{_esc(m.amount_eur)}</td>"
+            f"<td>{_esc(m.counterparty_reference)}</td><td>{_esc(m.receipt_number)}</td>"
+            f"<td>{_esc(m.operation_id)}</td><td>{_esc(m.description)}</td>"
+            "</tr>"
+            for m in movements
+        )
+        cash_list.value = (
+            "<table border='1' cellpadding='4'>"
+            "<tr><th>ID</th><th>Fecha UTC</th><th>Dirección</th><th>EUR</th>"
+            "<th>Referencia</th><th>Recibo</th><th>Operación</th><th>Descripción</th></tr>"
+            f"{rows}</table>"
+        )
+
+    def _render_docs(session: Any) -> None:
+        docs = DocumentService(settings, session).list_documents()
+        if not docs:
+            doc_list_html.value = "<p>No hay documentos registrados.</p>"
+            return
+        rows = "".join(
+            "<tr>"
+            f"<td>{_esc(d.id)}</td><td>{_esc(d.original_filename)}</td>"
+            f"<td>{_esc(d.category)}</td><td>{_esc(d.file_size)}</td>"
+            f"<td>{_esc(d.sha256[:12])}</td><td>{_esc(d.operation_id)}</td>"
+            f"<td>{_esc(d.description)}</td>"
+            "</tr>"
+            for d in docs
+        )
+        doc_list_html.value = (
+            "<table border='1' cellpadding='4'>"
+            "<tr><th>ID</th><th>Nombre</th><th>Categoría</th><th>Bytes</th>"
+            "<th>SHA-256</th><th>Operación</th><th>Descripción</th></tr>"
+            f"{rows}</table>"
+        )
+
+    def refresh() -> None:
+        """Recalcula todas las vistas desde los servicios de dominio."""
+        with session_scope() as session:
+            summary = AccountingService(session).dashboard_summary()
+            dash_metrics.value = (
+                "<h4>Resumen (Fase 1)</h4>"
+                "<table border='1' cellpadding='4'>"
+                f"<tr><td>Saldo Revolut EUR</td><td>{_format_decimal(summary['eur_revolut_balance'])}"
+                " (importación en Fase 3)</td></tr>"
+                f"<tr><td>Saldo efectivo EUR</td><td>{_format_decimal(summary['eur_cash_balance'])}</td></tr>"
+                f"<tr><td>USDC Base</td><td>{_format_decimal(summary['usdc_base_balance'], 6)}</td></tr>"
+                f"<tr><td>USDC Polygon</td><td>{_format_decimal(summary['usdc_polygon_balance'], 6)}</td></tr>"
+                f"<tr><td>Total USDC nativo</td><td>{_format_decimal(summary['total_usdc_holdings'], 6)}</td></tr>"
+                f"<tr><td>Operaciones este mes (Europe/Madrid)</td>"
+                f"<td>{_esc(summary['operations_this_month'])}</td></tr>"
+                f"<tr><td>Sin vincular (banca / blockchain)</td>"
+                f"<td>{_esc(summary['unmatched_movements']['bank_transactions'])} / "
+                f"{_esc(summary['unmatched_movements']['blockchain_transactions'])}</td></tr>"
+                f"<tr><td>Última sincronización</td><td>{_esc(summary['last_sync_status'])}</td></tr>"
+                "</table>"
+            )
+            _render_ops(session)
+            _render_cash(session)
+            _render_docs(session)
+
+    def _run(action: Any, output: widgets.Output) -> None:
+        try:
+            with output:
+                output.clear_output(wait=True)
+                action()
+        except Exception as exc:
+            with output:
+                output.clear_output(wait=True)
+                print("Error:", redact_text(str(exc)))
+
+    def on_refresh(_: Any) -> None:
+        _run(refresh, dash_out)
+
+    def on_op_create(_: Any) -> None:
+        def action() -> None:
+            with session_scope() as session:
+                data = OperationCreate(
+                    operation_type=op_type.value,
+                    occurred_at=_date_to_utc(op_date.value),  # type: ignore[arg-type]
+                    eur_amount=_parse_decimal(op_eur.value, "EUR"),
+                    usdc_amount=_parse_decimal(op_usdc.value, "USDC"),
+                    exchange_rate=_parse_decimal(op_rate.value, "Tipo de cambio"),
+                    fee_eur=_parse_decimal(op_fee.value, "Comisión"),
+                    counterparty_id=int(op_counterparty.value) if op_counterparty.value.strip() else None,
+                    description=op_desc.value.strip() or None,
+                )
+                created = OperationService(session).create_operation(data)
+                print(f"Operación creada: {created.id}")
+            refresh()
+
+        _run(action, op_out)
+
+    def on_op_filter(_: Any) -> None:
+        def action() -> None:
+            with session_scope() as session:
+                _render_ops(session)
+
+        _run(action, op_out)
+
+    def on_op_review(_: Any) -> None:
+        def action() -> None:
+            op_id = op_review_id.value.strip()
+            if not op_id:
+                raise ValueError("Indica el ID de la operación")
+            with session_scope() as session:
+                OperationService(session).update_operation(
+                    op_id,
+                    OperationUpdate(tax_classification=op_review_status.value),
+                    reason="Clasificación fiscal revisada manualmente",
+                )
+                print(f"Clasificación actualizada: {op_id} -> {op_review_status.value}")
+            refresh()
+
+        _run(action, op_review_out)
+
+    def on_cash_add(_: Any) -> None:
+        def action() -> None:
+            with session_scope() as session:
+                data = CashMovementCreate(
+                    occurred_at=_date_to_utc(cash_date.value),  # type: ignore[arg-type]
+                    amount_eur=_parse_decimal(cash_amount.value, "Importe EUR", required=True),  # type: ignore[arg-type]
+                    direction=cash_direction.value,
+                    counterparty_reference=cash_reference.value.strip() or None,
+                    description=cash_desc.value.strip() or None,
+                    receipt_number=cash_receipt.value.strip() or None,
+                )
+                movement = CashService(session).add_movement(data)
+                print(f"Movimiento creado: {movement.id}")
+            refresh()
+
+        _run(action, cash_out)
+
+    def on_cash_refresh(_: Any) -> None:
+        def action() -> None:
+            with session_scope() as session:
+                _render_cash(session)
+
+        _run(action, cash_out)
+
+    def _uploaded_bytes() -> tuple[str, bytes]:
+        value = doc_upload.value
+        if isinstance(value, dict):
+            name = str(value.get("name", ""))
+            content = value.get("content", b"")
+        elif isinstance(value, (list, tuple)) and value:
+            item = value[0]
+            name = str(item.get("name", ""))
+            content = item.get("content", b"")
+        else:
+            raise ValueError("Selecciona un fichero antes de subir")
+        if isinstance(content, memoryview):
+            content = content.tobytes()
+        if not isinstance(content, bytes):
+            content = bytes(content)
+        return name, content
+
+    def on_doc_upload(_: Any) -> None:
+        def action() -> None:
+            name, content = _uploaded_bytes()
+            with session_scope() as session:
+                doc = DocumentService(settings, session).upload(
+                    content,
+                    name,
+                    operation_id=doc_op_id.value.strip() or None,
+                    category=doc_category.value.strip() or None,
+                    description=doc_desc.value.strip() or None,
+                )
+                print(f"Documento guardado: {doc.id} ({doc.sha256[:12]})")
+            refresh()
+
+        _run(action, doc_out)
+
+    def on_doc_list(_: Any) -> None:
+        def action() -> None:
+            with session_scope() as session:
+                _render_docs(session)
+
+        _run(action, doc_out)
+
+    def on_doc_download(_: Any) -> None:
+        def action() -> None:
+            doc_id_value = doc_id.value.strip()
+            if not doc_id_value:
+                raise ValueError("Indica el ID del documento")
+            from IPython.display import FileLink, display
+
+            with session_scope() as session:
+                service = DocumentService(settings, session)
+                doc = service.get_document(doc_id_value)
+                path = service.resolve_path(doc)
+                if doc.file_type.lower() in {"txt", "csv"}:
+                    print(service.read_preview(doc))
+                else:
+                    display(FileLink(str(path)))
+
+        _run(action, doc_out)
+
+    def on_doc_delete(_: Any) -> None:
+        def action() -> None:
+            doc_id_value = doc_id.value.strip()
+            if not doc_id_value:
+                raise ValueError("Indica el ID del documento")
+            with session_scope() as session:
+                DocumentService(settings, session).delete_document(
+                    doc_id_value, confirm_delete=doc_confirm.value
+                )
+                print(f"Documento eliminado: {doc_id_value}")
+            refresh()
+
+        _run(action, doc_out)
+
+    btn_refresh.on_click(on_refresh)
+    btn_op_create.on_click(on_op_create)
+    btn_op_filter.on_click(on_op_filter)
+    btn_op_review.on_click(on_op_review)
+    btn_cash_add.on_click(on_cash_add)
+    btn_cash_refresh.on_click(on_cash_refresh)
+    btn_doc_upload.on_click(on_doc_upload)
+    btn_doc_list.on_click(on_doc_list)
+    btn_doc_download.on_click(on_doc_download)
+    btn_doc_delete.on_click(on_doc_delete)
+
+    dashboard_tab = widgets.VBox([dash_metrics, btn_refresh, dash_out], layout={"padding": "8px"})
+    operations_tab = widgets.VBox(
+        [
+            _panel(
+                "Alta de operación",
+                widgets.HBox([op_type, op_date]),
+                widgets.HBox([op_eur, op_usdc, op_rate, op_fee]),
+                widgets.HBox([op_desc, op_counterparty]),
+                btn_op_create,
+                op_out,
+            ),
+            _panel(
+                "Listado y filtros",
+                widgets.HBox([flt_type, flt_status, flt_from, flt_to, flt_text]),
+                btn_op_filter,
+                op_list,
+            ),
+            _panel(
+                "Clasificación fiscal manual",
+                widgets.HBox([op_review_id, op_review_status]),
+                btn_op_review,
+                op_review_out,
+            ),
+        ]
+    )
+    banking_tab = _info_panel(
+        "Banca",
+        "Fase 3",
+        "La importación de extractos CSV/XLSX y el acceso Open Banking (TPP eIDAS) "
+        "no están disponibles en Fase 1; no se muestran saldos simulados.",
+    )
+    wallets_tab = _info_panel(
+        "Wallets",
+        "Fase 2",
+        "La sincronización de direcciones y eventos on-chain de USDC nativo "
+        "llega en Fase 2; no se muestran datos simulados.",
+    )
+    cash_tab = widgets.VBox(
+        [
+            _panel(
+                "Nuevo movimiento de efectivo",
+                widgets.HBox([cash_date, cash_amount, cash_direction]),
+                widgets.HBox([cash_reference, cash_desc, cash_receipt]),
+                btn_cash_add,
+                cash_out,
+            ),
+            widgets.HBox([cash_balance_html, btn_cash_refresh]),
+            cash_list,
+        ],
+        layout={"padding": "8px"},
+    )
+    reconciliation_tab = _info_panel(
+        "Conciliación",
+        "Fase 4",
+        "El emparejamiento entre extractos, efectivo y eventos blockchain "
+        "se implementará en Fase 4; no se sugieren coincidencias inventadas.",
+    )
+    taxation_tab = _info_panel(
+        "Fiscalidad",
+        "Fase 5",
+        "El cálculo de lotes y eventos fiscales requiere verificar fuentes "
+        "oficiales antes de implementarse en Fase 5.",
+    )
+    documents_tab = widgets.VBox(
+        [
+            _panel(
+                "Cargar documento",
+                doc_upload,
+                widgets.HBox([doc_op_id, doc_category, doc_desc]),
+                btn_doc_upload,
+            ),
+            _panel(
+                "Consultar y gestionar",
+                widgets.HBox([doc_id, btn_doc_download]),
+                widgets.HBox([doc_confirm, btn_doc_delete]),
+                btn_doc_list,
+                doc_list_html,
+            ),
+            doc_out,
+        ]
+    )
+
+    children = [
+        dashboard_tab,
+        operations_tab,
+        banking_tab,
+        wallets_tab,
+        cash_tab,
+        reconciliation_tab,
+        taxation_tab,
+        documents_tab,
+    ]
+    titles = [
+        "Dashboard",
+        "Operaciones",
+        "Banca",
+        "Wallets",
+        "Efectivo",
+        "Conciliación",
+        "Fiscalidad",
+        "Documentos",
+    ]
+    tab.children = children
+    for index, title in enumerate(titles):
+        tab.set_title(index, title)
+
+    tab.refresh = refresh  # type: ignore[attr-defined]
+    return tab

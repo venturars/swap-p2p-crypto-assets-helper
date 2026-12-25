@@ -1,0 +1,149 @@
+"""Cliente RPC de solo lectura con límites de tasa y reintentos configurables."""
+
+from __future__ import annotations
+
+import logging
+import random
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from crypto_manager.blockchain.networks import NetworkConfig
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    """Backoff exponencial con jitter para errores transitorios de red."""
+
+    max_attempts: int = 4
+    base_delay: float = 0.5
+    max_delay: float = 8.0
+    jitter_ratio: float = 0.2
+
+    def delay_for(self, attempt: int) -> float:
+        """Retardo antes del reintento ``attempt`` (1-based), con jitter."""
+        capped = min(self.max_delay, self.base_delay * (2 ** max(0, attempt - 1)))
+        jitter = random.uniform(0.0, self.jitter_ratio * capped) if self.jitter_ratio else 0.0
+        return capped + jitter
+
+
+class RateLimiter:
+    """Token bucket por endpoint, sin dependencias externas."""
+
+    def __init__(self, max_calls: int = 10, period: float = 1.0) -> None:
+        if max_calls <= 0 or period <= 0:
+            raise ValueError("max_calls y period deben ser positivos")
+        self.max_calls = max_calls
+        self.period = period
+        self._buckets: dict[str, tuple[float, float]] = {}
+        self._lock = threading.Lock()
+
+    def acquire(self, endpoint: str) -> None:
+        """Bloquea hasta que haya capacidad para una llamada al endpoint."""
+        while True:
+            with self._lock:
+                now = time.monotonic()
+                tokens, last = self._buckets.get(endpoint, (float(self.max_calls), now))
+                refilled = min(
+                    float(self.max_calls),
+                    tokens + (now - last) * (self.max_calls / self.period),
+                )
+                if refilled >= 1.0:
+                    self._buckets[endpoint] = (refilled - 1.0, now)
+                    return
+                wait = (1.0 - refilled) * (self.period / self.max_calls)
+            time.sleep(max(wait, 0.001))
+
+
+@dataclass
+class RpcClient:
+    """Cliente de lectura para ``eth_chainId``, ``eth_blockNumber`` y ``eth_getLogs``.
+
+    No firma transacciones ni envía llamadas de escritura. Los límites de rango
+    de bloques y de tasa son configurables para no asumir límites del proveedor.
+    """
+
+    network: NetworkConfig
+    rpc_url: str | None = None
+    rate_limiter: RateLimiter = field(default_factory=RateLimiter)
+    retry_policy: RetryPolicy = field(default_factory=RetryPolicy)
+    request_timeout: int = 30
+    max_block_range: int = 10000
+    _w3: Any = field(default=None, init=False, repr=False)
+
+    @property
+    def url(self) -> str:
+        return self.rpc_url or self.network.default_rpc_url
+
+    @property
+    def w3(self) -> Any:
+        if self._w3 is None:
+            from web3 import Web3
+
+            self._w3 = Web3(
+                Web3.HTTPProvider(self.url, request_kwargs={"timeout": self.request_timeout})
+            )
+        return self._w3
+
+    def _read(self, method: str, *args: Any, **kwargs: Any) -> Any:
+        """Ejecuta una llamada de solo lectura con rate limit y reintentos."""
+        self.rate_limiter.acquire(self.url)
+        last_error: Exception | None = None
+        for attempt in range(1, self.retry_policy.max_attempts + 1):
+            try:
+                return method(*args, **kwargs)
+            except Exception as exc:  # errores transitorios de HTTP/RPC
+                last_error = exc
+                if attempt >= self.retry_policy.max_attempts:
+                    break
+                delay = self.retry_policy.delay_for(attempt)
+                logger.warning(
+                    "RPC transitorio (%s) en intento %s; reintento en %.2fs",
+                    type(exc).__name__,
+                    attempt,
+                    delay,
+                )
+                time.sleep(delay)
+        raise RuntimeError(f"Fallo RPC tras {self.retry_policy.max_attempts} intentos") from last_error
+
+    def chain_id(self, *, verify: bool = True) -> int:
+        """Devuelve eth_chainId y comprueba que coincide con la red configurada."""
+        chain_id = int(self._read(lambda: self.w3.eth.chain_id))
+        if verify and chain_id != self.network.chain_id:
+            raise ValueError(
+                f"RPC devolvió chain_id={chain_id}, esperado {self.network.chain_id}"
+            )
+        return chain_id
+
+    def block_number(self) -> int:
+        """Devuelve eth_blockNumber."""
+        self.chain_id(verify=True)
+        return int(self._read(lambda: self.w3.eth.block_number))
+
+    def get_logs(
+        self,
+        *,
+        from_block: int,
+        to_block: int | str = "latest",
+        address: str | list[str] | None = None,
+        topics: list[Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Ejecuta eth_getLogs con validación del rango solicitado."""
+        self.chain_id(verify=True)
+        if isinstance(to_block, int):
+            if from_block > to_block:
+                raise ValueError("from_block no puede ser mayor que to_block")
+            if to_block - from_block + 1 > self.max_block_range:
+                raise ValueError(
+                    f"Rango de bloques superior a max_block_range={self.max_block_range}"
+                )
+        filter_params: dict[str, Any] = {"fromBlock": from_block, "toBlock": to_block}
+        if address is not None:
+            filter_params["address"] = address
+        if topics is not None:
+            filter_params["topics"] = topics
+        logs = self._read(lambda: self.w3.eth.get_logs(filter_params))
+        return [dict(log) if not isinstance(log, dict) else log for log in logs]

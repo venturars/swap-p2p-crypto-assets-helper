@@ -1,0 +1,220 @@
+"""Exportaciones CSV/XLSX sin pérdida Decimal y backups ZIP verificados."""
+
+from __future__ import annotations
+
+import csv
+import json
+import zipfile
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from openpyxl import load_workbook
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from crypto_manager.backup.service import DB_ARCNAME, DOCS_ARCNAME, MANIFEST_ARCNAME
+from crypto_manager.config.settings import Settings
+from crypto_manager.models import CashMovement, Document, Operation
+from crypto_manager.operations.schemas import CashMovementCreate, OperationCreate
+from crypto_manager.reports.exporter import (
+    export_cash_movements,
+    export_documents_inventory,
+    export_operations,
+)
+
+PDF_BYTES = b"%PDF-1.4\ncontenido\n%%EOF\n"
+
+
+def _read_csv(path: Path) -> list[dict[str, str]]:
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _read_xlsx(path: Path) -> list[dict[str, object]]:
+    book = load_workbook(path, read_only=True, data_only=True)
+    try:
+        sheet = book.active
+        rows = list(sheet.iter_rows(values_only=True))
+        headers = [str(cell) if cell is not None else "" for cell in rows[0]]
+        return [
+            {headers[i]: ("" if row[i] is None else row[i]) for i in range(len(headers))}
+            for row in rows[1:]
+        ]
+    finally:
+        book.close()
+
+
+def _seed_data(services: SimpleNamespace, session: Session) -> tuple[Operation, CashMovement, Document]:
+    from datetime import datetime, timezone
+
+    op = services.operations.create_operation(
+        OperationCreate(
+            operation_type="buy_usdc_eur",
+            occurred_at=datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
+            eur_amount=Decimal("1234.56"),
+            usdc_amount=Decimal("987654.123456"),
+            exchange_rate=Decimal("0.9234000000"),
+            description="Operación de exportación",
+        )
+    )
+    mov = services.cash.add_movement(
+        CashMovementCreate(
+            occurred_at=datetime(2026, 6, 10, 9, 0, tzinfo=timezone.utc),
+            amount_eur=Decimal("1500.50"),
+            direction="incoming",
+            operation_id=op.id,
+            description="Entrada de efectivo",
+        )
+    )
+    doc = services.documents.upload(
+        PDF_BYTES, "justificante.pdf", operation_id=op.id, category="recibo"
+    )
+    session.commit()
+    return op, mov, doc
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_export_operations_conserva_decimal_e_ids(
+    services: SimpleNamespace, session: Session, tmp_path: Path, fmt: str
+) -> None:
+    op, _, _ = _seed_data(services, session)
+    path = tmp_path / f"operaciones.{fmt}"
+    assert export_operations(session, path, fmt) == path
+    assert path.is_file()
+    rows = _read_csv(path) if fmt == "csv" else _read_xlsx(path)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["id"] == op.id
+    assert row["eur_amount"] == "1234.56"
+    assert row["usdc_amount"] == "987654.123456"
+    assert row["exchange_rate"] == "0.9234000000"
+    assert "e" not in str(row["usdc_amount"]).lower()
+    assert "tax_classification" in row
+    assert "counterparty_id" in row
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_export_cash_movements_conserva_decimal_y_trazabilidad(
+    services: SimpleNamespace, session: Session, tmp_path: Path, fmt: str
+) -> None:
+    op, mov, doc = _seed_data(services, session)
+    path = tmp_path / f"efectivo.{fmt}"
+    assert export_cash_movements(session, path, fmt) == path
+    rows = _read_csv(path) if fmt == "csv" else _read_xlsx(path)
+    assert len(rows) == 1
+    row = rows[0]
+    assert str(row["id"]) == str(mov.id)
+    assert row["amount_eur"] == "1500.50"
+    assert row["operation_id"] == op.id
+    assert "document_id" in row
+    assert doc.id is not None
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_export_documents_inventory_incluye_hash_y_operacion(
+    services: SimpleNamespace, session: Session, tmp_path: Path, fmt: str
+) -> None:
+    op, _, doc = _seed_data(services, session)
+    path = tmp_path / f"inventario.{fmt}"
+    assert export_documents_inventory(session, path, fmt) == path
+    rows = _read_csv(path) if fmt == "csv" else _read_xlsx(path)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["id"] == doc.id
+    assert row["operation_id"] == op.id
+    assert row["sha256"] == doc.sha256
+    assert row["original_filename"] == "justificante.pdf"
+
+
+def test_create_backup_genera_zip_con_bd_documentos_y_manifiesto(
+    services: SimpleNamespace, settings: Settings, session: Session
+) -> None:
+    op, _, doc = _seed_data(services, session)
+    archive = services.backup.create_backup(label="prueba")
+    assert archive.is_file()
+    assert archive.parent == settings.backup_dir
+    with zipfile.ZipFile(archive) as zf:
+        names = set(zf.namelist())
+        assert DB_ARCNAME in names
+        assert MANIFEST_ARCNAME in names
+        assert f"{DOCS_ARCNAME}/{doc.internal_filename}" in names
+        manifest = json.loads(zf.read(MANIFEST_ARCNAME).decode("utf-8"))
+        assert manifest["version"] == 1
+        assert manifest["label"] == "prueba"
+        assert DB_ARCNAME in manifest["files"]
+        assert f"{DOCS_ARCNAME}/{doc.internal_filename}" in manifest["files"]
+        for member, expected_hash in manifest["files"].items():
+            import hashlib
+
+            assert hashlib.sha256(zf.read(member)).hexdigest() == expected_hash
+    assert session.get(Operation, op.id) is not None
+
+
+def test_restore_sin_confirm_falla_y_no_modifica_datos(
+    services: SimpleNamespace, session: Session
+) -> None:
+    op, _, doc = _seed_data(services, session)
+    archive = services.backup.create_backup()
+    session.execute(Operation.__table__.update().where(Operation.id == op.id).values(description="OTRA"))
+    session.commit()
+    with pytest.raises(ValueError, match="confirm=True"):
+        services.backup.restore_backup(archive)
+    session.expire_all()
+    assert session.get(Operation, op.id).description == "OTRA"
+    assert session.get(Document, doc.id) is not None
+
+
+def test_restore_con_confirm_recupera_bd_y_documentos(
+    services: SimpleNamespace, settings: Settings, session: Session
+) -> None:
+    op, mov, doc = _seed_data(services, session)
+    mov_id = mov.id
+    doc_id = doc.id
+    archive = services.backup.create_backup()
+    doc_path = settings.documents_dir / doc.internal_filename
+    assert doc_path.read_bytes() == PDF_BYTES
+
+    session.execute(Operation.__table__.update().where(Operation.id == op.id).values(description="ALTERADA"))
+    session.execute(CashMovement.__table__.delete().where(CashMovement.id == mov_id))
+    session.commit()
+    doc_path.write_bytes(b"%PDF-1.4\nmanipulado\n%%EOF\n")
+    session.expire_all()
+    assert session.get(Operation, op.id).description == "ALTERADA"
+    assert session.get(CashMovement, mov_id) is None
+    # La sesión de pruebas libera su conexión antes de que restore sustituya el fichero.
+    session.close()
+
+    services.backup.restore_backup(archive, confirm=True)
+    session.expire_all()
+    restored_op = session.get(Operation, op.id)
+    assert restored_op is not None
+    assert restored_op.description == "Operación de exportación"
+    assert restored_op.eur_amount == Decimal("1234.56")
+    assert session.get(CashMovement, mov_id) is not None
+    assert session.get(Document, doc_id) is not None
+    assert doc_path.read_bytes() == PDF_BYTES
+    assert len(session.scalars(select(Operation)).all()) == 1
+
+
+def test_restore_rechaza_zip_manipulado_sin_destruir_datos(
+    services: SimpleNamespace, settings: Settings, session: Session, tmp_path: Path
+) -> None:
+    op, _, doc = _seed_data(services, session)
+    archive = services.backup.create_backup()
+    tampered = tmp_path / "manipulado.zip"
+    member = f"{DOCS_ARCNAME}/{doc.internal_filename}"
+    with zipfile.ZipFile(archive) as src, zipfile.ZipFile(tampered, "w") as dst:
+        for info in src.infolist():
+            data = src.read(info.filename)
+            if info.filename == member:
+                data = b"%PDF-1.4\ncambiado\n%%EOF\n"
+            dst.writestr(info.filename, data)
+
+    with pytest.raises(ValueError, match="Verificación fallida"):
+        services.backup.restore_backup(tampered, confirm=True)
+    session.expire_all()
+    assert session.get(Operation, op.id) is not None
+    assert session.get(Document, doc.id) is not None
+    assert (settings.documents_dir / doc.internal_filename).read_bytes() == PDF_BYTES

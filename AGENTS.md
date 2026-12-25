@@ -1,0 +1,58 @@
+# swap-p2p-crypto-assets-helper
+
+Aplicación local para gestionar EUR/USDC personales (Revolut España, efectivo, Base y Polygon PoS), justificantes y fiscalidad orientativa del IRPF español, con coste recurrente €0.
+
+Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
+
+## Documentos
+
+| Documento | Qué responde |
+| --- | --- |
+| [README.md](README.md) | Requisitos, arranque local, estructura y estado de las fases. |
+| [docs/CONSTITUTION.md](docs/CONSTITUTION.md) | Objetivo, alcance, principios y declaración de datos personales. |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Capas, invariantes de frontera, flujos de datos, decisiones y verificación de fronteras. |
+| [docs/ERD.md](docs/ERD.md) | Entidades, columnas, tipos Decimal, índices, FKs, constraints únicas y política de auditoría. |
+| [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) | Fases 1 a 6, entregables, criterios de aceptación, tests y orden de implementación. |
+| [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | Dependencias, licencias, versiones mínimas, propósito y ausencia de cuentas o pagos. |
+| [docs/SECURITY.md](docs/SECURITY.md) | Seguridad local, Jupyter en loopback, documentos, secretos, borrado, respaldos y criterio RGPD/LOPDGDD orientativo. |
+| [docs/ZERO-COST-AUDIT.md](docs/ZERO-COST-AUDIT.md) | Auditoría €0/mes de cada dependencia e integración y límites de los RPC públicos. |
+| [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) | Supuestos, huecos pendientes de respuesta, consultas legales y fuentes oficiales verificadas. |
+| [docs/ISSUE-01-SPEC.md](docs/ISSUE-01-SPEC.md) | Spec, plan y tasks de la primera tarea, conforme a las plantillas de `issue-spec`. |
+
+## Comandos
+
+- Lint: no hay
+- Formato: no hay
+- Tests: `uv run pytest`
+- Instalar: `uv sync`
+
+La verificación de fronteras de capas vive en `docs/ARCHITECTURE.md` (`uv run lint-imports`).
+
+## Cómo se trabaja
+
+Las fases se ejecutan en orden y cada una entrega un resultado verificable antes de pasar a la siguiente. El código se organiza en `src/crypto_manager/` con cadena UI → servicios/repositorios → modelos/base de datos e integraciones aisladas (`banking/`, `blockchain/`), con `notebooks/dashboard.ipynb` como raíz de composición. Los datos reales y `.env` permanecen en local y no se versionan. JupyterLab se arranca solo en `127.0.0.1` con token o contraseña. Los huecos de `docs/ASSUMPTIONS.md` se resuelven antes de implementar la fase que bloquean.
+
+## Idioma
+
+La documentación, los comentarios del código y las respuestas van en español declarativo y concreto. Los commits siguen el formato conventional commit en inglés.
+
+## Referencias de dependencias
+
+<!-- delivery-workflow:context7 -->
+- sqlalchemy
+- alembic
+- pydantic
+- pydantic-settings
+- python-dotenv
+- pandas
+- web3
+- openpyxl
+- ipywidgets
+- jupyterlab
+- ipykernel
+- requests
+- tzdata
+- pytest
+- import-linter
+<!-- /delivery-workflow:context7 -->
+
