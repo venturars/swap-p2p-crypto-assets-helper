@@ -56,4 +56,4 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 | DP-13 | Bloqueo antes de destruir datos personales previsto para Fase 6, ligado a la política de conservación documentada.                                                                                                                 | LOPDGDD 32                  |
 | DP-14 | Sin perfilado, predicción ni rankings de personas; nota orientativa por combinación de fuentes propias.                                                                                                 | RGPD 35                     |
 
-Las dudas sobre art. 33.5.e LIRPF (CL-02) y modelos 172/173/721 (CL-03) figuran en `docs/ASSUMPTIONS.md`. Este documento no constituye asesoramiento jurídico ni certificación de cumplimiento.
+La duda sobre modelos 172/173/721 (CL-03) figura en `docs/ASSUMPTIONS.md`. Este documento no constituye asesoramiento jurídico ni certificación de cumplimiento.
