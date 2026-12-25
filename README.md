@@ -32,7 +32,7 @@ Comprobaciones de Fase 1 (verificadas):
 ```bash
 uv run pytest        # 75 tests
 uv run lint-imports  # 2 contratos de fronteras, 0 incumplimientos
-uv run alembic upgrade head  # migraciones 238fe829d9b3 y b7c4e91a2d05 sobre base limpia
+uv run alembic upgrade head  # migraciones 238fe829d9b3, b7c4e91a2d05 y c2f8a10b4e71 sobre base limpia
 ```
 
 ## Documentación
@@ -40,7 +40,7 @@ uv run alembic upgrade head  # migraciones 238fe829d9b3 y b7c4e91a2d05 sobre bas
 - [docs/CONSTITUTION.md](docs/CONSTITUTION.md) — objetivo, alcance, principios y datos personales.
 - [AGENTS.md](AGENTS.md) — mapa de documentos y comandos para quien trabaja en el repositorio.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — capas, invariantes, flujos y verificación de fronteras.
-- [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación, 17 tablas, 2 migraciones y política de auditoría.
+- [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación, 17 tablas, 3 migraciones y política de auditoría.
 - [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) — fases 1 a 6, criterios de aceptación y tests.
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) — dependencias, licencias y versiones mínimas.
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.

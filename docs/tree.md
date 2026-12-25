@@ -2,7 +2,7 @@
 
 ```text
 alembic.ini                        Configuración de Alembic (script_location = migrations)
-migrations/                        Migraciones 238fe829d9b3 (inicial) y b7c4e91a2d05 (multi-activo)
+migrations/                        Migraciones 238fe829d9b3 (inicial), b7c4e91a2d05 (multi-activo) y c2f8a10b4e71 (emisión nativa genérica)
 notebooks/                         Cuadernos JupyterLab; dashboard.ipynb es el punto de entrada
 src/crypto_manager/ui/             Tablero ipywidgets (build_dashboard) y raíz de composición
 src/crypto_manager/operations/     Servicios de operaciones/efectivo, esquemas y DomainError
