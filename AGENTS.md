@@ -19,6 +19,7 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 | [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) | Supuestos, huecos pendientes de respuesta, consultas legales y fuentes oficiales verificadas. |
 | [docs/ISSUE-01-SPEC.md](docs/ISSUE-01-SPEC.md) | Spec, plan y tasks de la primera tarea, conforme a las plantillas de `issue-spec`. |
 | [docs/tree.md](docs/tree.md) | Estructura del proyecto. |
+| [docs/status.md](docs/status.md) | Estado de las fases. |
 
 ## Comandos
 

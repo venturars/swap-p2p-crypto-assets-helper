@@ -35,22 +35,9 @@ uv run lint-imports  # 2 contratos de fronteras, 0 incumplimientos
 uv run alembic upgrade head  # migración 238fe829d9b3 sobre base limpia
 ```
 
-## Estructura
-
-La estructura del proyecto está en [docs/tree.md](docs/tree.md).
-
 ## Estado de las fases
 
-| Fase                               | Estado                        | Contenido                                                                                                                                                                                                                                                                                   |
-| ---------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 · Fundación y notebook funcional | **Implementada y verificada** | Configuración `.env`, 17 tablas ORM con `Decimal`/UTC, migración `238fe829d9b3`, servicios de operaciones, efectivo, documentos, exportación CSV/XLSX, respaldo/restauración, tablero de 8 pestañas en `notebooks/dashboard.ipynb`, 70 tests y `uv run lint-imports` (2 contratos en verde) |
-| 2 · Blockchain                     | Pendiente                     | Registro de carteras, USDC nativo de Base y Polygon PoS en solo lectura, sincronización histórica e incremental                                                                                                                                                                             |
-| 3 · Banca                          | Pendiente                     | Importación CSV/XLSX de Revolut, clasificación, detección de duplicados e incrementales                                                                                                                                                                                                     |
-| 4 · Conciliación                   | Pendiente                     | Motor de sugerencias, confirmación manual y comprobaciones contables                                                                                                                                                                                                                        |
-| 5 · Fiscalidad e informes          | Pendiente                     | FIFO, lotes, eventos IRPF, tipos EUR/USD y exportación para revisión profesional                                                                                                                                                                                                            |
-| 6 · Hardening                      | Parcial (base en Fase 1)      | Logging con redacción de credenciales, `.gitignore`, permisos restrictivos, confirmación de borrado y respaldo verificado; restan bloqueo RGPD, `PRAGMA integrity_check`, mapeo de códigos de error, cifrado de copias y revisión final                                                     |
-
-Antes de implementar las fases 2 a 5 deben resolverse los huecos y consultas legales de [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md).
+El estado de las fases está en [docs/status.md](docs/status.md).
 
 ## Documentación
 
@@ -65,5 +52,6 @@ Antes de implementar las fases 2 a 5 deben resolverse los huecos y consultas leg
 - [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) — supuestos, huecos, consultas legales y fuentes oficiales.
 - [docs/ISSUE-01-SPEC.md](docs/ISSUE-01-SPEC.md) — spec, plan y tasks de la primera tarea.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.
+- [docs/status.md](docs/status.md) — estado de las fases.
 
 La aplicación no presenta declaraciones fiscales ni modelos informativos. Prepara información para revisión de un profesional cualificado.
