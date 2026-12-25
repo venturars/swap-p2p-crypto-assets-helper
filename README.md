@@ -1,33 +1,71 @@
 # swap-p2p-crypto-assets-helper
 
-Aplicación local-first para gestionar activos fiat en euros y criptoactivos personales.
+Aplicación local-first para gestionar activos fiat en euros y criptoactivos personales, justificantes y fiscalidad orientativa del IRPF español. **Coste recurrente: €0/mes.** Sin credenciales bancarias, sin claves privadas, sin envío de transacciones, sin servicios de pago y sin envío de datos a IA externa.
 
-La interfaz principal es JupyterLab con ipywidgets, sobre Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic, Pandas, Web3.py, Pydantic, python-dotenv, Pytest, openpyxl e import-linter. Pandas y Web3.py están declarados para fases posteriores..
+Interfaz principal: JupyterLab con ipywidgets. Stack: Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic, Pydantic, python-dotenv, requests, Web3.py, pycryptodome, openpyxl, Pandas (reservada para informes), Ruff, Pytest e import-linter. Todas las dependencias son open source y están fijadas con versiones exactas en `pyproject.toml`, `requirements.txt` y `uv.lock`.
 
 ## Requisitos
 
 - Python 3.12 o superior.
-- `uv` (recomendado) o `pip` con `venv`.
+- `uv` para instalar y ejecutar el entorno local.
 
 ## Arranque local
 
 ```bash
-# Con uv
-uv sync
+cp .env.example .env          # ajusta solo las variables que necesites; .env no se versiona
+uv sync --extra dev
 uv run alembic upgrade head
 uv run python -m crypto_manager.ui.launcher
 ```
 
-El lanzador abre JupyterLab solo en `127.0.0.1`, lee `JUPYTER_TOKEN` de `.env` (si no existe, genera uno aleatorio y lo guarda en `.env` con `0600`, sin imprimirlo) y abre el navegador. También puede ejecutarse el cuaderno `src/crypto_manager/ui/launch.ipynb` desde un kernel local. El tablero de trabajo es `src/crypto_manager/ui/dashboard.ipynb`. La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado para futuras sincronizaciones y hoy no activa ninguna tarea.
+El lanzador abre JupyterLab **solo en `127.0.0.1`**, lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador. También puede ejecutarse `src/crypto_manager/ui/launch.ipynb` desde un kernel local. El tablero de trabajo es `src/crypto_manager/ui/dashboard.ipynb`.
 
-Comprobaciones de Fase 1 (verificadas):
+La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, fuera del control de versiones y con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado para futuras sincronizaciones y hoy no activa ninguna tarea.
+
+## Configuración en `.env`
+
+| Variable | Uso |
+| --- | --- |
+| `DATABASE_URL`, `DOCUMENTS_DIR`, `BACKUP_DIR` | Rutas locales de la BD, documentos y copias. |
+| `JUPYTER_TOKEN`, `jupyter_port` (`JUPYTER_PORT`) | Token y puerto del servidor local; el token nunca se muestra en celdas ni logs. |
+| `DEFAULT_COMMISSION_PCT` | Comisión global por defecto (`0.025` = 2,5 %), sustituible por operación. |
+| `FX_API_BASE_URL`, `FX_RATE_SOURCE`, `FX_RATE_PROVIDER` | Tipos EUR/USD de Frankfurter/BCE, gratuitos y sin clave; se cachean en `exchange_rates`. |
+| `OWN_WALLET_ADDRESSES`, `INITIAL_CHAIN_IDS` | Direcciones públicas propias y redes iniciales (`8453`, `137`), editables sin tocar código. |
+| `ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY_PATH`, `ENABLEBANKING_REDIRECT_URL` | Lectura AIS autónoma de Revolut (opcional; ver abajo). La clave RSA queda fuera del repositorio. |
+| `TAX_REPURCHASE_RULE` | `allow_loss` (por defecto) o `defer_loss`; política fiscal de recompra con pérdidas. |
+
+### Lectura autónoma de Revolut (€0/mes)
+
+`EnableBankingProvider` lee Revolut Personal España mediante Open Banking PSD2 sin descargar extractos, sin scraping y sin guardar credenciales del banco. Enable Banking es un AISP registrado ante FIN-FSA y su modalidad de **cuentas vinculadas propias** es gratuita, no exige contrato ni certificado eIDAS propio.
+
+1. Crea cuenta en <https://enablebanking.com/cp> y registra una aplicación `PRODUCTION` subiendo un certificado propio (`openssl genrsa -out private.key 4096` y `openssl req -new -x509 -days 365 -key private.key -out public.crt ...`). Guarda `private.key` fuera del repositorio.
+2. Activa la aplicación en modo restringido con *Activate by linking accounts* vinculando tu cuenta Revolut ES.
+3. Añade a `.env`: `ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY_PATH=/ruta/absoluta/private.key` y `ENABLEBANKING_REDIRECT_URL=http://127.0.0.1:8888/`.
+4. En la pestaña **Banca** del cuaderno: *Iniciar autorización* abre la URL SCA; tras autorizar, pega el `code` del retorno y pulsa *Completar y sincronizar*.
+
+Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo plano por cuenta y endpoint cada 24 h y, pasada la ventana inicial de consentimiento, Revolut limita el historial a 90 días. Para años anteriores, sincroniza justo tras renovar el consentimiento o conserva los extractos exportados como respaldo.
+
+## Capacidades implementadas
+
+- **Operaciones y efectivo**: alta, filtros, corrección auditada (`before`/`after`), importes `Decimal`, saldo de caja.
+- **Documentos**: subida validada (extensión, tamaño, cabecera mágica), SHA-256, nombre interno único, vista previa/descarga, baja con confirmación explícita.
+- **Banca**: `EnableBankingProvider` de solo lectura con JWT RS256, paginación, idempotencia por huella y `audit_log`; contrato `BankProvider` preparado para otros proveedores.
+- **Carteras**: dos direcciones propias registradas en Base y Polygon PoS, configurables en `.env`.
+- **Valoración**: tipo EUR/USD de Frankfurter (BCE) cacheado con fecha y fuente, comisión global 2,5 % o individual por operación, cálculo exacto en `Decimal`.
+- **Respaldos y exportación**: copia ZIP verificada por manifiesto SHA-256 de BD y documentos, restauración con confirmación, exportación CSV/XLSX.
+- **Calidad**: 96 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
+
+El estado detallado por fase está en [docs/status.md](docs/status.md).
+
+## Comprobaciones
 
 ```bash
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
+uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
 uv run pytest                  # 96 tests
-uv run lint-imports  # 2 contratos de fronteras, 0 incumplimientos
-uv run alembic upgrade head  # migraciones 238fe829d9b3, b7c4e91a2d05, c2f8a10b4e71 y d4e7b91c3a20 sobre base limpia
+uv run alembic upgrade head    # 4 migraciones sobre base limpia
+uv run alembic check           # esquema igual a los modelos
 ```
 
 ## Documentación
@@ -35,10 +73,10 @@ uv run alembic upgrade head  # migraciones 238fe829d9b3, b7c4e91a2d05, c2f8a10b4
 - [docs/CONSTITUTION.md](docs/CONSTITUTION.md) — objetivo, alcance, principios y datos personales.
 - [AGENTS.md](AGENTS.md) — mapa de documentos y comandos para quien trabaja en el repositorio.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — capas, invariantes, flujos y verificación de fronteras.
-- [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación, 17 tablas, 4 migraciones y política de auditoría.
+- [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación, 17 tablas, 4 migraciones y finalidad de datos personales.
 - [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) — fases 1 a 6, criterios de aceptación y tests.
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.
-- [docs/status.md](docs/status.md) — estado de las fases.
+- [docs/status.md](docs/status.md) — estado de las fases y decisiones cerradas.
 
-La aplicación no presenta declaraciones fiscales ni modelos informativos. Prepara información para revisión de un profesional cualificado.
+La aplicación **no genera ni presenta declaraciones fiscales** ni modelos 172, 173 o 721. Prepara información trazable para revisión de un profesional cualificado.
