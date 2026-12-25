@@ -83,12 +83,12 @@ def test_constantas_de_red_y_contratos_verificados() -> None:
     assert CHAIN_BASE == 8453
     assert CHAIN_POLYGON == 137
     assert VERIFIED_CONTRACTS == {
-        (CHAIN_BASE, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"): "USDC_NATIVE",
-        (CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"): "USDC_NATIVE",
+        (CHAIN_BASE, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"): "USDC_BASE",
+        (CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"): "USDC_POLYGON",
     }
     assert get_network(CHAIN_BASE).name == "base"
     assert contracts_for_chain(CHAIN_BASE) == {
-        "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": "USDC_NATIVE"
+        "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": "USDC_BASE"
     }
     with pytest.raises(ValueError, match="Red no soportada"):
         get_network(1)
@@ -110,7 +110,7 @@ def test_valida_contrato_rechaza_no_registrados(chain_id: int, rejected: str) ->
 
 def test_valida_contrato_acepta_checksum_sin_distinguir_mayusculas() -> None:
     checksum = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
-    assert validate_contract(CHAIN_BASE, checksum.lower()) == ("USDC_NATIVE", checksum)
+    assert validate_contract(CHAIN_BASE, checksum.lower()) == ("USDC_BASE", checksum)
 
 
 def test_redacting_filter_oculta_tokens_y_secretos_en_log() -> None:
@@ -130,3 +130,14 @@ def test_redacting_filter_oculta_tokens_y_secretos_en_log() -> None:
     assert "abcdefgh12345678" not in formatted
     assert "***" in formatted
     assert redact_text("password=supersecret") == "password=***"
+
+
+def test_despliegues_en_cadenas_distintas_son_activos_diferentes() -> None:
+    from crypto_manager.blockchain.networks import validate_contract
+    from crypto_manager.config.constants import ASSET_USDC_BASE, ASSET_USDC_POLYGON
+
+    base_asset, _ = validate_contract(CHAIN_BASE, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")
+    polygon_asset, _ = validate_contract(CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359")
+    assert base_asset == ASSET_USDC_BASE
+    assert polygon_asset == ASSET_USDC_POLYGON
+    assert base_asset != polygon_asset

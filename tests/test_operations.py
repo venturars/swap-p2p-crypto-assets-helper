@@ -74,7 +74,7 @@ def _seed_bank_transaction(session: Session) -> BankTransaction:
 
 
 def _seed_blockchain_transaction(session: Session) -> BlockchainTransaction:
-    asset = Asset(code="USDC_NATIVE", name="USDC nativo", asset_type="crypto", decimals=6)
+    asset = Asset(code="USDC_BASE", name="USDC Base", asset_type="crypto", decimals=6)
     token = Token(
         chain_id=8453,
         contract_address="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
@@ -337,7 +337,7 @@ def test_accounting_dashboard_summary_claves_saldos_y_contadores(
 def test_saldo_por_acto_y_red_soporta_multiples_activos_y_18_decimales(
     services: SimpleNamespace, session: Session
 ) -> None:
-    from crypto_manager.config.constants import ASSET_USDC
+    from crypto_manager.config.constants import ASSET_USDC_BASE
 
     seed_tx = _seed_blockchain_transaction(session)
     otro = Asset(code="OTRO_TOKEN", name="Otro activo", asset_type="crypto", decimals=18)
@@ -376,5 +376,5 @@ def test_saldo_por_acto_y_red_soporta_multiples_activos_y_18_decimales(
     )
     session.commit()
     summary = services.accounting.dashboard_summary()
-    assert summary["crypto_balances"][ASSET_USDC]["total"] == Decimal("250.750000")
+    assert summary["crypto_balances"][ASSET_USDC_BASE]["total"] == Decimal("250.750000")
     assert summary["crypto_balances"]["OTRO_TOKEN"]["total"] == Decimal("0.123456789012345678")

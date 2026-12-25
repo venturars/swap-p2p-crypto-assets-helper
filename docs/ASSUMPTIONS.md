@@ -4,13 +4,6 @@ Este fichero recoge lo que el proyecto no responde. Los huecos detienen la imple
 
 ## Huecos
 
-### H-04 · Tratamiento de un mismo criptoactivo en varias cadenas como bien económico
-
-- **Dato que falta:** Criterio fiscal del titular y de su asesor sobre si un mismo criptoactivo desplegado en dos cadenas (por ejemplo, Base y Polygon PoS) constituye el mismo bien homogéneo a efectos de FIFO y de la regla de permutas.
-- **Pregunta:** ¿Se agrupan los saldos del criptoactivo de ambas cadenas en un único lote FIFO por activo o se tratan por separado?
-- **Respuesta recomendada:** Modelar un único `asset` por criptoactivo con varios `tokens` (uno por cadena, ver `docs/ERD.md`) y aplicar FIFO global sobre `tax_lots` del activo, dejando explícita la decisión para revisión profesional antes de presentar cualquier declaración.
-- **Efecto:** Cambia el cálculo previsto de lotes y los `tax_events` de permutas entre cadenas en la Fase 5.
-
 ### H-05 · Datos personales de contrapartes
 
 - **Dato que falta:** Base jurídica y alcance de los datos de terceros que figuren en los extractos o justificantes (nombre, alias, NIF), y si se prevén menores de 14 años entre los interesados.

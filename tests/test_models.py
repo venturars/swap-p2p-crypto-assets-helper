@@ -176,7 +176,7 @@ def test_decimal_exacto_tras_leer_de_sqlite(session: Session) -> None:
 
 
 def _seed_wallet_and_token(session: Session) -> tuple[Asset, Token, Wallet]:
-    asset = Asset(code="USDC_NATIVE", name="USDC nativo", asset_type="crypto", decimals=6)
+    asset = Asset(code="USDC_BASE", name="USDC Base", asset_type="crypto", decimals=6)
     token = Token(
         chain_id=8453,
         contract_address="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",

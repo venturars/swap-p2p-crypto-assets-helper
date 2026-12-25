@@ -2,7 +2,9 @@
 
 from crypto_manager.config.constants import (
     ASSET_EUR,
-    ASSET_USDC,
+    ASSET_USDC_BASE,
+    ASSET_USDC_CODES,
+    ASSET_USDC_POLYGON,
     CHAIN_BASE,
     CHAIN_POLYGON,
     DISPLAY_TZ,
@@ -14,7 +16,9 @@ from crypto_manager.config.settings import Settings, get_settings, reload_settin
 
 __all__ = [
     "ASSET_EUR",
-    "ASSET_USDC",
+    "ASSET_USDC_BASE",
+    "ASSET_USDC_CODES",
+    "ASSET_USDC_POLYGON",
     "CHAIN_BASE",
     "CHAIN_POLYGON",
     "DISPLAY_TZ",

@@ -4,14 +4,17 @@ CHAIN_BASE = 8453
 CHAIN_POLYGON = 137
 
 ASSET_EUR = "EUR"
-ASSET_USDC = "USDC_NATIVE"
+# Cada despliegue en cadena se trata como activo económico y fiscal distinto.
+ASSET_USDC_BASE = "USDC_BASE"
+ASSET_USDC_POLYGON = "USDC_POLYGON"
+ASSET_USDC_CODES: tuple[str, ...] = (ASSET_USDC_BASE, ASSET_USDC_POLYGON)
 DISPLAY_TZ = "Europe/Madrid"
 
 # Registro de contratos ERC-20 verificados: (chain_id, dirección checksum) -> código de activo.
 # Entrada inicial: USDC nativo emitido por Circle en Base y Polygon PoS.
 VERIFIED_CONTRACTS: dict[tuple[int, str], str] = {
-    (CHAIN_BASE, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"): ASSET_USDC,
-    (CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"): ASSET_USDC,
+    (CHAIN_BASE, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"): ASSET_USDC_BASE,
+    (CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"): ASSET_USDC_POLYGON,
 }
 
 # Direcciones propias de cartera (públicas, de solo lectura; nunca claves privadas).
