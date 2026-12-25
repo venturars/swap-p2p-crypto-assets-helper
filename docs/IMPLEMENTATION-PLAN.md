@@ -48,7 +48,7 @@ La implementación consta de seis fases. La Fase 1 está implementada y verifica
 
 **Entregables previstos**
 
-- Implementación de `banking/revolut_statements.py` sobre la interfaz `BankProvider` de `banking/base.py`, normalización de columnas tras resolver H-01 y manejo de `import_batches`, `bank_accounts`, `counterparties` y `bank_transactions`.
+- Implementación de `banking/revolut_statements.py` sobre la interfaz `BankProvider` de `banking/base.py`, solo como respaldo para historial antiguo y manejo de `import_batches`, `bank_accounts`, `counterparties` y `bank_transactions`.
 - Detección de duplicados por `fingerprint` y `(account_id, provider_tx_id)`, conservación de `raw_payload` y del fichero original.
 - Pestaña Banca del tablero con saldos reales en `AccountingService.dashboard_summary` (hoy `eur_revolut_balance` es `Decimal("0.00")`).
 
@@ -97,7 +97,7 @@ La implementación consta de seis fases. La Fase 1 está implementada y verifica
 
 **Pendiente**
 
-- Bloqueo de datos personales y asientos de bloqueo/exportación, ligados a H-05 y CL-01.
+- Bloqueo de datos personales y asientos de bloqueo/exportación, ligados a CL-01.
 - Redacción de importes y rutas absolutas en logs y mapeo de `DomainError.code` a mensajes en la UI.
 - `PRAGMA integrity_check` y comprobación de `audit_log` en la restauración; cifrado del ZIP de respaldo.
 - Revisión final de la auditoría €0/mes con todas las integraciones activas.

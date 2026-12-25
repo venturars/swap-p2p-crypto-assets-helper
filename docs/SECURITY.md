@@ -32,7 +32,7 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 ## Corrección, borrado y auditoría
 
 - Las correcciones de `operations`, `cash_movements` y `documents` aplican `UPDATE` con `updated_at` y escriben `audit_log` mediante `record_audit` con `before_json` y `after_json` (`src/crypto_manager/repositories/audit.py`). La traza conserva el estado previo en `before_json` y los payloads `raw_payload` y ficheros originales permanecen intactos.
-- Hoy no hay mecanismo de bloqueo RGPD ni asientos de bloqueo o exportación en `audit_log`; están previstos para la Fase 6 y ligados al hueco H-05 y a la consulta legal CL-01 de `docs/ASSUMPTIONS.md`.
+- Hoy no hay mecanismo de bloqueo RGPD ni asientos de bloqueo o exportación en `audit_log`; están previstos para la Fase 6 y ligados a la consulta legal CL-01 de `docs/ASSUMPTIONS.md`.
 
 ## Copias de seguridad
 
@@ -53,7 +53,7 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 | DP-09 | Implementado: permisos `0700`/`0600`, sin IBAN completo, sin NIF de contrapartes y sin telemetría.                                                                                                      | RGPD 25                     |
 | DP-11 | Implementado parcialmente: `RedactingFilter` para credenciales, control de acceso del sistema operativo y respaldo verificado por hashes; redacción de importes y rutas absolutas prevista para Fase 6. | RGPD 32, LOPDGDD 5          |
 | DP-12 | `audit_log` registra altas, correcciones, vinculaciones y bajas confirmadas; sin asientos todavía de bloqueo ni exportación.                                                                            | RGPD 33, 34                 |
-| DP-13 | Bloqueo antes de destruir datos personales previsto para Fase 6, ligado a H-05 y CL-01.                                                                                                                 | LOPDGDD 32                  |
+| DP-13 | Bloqueo antes de destruir datos personales previsto para Fase 6, ligado a CL-01.                                                                                                                 | LOPDGDD 32                  |
 | DP-14 | Sin perfilado, predicción ni rankings de personas; nota orientativa por combinación de fuentes propias.                                                                                                 | RGPD 35                     |
 
 Las dudas sobre contrapartes (CL-01), art. 33.5.e LIRPF (CL-02) y modelos 172/173/721 (CL-03) figuran en `docs/ASSUMPTIONS.md`. Este documento no constituye asesoramiento jurídico ni certificación de cumplimiento.

@@ -22,3 +22,5 @@ H-02 cerrado el 2026-12-25: redes iniciales Base (8453) y Polygon PoS (137), amp
 H-03 cerrado el 2026-12-25: valoración con tipo de cambio EUR/USD de Frankfurter (`providers=ecb`, cacheado en `exchange_rates` con fecha y fuente, sin inventar tipos si no hay red) y comisión del 2,5 % por defecto (`DEFAULT_COMMISSION_PCT=0.025`), configurable globalmente en `.env` y sustituible por operación (`operations.commission_pct`). Ausencia de actividad económica confirmada en S-01.
 
 H-04 cerrado el 2026-12-25: USDC en Base y USDC en Polygon PoS son **activos diferentes** a efectos fiscales. `VERIFIED_CONTRACTS` asigna códigos distintos (`USDC_BASE`, `USDC_POLYGON`), de modo que los lotes FIFO y las ganancias se calculan por separado; `assets.economic_group` permite agruparlos solo con fines informativos.
+
+H-05, H-06 y H-07 cerrados el 2026-12-25: no se prevén menores de 14 años, no se almacena NIF de contrapartes, el token permanece en `.env` y las rutas privadas siguen excluidas del repositorio. La base jurídica para datos de terceros queda en CL-01; `docs/ASSUMPTIONS.md` queda reducido a consultas legales y fuentes oficiales.

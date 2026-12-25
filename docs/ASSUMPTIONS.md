@@ -1,30 +1,8 @@
-# Huecos y consultas legales
+# Consultas legales y fuentes oficiales
 
-Este fichero recoge lo que el proyecto no responde. Los huecos detienen la implementación de la fase afectada hasta que el titular los resuelva o acepte la respuesta recomendada. Las dudas jurídicas que la guía orientativa no resuelve se enumeran al final como consultas legales, para revisión de un profesional cualificado.
-
-## Huecos
-
-### H-05 · Datos personales de contrapartes
-
-- **Dato que falta:** Base jurídica y alcance de los datos de terceros que figuren en los extractos o justificantes (nombre, alias, NIF), y si se prevén menores de 14 años entre los interesados.
-- **Pregunta:** ¿Se limitarán los datos de contrapartes a un alias propio del titular y sin NIF, y se confirma que no hay menores de 14 años?
-- **Respuesta recomendada:** Guardar solo un alias elegido por el titular en `counterparties` y no almacenar NIF ni datos de menores; mínimo por defecto conforme a DP-01 y DP-09 (RGPD 5 y 25).
-- **Efecto:** Afecta al esquema y a la información al interesado (RGPD 14), además de la consulta legal CL-01.
-
-### H-06 · Token de acceso (resuelto)
-
-- **Estado:** Resuelto. El token de acceso está configurado en `.env`, fuera del control de versiones.
-- **Seguimiento:** mantener el token fuera del repositorio y rotarlo si se expone.
-
-### H-07 · Exclusión de `data/`, `.env` y cuadernos del control de versiones (resuelto en el árbol actual)
-
-- **Estado:** Resuelto. El `.gitignore` presente excluye `.env`, `data/`, `private_documents/`, `backups/` y `.ipynb_checkpoints/`.
-- **Pregunta pendiente:** Confirmar que se mantendrá esta exclusión y que ningún ajuste futuro incluirá `.env` o `private_documents/` en el repositorio.
-- **Respuesta recomendada:** Mantener las entradas y comprobarlas en cada fase antes de introducir datos reales.
+Este fichero recoge las dudas jurídicas que la guía orientativa no resuelve y las fuentes oficiales verificadas. Requieren respuesta de un profesional cualificado; hasta entonces no se codifica una regla automática sobre ellas.
 
 ## Consultas legales
-
-Estas dudas no las resuelve la guía orientativa `data-protection-guideline` ni los artículos empaquetados. Requieren respuesta de un profesional cualificado; hasta entonces no se codifica una regla automática sobre ellas.
 
 - **CL-01 · Datos personales de contrapartes en extractos propios.**
   - _Pregunta:_ ¿Cuál es la base jurídica (RGPD 6) y el alcance de la obligación de información (RGPD 14) cuando el titular registra en su gestor local los alias o nombres de terceros que aparecen en sus propios extractos bancarios y justificantes?
@@ -34,7 +12,7 @@ Estas dudas no las resuelve la guía orientativa `data-protection-guideline` ni 
 - **CL-02 · Regla anti-recompra del art. 33.5.e LIRPF aplicada a monedas virtuales.**
   - _Pregunta:_ ¿Debe aplicarse la regla de no cómputo de pérdidas por readquisición del mismo elemento dentro del año siguiente (art. 33.5.e LIRPF) a ventas de criptoactivos con pérdida seguidas de recompra?
   - _Contexto:_ La DGT no ha declarado expresamente esta regla para criptoactivos; el Manual Práctico IRPF 2025 de la AEAT la describe para «otros elementos patrimoniales» con un plazo de un año posterior y exige que se adquiera el mismo elemento patrimonial transmitido. Dado que la AEAT califica las monedas virtuales como bienes inmateriales, existe duda sobre su aplicación y sobre si un mismo criptoactivo en dos cadenas constituye «el mismo elemento».
-  - _Artículos candidatos:_ Ley 35/2006 arts. 33.5.e y 34; Manual Práctico IRPF 2025, «Pérdidas patrimoniales que no se computan fiscalmente como tales» y «Concepto»; DGT V1149-18, V1604-18 y V1662-23; H-04.
+  - _Artículos candidatos:_ Ley 35/2006 arts. 33.5.e y 34; Manual Práctico IRPF 2025, «Pérdidas patrimoniales que no se computan fiscalmente como tales» y «Concepto»; DGT V1149-18, V1604-18 y V1662-23.
 
 - **CL-03 · Obligaciones informativas 172, 173 y 721 para autocustodia personal.**
   - _Pregunta:_ ¿Está el titular, como persona física sin actividad económica y con custodia propia de claves, obligado a presentar alguno de los modelos 172, 173 o 721, o corresponden exclusivamente a entidades informadoras y a tenencia en el extranjero en los términos regulados?
