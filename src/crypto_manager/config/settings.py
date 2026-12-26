@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from crypto_manager.config.constants import DISPLAY_TZ
+from crypto_manager.config.constants import CHAIN_BASE, CHAIN_POLYGON, DISPLAY_TZ
 from crypto_manager.config.plan_lifecycle import project_root
 from crypto_manager.models.types import as_utc
 
@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     base_rpc_url: str = "https://mainnet.base.org"
     polygon_rpc_url: str = "https://polygon.drpc.org"
     rpc_max_block_range: int = 10000
+    base_rpc_max_block_range: int | None = None
+    polygon_rpc_max_block_range: int | None = None
     sync_on_startup: bool = True
     log_level: str = "INFO"
     display_timezone: str = DISPLAY_TZ
@@ -99,6 +101,14 @@ class Settings(BaseSettings):
 
     def chain_ids(self) -> tuple[int, ...]:
         return tuple(int(c.strip()) for c in self.initial_chain_ids.split(",") if c.strip())
+
+    def max_block_range_for(self, chain_id: int) -> int:
+        """Límite de bloques por lote de eth_getLogs para la red indicada."""
+        override = {
+            CHAIN_BASE: self.base_rpc_max_block_range,
+            CHAIN_POLYGON: self.polygon_rpc_max_block_range,
+        }.get(chain_id)
+        return override if override is not None else self.rpc_max_block_range
 
     def allowed_extensions(self) -> frozenset[str]:
         """Extensiones permitidas normalizadas en minúsculas con punto inicial."""
