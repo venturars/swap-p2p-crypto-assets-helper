@@ -18,9 +18,7 @@ uv run python -m crypto_manager.ui.launcher
 
 El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab y abre el cuaderno principal de esa carpeta **solo en `127.0.0.1`**. Lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador.
 
-Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. Las carteras se dan de alta, se editan y se dan de baja en `wallet_registry.ipynb`, sin consultar la red; la sincronización se lanza aparte, desde el explorador de carteras.
-
-La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, fuera del control de versiones y con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado y hoy no activa ninguna tarea; la sincronización on-chain se lanza desde los cuadernos.
+Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`.
 
 ## Configuración en `.env`
 
