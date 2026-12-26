@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     backup_dir: Path = Path("./backups")
     base_rpc_url: str = "https://mainnet.base.org"
     polygon_rpc_url: str = "https://polygon.drpc.org"
+    rpc_max_block_range: int = 10000
     sync_on_startup: bool = True
     log_level: str = "INFO"
     display_timezone: str = DISPLAY_TZ

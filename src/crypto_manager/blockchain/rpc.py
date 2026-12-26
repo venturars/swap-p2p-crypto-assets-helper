@@ -18,9 +18,9 @@ logger = logging.getLogger(__name__)
 class RetryPolicy:
     """Backoff exponencial con jitter para errores transitorios de red."""
 
-    max_attempts: int = 4
+    max_attempts: int = 6
     base_delay: float = 0.5
-    max_delay: float = 8.0
+    max_delay: float = 16.0
     jitter_ratio: float = 0.2
 
     def delay_for(self, attempt: int) -> float:
@@ -33,7 +33,7 @@ class RetryPolicy:
 class RateLimiter:
     """Token bucket por endpoint, sin dependencias externas."""
 
-    def __init__(self, max_calls: int = 10, period: float = 1.0) -> None:
+    def __init__(self, max_calls: int = 5, period: float = 1.0) -> None:
         if max_calls <= 0 or period <= 0:
             raise ValueError("max_calls y period deben ser positivos")
         self.max_calls = max_calls
@@ -58,6 +58,20 @@ class RateLimiter:
             time.sleep(max(wait, 0.001))
 
 
+def _is_retryable(exc: Exception) -> bool:
+    """Separa fallos de red o limitación temporal de errores deterministas de RPC."""
+    from requests import HTTPError
+    from web3.exceptions import ExtraDataLengthError, Web3ValidationError
+
+    if isinstance(exc, (ExtraDataLengthError, Web3ValidationError, ValueError)):
+        return False
+    if isinstance(exc, HTTPError):
+        response = exc.response
+        status = response.status_code if response is not None else None
+        return status is None or status == 429 or status >= 500
+    return True
+
+
 @dataclass
 class RpcClient:
     """Cliente de lectura para ``eth_chainId``, ``eth_blockNumber`` y ``eth_getLogs``.
@@ -73,6 +87,7 @@ class RpcClient:
     request_timeout: int = 30
     max_block_range: int = 10000
     _w3: Any = field(default=None, init=False, repr=False)
+    _verified_chain_id: int | None = field(default=None, init=False, repr=False)
 
     @property
     def url(self) -> str:
@@ -86,6 +101,10 @@ class RpcClient:
             self._w3 = Web3(
                 Web3.HTTPProvider(self.url, request_kwargs={"timeout": self.request_timeout})
             )
+            if self.network.poa:
+                from web3.middleware import ExtraDataToPOAMiddleware
+
+                self._w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
         return self._w3
 
     def _read(self, method: str, *args: Any, **kwargs: Any) -> Any:
@@ -96,6 +115,8 @@ class RpcClient:
             try:
                 return method(*args, **kwargs)
             except Exception as exc:  # errores transitorios de HTTP/RPC
+                if not _is_retryable(exc):
+                    raise
                 last_error = exc
                 if attempt >= self.retry_policy.max_attempts:
                     break
@@ -112,10 +133,14 @@ class RpcClient:
         ) from last_error
 
     def chain_id(self, *, verify: bool = True) -> int:
-        """Devuelve eth_chainId y comprueba que coincide con la red configurada."""
+        """Devuelve eth_chainId y comprueba una sola vez que coincide con la red."""
+        if self._verified_chain_id is not None:
+            return self._verified_chain_id
         chain_id = int(self._read(lambda: self.w3.eth.chain_id))
         if verify and chain_id != self.network.chain_id:
             raise ValueError(f"RPC devolvió chain_id={chain_id}, esperado {self.network.chain_id}")
+        if verify:
+            self._verified_chain_id = chain_id
         return chain_id
 
     def block_number(self) -> int:

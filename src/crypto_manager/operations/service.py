@@ -389,7 +389,11 @@ class WalletService:
         try:
             network = get_network(chain_id)
             rpc_url = getattr(settings, network.rpc_env_var.lower())
-            rpc = RpcClient(network=network, rpc_url=rpc_url)
+            rpc = RpcClient(
+                network=network,
+                rpc_url=rpc_url,
+                max_block_range=settings.rpc_max_block_range,
+            )
             result = run_sync(self.session, settings, rpc, chain_id)
         except ValueError as exc:
             raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc

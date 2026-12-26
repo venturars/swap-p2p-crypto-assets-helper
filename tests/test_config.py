@@ -49,6 +49,11 @@ def test_env_example_existe_y_no_contiene_secretos() -> None:
     assert not re.search(r"\b0x[a-fA-F0-9]{64}\b", content)
 
 
+def test_rpc_max_block_range_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RPC_MAX_BLOCK_RANGE", "50")
+    assert Settings().rpc_max_block_range == 50
+
+
 def test_env_file_absoluto_no_depende_del_cwd_del_tablero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
