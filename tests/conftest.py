@@ -59,7 +59,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settin
 
 @pytest.fixture
 def engine(settings: Settings) -> Iterator[Engine]:
-    """Engine SQLite temporal con las 17 tablas creadas y PRAGMA foreign_keys activo."""
+    """Engine SQLite temporal con las tablas creadas, sellado con la cabeza y PRAGMA activo."""
     eng = create_engine(
         settings.database_url,
         connect_args={"check_same_thread": False},
@@ -67,6 +67,8 @@ def engine(settings: Settings) -> Iterator[Engine]:
     )
     event.listen(eng, "connect", _attach_sqlite_pragmas)
     Base.metadata.create_all(eng)
+    # Sella la base como lo haría ensure_schema con una base vacía: la UI exige versión.
+    session_module._stamp_head(eng)
     session_module._ENGINES[settings.database_url] = eng
     session_module.SessionLocal = sessionmaker(bind=eng, autoflush=False, expire_on_commit=False)
     try:

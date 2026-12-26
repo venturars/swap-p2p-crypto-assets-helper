@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from crypto_manager.blockchain.networks import NETWORKS
 from crypto_manager.config.constants import DISPLAY_TZ
 from crypto_manager.models import (
     Asset,
@@ -20,6 +21,7 @@ from crypto_manager.models import (
     Operation,
     SyncHistory,
     Wallet,
+    WalletNetwork,
 )
 from crypto_manager.models.types import as_utc
 from crypto_manager.operations.errors import DomainError, NotFoundError
@@ -45,6 +47,11 @@ def _required(session: Session, model: type[Any], entity_id: Any) -> Any:
     if entity is None:
         raise NotFoundError(f"{model.__name__} {entity_id} no encontrado")
     return entity
+
+
+def network_name(chain_id: int) -> str:
+    """Nombre de red de NETWORKS, o el chain_id si la red no está soportada."""
+    return NETWORKS[chain_id].name if chain_id in NETWORKS else str(chain_id)
 
 
 class OperationService:
@@ -256,13 +263,16 @@ class AccountingService:
             .where(
                 BlockchainTransaction.confirmation_status == "confirmed",
                 BlockchainTransaction.reorged_at.is_(None),
-                Wallet.is_own_wallet.is_(True),
+                Wallet.is_active.is_(True),
             )
         ).all()
+        # Solo las carteras activas cuentan como propias.
         own_wallets = {
             (chain_id, address)
             for chain_id, address in self.session.execute(
-                select(Wallet.chain_id, Wallet.address).where(Wallet.is_own_wallet.is_(True))
+                select(WalletNetwork.chain_id, Wallet.address)
+                .join(Wallet, WalletNetwork.wallet_id == Wallet.id)
+                .where(Wallet.is_active.is_(True))
             ).all()
         }
         balances: dict[str, dict[int, Decimal]] = {}
@@ -376,10 +386,21 @@ class WalletService:
         self.session = session
         self.settings = settings
 
-    def register_default_wallets(self) -> int:
-        from crypto_manager.blockchain.wallets import seed_default_wallets
+    def active_chain_ids(self) -> list[int]:
+        """Redes distintas de las carteras activas, ordenadas por chain_id.
 
-        return len(seed_default_wallets(self.session, self.settings))
+        Las redes salen de ``wallet_networks``; una cartera dada de baja no cuenta.
+        No filtra por ``NETWORKS``: quien sincroniza o resume comprueba el catálogo.
+        """
+        return list(
+            self.session.scalars(
+                select(WalletNetwork.chain_id)
+                .join(Wallet, WalletNetwork.wallet_id == Wallet.id)
+                .where(Wallet.is_active.is_(True))
+                .distinct()
+                .order_by(WalletNetwork.chain_id)
+            ).all()
+        )
 
     def sync_chain(self, chain_id: int) -> dict[str, Any]:
         """Sincroniza una red con su RPC configurado y devuelve el resultado saneado.
@@ -423,27 +444,50 @@ class WalletService:
             "error_summary": result.error_summary,
         }
 
-    def sync_wallet(self, wallet_id: int) -> dict[str, Any]:
-        """Sincroniza los movimientos de una cartera propia desde el bloque 0 y devuelve el
-        resultado saneado.
+    def sync_wallet(self, wallet_id: int) -> list[dict[str, Any]]:
+        """Sincroniza una cartera activa en cada una de sus redes y devuelve un resultado por red.
 
-        Lanza ``NotFoundError`` si la cartera no existe o no es propia. Los errores de
-        configuración (red sin contrato verificado o sin URL RPC) salen como ``DomainError``
-        sin valores de la URL. Un fallo del RPC queda en ``sync_history`` con ``status = failed``.
+        Cada red lee solo los tokens que la cartera sigue en ella y tiene su propio punto de
+        control. Lanza ``NotFoundError`` si la cartera no existe o está dada de baja. Un error
+        de configuración de una red (red no soportada, RPC sin URL) deja esa red como
+        ``failed`` con su resumen saneado y no detiene las demás. Un fallo del RPC queda en
+        ``sync_history`` con ``status = failed``.
         """
+        from crypto_manager.config.settings import get_settings
+
+        wallet = self.session.get(Wallet, wallet_id)
+        if wallet is None or not wallet.is_active:
+            raise NotFoundError(f"Cartera {wallet_id} no encontrada", code="CARTERA_NO_ENCONTRADA")
+        settings = self.settings or get_settings()
+        outcomes: list[dict[str, Any]] = []
+        for chain_id in sorted(network.chain_id for network in wallet.networks):
+            try:
+                outcomes.append(self._sync_wallet_network(wallet, chain_id, settings))
+            except DomainError as exc:
+                outcomes.append(
+                    {
+                        "wallet_id": wallet.id,
+                        "chain_id": chain_id,
+                        "network": network_name(chain_id),
+                        "status": "failed",
+                        "start_block": None,
+                        "end_block": None,
+                        "records_inserted": 0,
+                        "records_skipped": 0,
+                        "error_summary": exc.message,
+                    }
+                )
+        return outcomes
+
+    def _sync_wallet_network(self, wallet: Wallet, chain_id: int, settings: Any) -> dict[str, Any]:
+        """Sincroniza una cartera en una red y devuelve su resultado saneado."""
         from crypto_manager.blockchain.networks import get_network
         from crypto_manager.blockchain.rpc import RpcClient
         from crypto_manager.blockchain.sync import sync_wallet as run_wallet_sync
         from crypto_manager.config.logging import redact_text
-        from crypto_manager.config.settings import get_settings
 
-        wallet = self.session.get(Wallet, wallet_id)
-        if wallet is None or not wallet.is_own_wallet:
-            raise NotFoundError(f"Cartera {wallet_id} no encontrada")
-
-        settings = self.settings or get_settings()
         try:
-            network = get_network(wallet.chain_id)
+            network = get_network(chain_id)
         except ValueError as exc:
             raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
         rpc_url = getattr(settings, network.rpc_env_var.lower())
@@ -452,20 +496,21 @@ class WalletService:
         rpc = RpcClient(
             network=network,
             rpc_url=rpc_url,
-            max_block_range=settings.max_block_range_for(wallet.chain_id),
+            max_block_range=settings.max_block_range_for(chain_id),
         )
         try:
             result = run_wallet_sync(
                 self.session,
                 rpc,
                 wallet,
+                chain_id,
                 on_batch_committed=self.session.commit,
             )
         except ValueError as exc:
             raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
         return {
             "wallet_id": wallet.id,
-            "chain_id": wallet.chain_id,
+            "chain_id": chain_id,
             "network": network.name,
             "status": result.status,
             "start_block": result.start_block,
@@ -476,12 +521,10 @@ class WalletService:
         }
 
     def sync_all(self) -> list[dict[str, Any]]:
-        """Sincroniza las redes configuradas; un error de configuración no detiene las demás."""
-        from crypto_manager.config.settings import get_settings
-
-        settings = self.settings or get_settings()
+        """Sincroniza las redes de las carteras activas; un error de configuración no detiene
+        las demás."""
         outcomes: list[dict[str, Any]] = []
-        for chain_id in settings.chain_ids():
+        for chain_id in self.active_chain_ids():
             try:
                 outcomes.append(self.sync_chain(chain_id))
             except DomainError as exc:
@@ -501,26 +544,23 @@ class WalletService:
 
         settings = self.settings or get_settings()
 
-        def network_name(chain_id: int) -> str:
-            return NETWORKS[chain_id].name if chain_id in NETWORKS else str(chain_id)
-
         wallets = self.session.scalars(
-            select(Wallet)
-            .where(Wallet.is_own_wallet.is_(True))
-            .order_by(Wallet.chain_id, Wallet.id)
+            select(Wallet).where(Wallet.is_active.is_(True)).order_by(Wallet.id)
         ).all()
         wallet_rows = [
             {
-                "label": wallet.label or "",
-                "network": wallet.network,
-                "chain_id": wallet.chain_id,
+                "label": wallet.alias,
+                "network": network_name(network.chain_id),
+                "chain_id": network.chain_id,
                 "address": wallet.display_address,
             }
             for wallet in wallets
+            for network in sorted(wallet.networks, key=lambda n: n.chain_id)
         ]
+        wallet_rows.sort(key=lambda row: row["chain_id"])
 
         sync_rows: list[dict[str, Any]] = []
-        for chain_id in settings.chain_ids():
+        for chain_id in self.active_chain_ids():
             if chain_id not in NETWORKS:
                 continue
             name = network_name(chain_id)
@@ -562,6 +602,8 @@ class WalletService:
 
         transactions = self.session.scalars(
             select(BlockchainTransaction)
+            .join(Wallet, BlockchainTransaction.wallet_id == Wallet.id)
+            .where(Wallet.is_active.is_(True))
             .order_by(BlockchainTransaction.block_timestamp.desc(), BlockchainTransaction.id.desc())
             .limit(limit)
         ).all()
@@ -569,7 +611,7 @@ class WalletService:
             {
                 "date": settings.display_dt(tx.block_timestamp),
                 "network": network_name(tx.chain_id),
-                "wallet": tx.wallet.label or tx.wallet.display_address,
+                "wallet": tx.wallet.alias,
                 "direction": tx.direction,
                 "amount": tx.amount,
                 "counterparty": tx.to_address if tx.direction == "outgoing" else tx.from_address,
@@ -595,18 +637,18 @@ class WalletService:
         ).first()
 
     def own_wallets(self) -> list[dict[str, Any]]:
-        """Carteras propias guardadas, ordenadas por chain_id e id. Solo lee la base local."""
+        """Carteras activas, ordenadas por id, con sus redes. Solo lee la base local."""
         wallets = self.session.scalars(
-            select(Wallet)
-            .where(Wallet.is_own_wallet.is_(True))
-            .order_by(Wallet.chain_id, Wallet.id)
+            select(Wallet).where(Wallet.is_active.is_(True)).order_by(Wallet.id)
         ).all()
         return [
             {
                 "id": wallet.id,
-                "label": wallet.label or "",
-                "network": wallet.network,
-                "chain_id": wallet.chain_id,
+                "alias": wallet.alias,
+                "networks": [
+                    network_name(network.chain_id)
+                    for network in sorted(wallet.networks, key=lambda n: n.chain_id)
+                ],
                 "display_address": wallet.display_address,
             }
             for wallet in wallets
@@ -624,15 +666,26 @@ class WalletService:
 
         settings = self.settings or get_settings()
         wallet = self.session.get(Wallet, wallet_id)
-        if wallet is None or not wallet.is_own_wallet:
+        if wallet is None or not wallet.is_active:
             raise NotFoundError(f"Cartera {wallet_id} no encontrada")
         address = wallet.address.lower()
+        wallet_chains = {network.chain_id for network in wallet.networks}
 
-        own_rows = self.session.execute(
-            select(Wallet.chain_id, Wallet.address).where(Wallet.is_own_wallet.is_(True))
-        ).all()
-        own_all = {addr.lower() for _, addr in own_rows}
-        own_chain = {addr.lower() for chain, addr in own_rows if chain == wallet.chain_id}
+        # Solo las carteras activas son propias para clasificar: una dada de baja es contraparte
+        # externa. Por red, qué direcciones activas están presentes.
+        own_all = {
+            addr.lower()
+            for addr in self.session.scalars(
+                select(Wallet.address).where(Wallet.is_active.is_(True))
+            ).all()
+        }
+        own_by_chain: dict[int, set[str]] = {}
+        for chain_id, addr in self.session.execute(
+            select(WalletNetwork.chain_id, Wallet.address)
+            .join(Wallet, WalletNetwork.wallet_id == Wallet.id)
+            .where(Wallet.is_active.is_(True))
+        ).all():
+            own_by_chain.setdefault(chain_id, set()).add(addr.lower())
 
         # Movimientos de la cartera: sus propias filas más las salidas de otras carteras propias
         # de la misma red que apuntan a su dirección. Cada fila aparece una sola vez.
@@ -643,11 +696,11 @@ class WalletService:
             .where(
                 BlockchainTransaction.confirmation_status == "confirmed",
                 BlockchainTransaction.reorged_at.is_(None),
-                Wallet.is_own_wallet.is_(True),
+                Wallet.is_active.is_(True),
                 or_(
                     BlockchainTransaction.wallet_id == wallet.id,
                     and_(
-                        BlockchainTransaction.chain_id == wallet.chain_id,
+                        BlockchainTransaction.chain_id.in_(wallet_chains),
                         BlockchainTransaction.direction == "outgoing",
                         func.lower(BlockchainTransaction.to_address) == address,
                     ),
@@ -676,7 +729,7 @@ class WalletService:
             if outgoing and own_row:
                 item["salidas"] += amount
 
-            if outgoing and to_addr in own_chain:
+            if outgoing and to_addr in own_by_chain.get(tx.chain_id, set()):
                 item["internal_amount"] += amount
                 if own_row:
                     item["sent"] += 1
@@ -745,13 +798,30 @@ class WalletService:
                 }
             )
 
-        last = self._last_sync_row(wallet.network)
+        last_syncs = []
+        for network in sorted(wallet.networks, key=lambda n: n.chain_id):
+            name = network_name(network.chain_id)
+            last = self._last_sync_row(name)
+            last_syncs.append(
+                {
+                    "network": name,
+                    "status": last.status if last is not None else "not_run",
+                    "finished_at": (
+                        settings.display_dt(last.finished_at)
+                        if last is not None and last.finished_at is not None
+                        else None
+                    ),
+                    "error_summary": last.error_summary if last is not None else None,
+                }
+            )
         return {
             "wallet": {
                 "id": wallet.id,
-                "label": wallet.label or "",
-                "network": wallet.network,
-                "chain_id": wallet.chain_id,
+                "alias": wallet.alias,
+                "networks": [
+                    network_name(network.chain_id)
+                    for network in sorted(wallet.networks, key=lambda n: n.chain_id)
+                ],
                 "display_address": wallet.display_address,
             },
             "has_movements": bool(rows),
@@ -764,16 +834,7 @@ class WalletService:
             "largest_movements": largest_movements,
             "internal_transfers": internal_transfers,
             "unlinked_count": unlinked,
-            "last_sync": {
-                "network": wallet.network,
-                "status": last.status if last is not None else "not_run",
-                "finished_at": (
-                    settings.display_dt(last.finished_at)
-                    if last is not None and last.finished_at is not None
-                    else None
-                ),
-                "error_summary": last.error_summary if last is not None else None,
-            },
+            "last_syncs": last_syncs,
         }
 
 

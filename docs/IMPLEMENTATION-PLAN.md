@@ -30,12 +30,12 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 **Entregables reales**
 
-- Registro de `wallets` y `tokens` a partir de `VERIFIED_CONTRACTS` en `config/constants.py` (Base 8453 y Polygon 137), con `validate_contract` en `blockchain/networks.py`, que rechaza los contratos que no están en el registro.
+- Registro de `wallets` y `tokens` a partir de `VERIFIED_CONTRACTS` en `config/constants.py` (Base 8453 y Polygon 137), con `validate_contract` en `blockchain/networks.py`, que rechaza los contratos que no están en el registro. Las carteras usan el modelo unificado (`wallets`, `wallet_networks`, `wallet_tokens`; migración `f3a8c1d5e902`) y se gestionan en el cuaderno `wallet_registry`, sin siembra desde la configuración.
 - `blockchain/rpc.py` (`RpcClient`): Web3.py sobre HTTP, timeout, reintentos acotados (`RetryPolicy`), límite de llamadas (`RateLimiter`), `chain_id`, `block_number`, `block_timestamp` y `get_logs` del evento `Transfer`, sin métodos de escritura.
 - `blockchain/transfers.py`: decodificación de `Transfer` y conversión de `uint256` a `Decimal` con los decimales del token.
 - `blockchain/sync.py`: resolución del bloque de inicio a partir de `CHAIN_SYNC_START_DATE` (primer bloque igual o posterior a la fecha), lotes de bloques, escritura de `blockchain_transactions` y `sync_history` (`checkpoint` con `start_date` y `last_completed_block`, `start_block`, `end_block`), y reanudación desde el último bloque completado.
 - `CHAIN_SYNC_START_DATE` sin valor por defecto: `Settings` acepta el texto y `sync_start_date` valida el formato al sincronizar, no al cargar la configuración. `checkpoint.start_date` conserva la fecha de la primera resolución.
-- `WalletService.sync_chain`, `sync_all` y `overview`, y pestaña Wallets del tablero con datos reales y botón de sincronización.
+- `WalletService.sync_chain`, `sync_all`, `overview` y `sync_wallet` (una entrada por red de la cartera), y pestaña Wallets del tablero con datos reales y botón de sincronización. La sincronización recorre los tokens que cada cartera sigue en cada red.
 - Un evento entre carteras propias se guarda como una sola fila `outgoing` y queda fuera de los saldos.
 
 **Criterios de aceptación**
@@ -45,12 +45,13 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 **Límites declarados**
 
-- Confirmación por lote (CB-06): cada lote completado queda confirmado y visible desde otro proceso en `sync_history`. Un fallo o un corte solo pierde el lote en curso, y la reanudación parte de `last_completed_block + 1` sin duplicar filas. `sync_chain` confirma mediante un callback inyectado por `WalletService`.
+- Confirmación por lote: cada lote completado queda confirmado y visible desde otro proceso en `sync_history`. Un fallo o un corte solo pierde el lote en curso, y la reanudación parte de `last_completed_block + 1` sin duplicar filas. `sync_chain` confirma mediante un callback inyectado por `WalletService`.
 - Sin detección de reorganizaciones: los eventos se guardan con `confirmation_status` `confirmed` y `reorged_at` vacío.
 - `SYNC_ON_STARTUP` sigue reservada y no activa ninguna tarea.
 
 **Verificación realizada**
 
+- Registro histórico del cierre de la Fase 2. El recuento actual de tests figura en `README.md` (352 tras la unificación de carteras).
 - `uv run pytest`: 228 tests en verde, con los de decodificación de `Transfer`, reanudación, errores del RPC y saldos internos con dobles del cliente RPC, sin red pública.
 - `uv run lint-imports`, `uv run ruff check .`, `uv run ruff format --check .` y `uv run alembic check` en verde.
 
@@ -109,7 +110,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 **Pendiente**
 
-- Bloqueo de datos personales y asientos de bloqueo/exportación, ligados a la política de conservación.
+- Bloqueo de datos personales de las tablas distintas de carteras y asientos de bloqueo/exportación, ligados a la política de conservación. El bloqueo y la purga de carteras ya están implementados.
 - Redacción de importes y rutas absolutas en logs y mapeo de `DomainError.code` a mensajes en la UI.
 - `PRAGMA integrity_check` y comprobación de `audit_log` en la restauración; cifrado del ZIP de respaldo.
 - Revisión final de la auditoría €0/mes con todas las integraciones activas.

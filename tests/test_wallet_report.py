@@ -19,7 +19,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import Asset, BlockchainTransaction, SyncHistory, Token, Wallet
+from crypto_manager.models import (
+    Asset,
+    BlockchainTransaction,
+    SyncHistory,
+    Token,
+    Wallet,
+    WalletNetwork,
+)
 from crypto_manager.operations.errors import NotFoundError
 from crypto_manager.operations.schemas import OperationCreate, OperationType
 from crypto_manager.operations.service import (
@@ -78,19 +85,19 @@ def _wallet(
     address: str,
     *,
     chain_id: int = CHAIN_BASE,
-    network: str = "base",
     label: str | None = None,
     own: bool = True,
 ) -> Wallet:
+    """Cartera con una red; ``label`` es su alias y ``own=False`` la da de baja."""
     wallet = Wallet(
+        alias=label or "Sin alias",
         address=address,
         display_address=address[:6] + "…" + address[-4:],
-        chain_id=chain_id,
-        network=network,
-        label=label,
-        is_own_wallet=own,
+        is_active=own,
     )
     session.add(wallet)
+    session.flush()
+    session.add(WalletNetwork(wallet_id=wallet.id, chain_id=chain_id))
     session.flush()
     return wallet
 
@@ -112,7 +119,7 @@ def _tx(
 ) -> BlockchainTransaction:
     asset, token = _asset(session, code)
     _SEQ["log"] += 1
-    chain = chain_id or wallet.chain_id
+    chain = chain_id or CHAIN_BASE
     tx = BlockchainTransaction(
         chain_id=chain,
         tx_hash="0x" + format(_SEQ["log"], "064x"),
@@ -143,24 +150,23 @@ def _balance(report: dict[str, Any], asset: str) -> dict[str, Any]:
     return next(b for b in report["balances"] if b["asset"] == asset)
 
 
-def test_own_wallets_lista_solo_propias_ordenadas(session: Session, settings: Settings) -> None:
+def test_own_wallets_lista_solo_activas_por_id(session: Session, settings: Settings) -> None:
     base = _wallet(session, _addr("b"), label="Base principal")
-    _wallet(session, _addr("e"), chain_id=CHAIN_ETH, network="ethereum", label=None)
+    _wallet(session, _addr("e"), chain_id=CHAIN_ETH, label=None)
     _wallet(session, _addr("f"), label="Ajena", own=False)
     session.commit()
 
     wallets = WalletService(session, settings).own_wallets()
 
-    assert [w["chain_id"] for w in wallets] == [CHAIN_ETH, CHAIN_BASE]
-    assert wallets[1] == {
+    assert [w["alias"] for w in wallets] == ["Base principal", "Sin alias"]
+    assert wallets[0] == {
         "id": base.id,
-        "label": "Base principal",
-        "network": "base",
-        "chain_id": CHAIN_BASE,
+        "alias": "Base principal",
+        "networks": ["base"],
         "display_address": base.display_address,
     }
-    assert wallets[0]["label"] == ""
-    assert all("Ajena" != w["label"] for w in wallets)
+    assert wallets[1]["networks"] == [str(CHAIN_ETH)]
+    assert all("Ajena" != w["alias"] for w in wallets)
 
 
 def test_transferencia_interna_descuenta_origen_y_abona_destino(
@@ -205,7 +211,9 @@ def test_cartera_sin_movimientos_devuelve_aviso_sin_cifras(
     assert report["internal_transfers"] == []
     assert report["activity"] == {"first": None, "last": None}
     assert report["unlinked_count"] == 0
-    assert report["last_sync"]["status"] == "not_run"
+    assert report["last_syncs"] == [
+        {"network": "base", "status": "not_run", "finished_at": None, "error_summary": None}
+    ]
 
     html_text = render_wallet_report(report)
     assert "no tiene movimientos confirmados" in html_text
@@ -365,12 +373,11 @@ def test_movimientos_sin_vincular_y_ultima_sincronizacion(
     report = _report(session, settings, a)
 
     assert report["unlinked_count"] == 2
-    assert report["last_sync"]["network"] == "base"
-    assert report["last_sync"]["status"] == "failed"
-    assert report["last_sync"]["error_summary"] == "Fallo de red"
-    assert report["last_sync"]["finished_at"] == settings.display_dt(
-        datetime(2026, 3, 2, tzinfo=UTC)
-    )
+    (sync,) = report["last_syncs"]
+    assert sync["network"] == "base"
+    assert sync["status"] == "failed"
+    assert sync["error_summary"] == "Fallo de red"
+    assert sync["finished_at"] == settings.display_dt(datetime(2026, 3, 2, tzinfo=UTC))
 
 
 def test_cartera_no_valida_lanza_not_found(session: Session, settings: Settings) -> None:
@@ -432,14 +439,15 @@ def test_sin_sincronizacion_devuelve_not_run(
         raise AssertionError("El informe no debe llamar al RPC")
 
     monkeypatch.setattr(rpc_module, "RpcClient", _no_rpc)
-    p = _wallet(session, _addr("p"), chain_id=137, network="polygon", label="Polygon")
+    p = _wallet(session, _addr("p"), chain_id=137, label="Polygon")
     _tx(session, p, direction="incoming", amount="1", frm=_addr("x"), to=_addr("p"), chain_id=137)
     session.commit()
 
     report = _report(session, settings, p)
 
-    assert report["last_sync"]["status"] == "not_run"
-    assert report["last_sync"]["finished_at"] is None
+    (sync,) = report["last_syncs"]
+    assert sync["status"] == "not_run"
+    assert sync["finished_at"] is None
 
 
 def test_error_se_muestra_saneado(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -466,9 +474,8 @@ def test_error_se_muestra_saneado(settings: Settings, monkeypatch: pytest.Monkey
         lambda self: [
             {
                 "id": 1,
-                "label": "X",
-                "network": "base",
-                "chain_id": CHAIN_BASE,
+                "alias": "X",
+                "networks": ["base"],
                 "display_address": "0xaaaa…aaaa",
             }
         ],

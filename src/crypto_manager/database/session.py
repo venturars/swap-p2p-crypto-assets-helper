@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from crypto_manager.config import get_settings
@@ -14,6 +14,25 @@ from crypto_manager.models import Base
 
 _ENGINES: dict[str, Engine] = {}
 SessionLocal: sessionmaker[Session]
+
+# Cabeza de las migraciones de Alembic: la revisión con la que se sella una base nueva.
+# Debe coincidir con la última revisión de src/crypto_manager/migrations/versions/.
+SCHEMA_REVISION = "f3a8c1d5e902"
+VERSION_TABLE = "alembic_version"
+CODE_NO_VERSION = "BASE_SIN_VERSION"
+CODE_NOT_MIGRATED = "BASE_SIN_MIGRAR"
+PREVIOUS_STEP_HINT = (
+    "Siga la sección «Migración de una base anterior a las migraciones» de docs/status.md: "
+    "copia de seguridad, «alembic stamp d4e7b91c3a20» y después «alembic upgrade head»."
+)
+
+
+class SchemaError(RuntimeError):
+    """La base no tiene el esquema que esta versión espera; no se ha escrito nada."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{message} {PREVIOUS_STEP_HINT}")
+        self.code = code
 
 
 def _sqlite_file_path(database_url: str) -> Path | None:
@@ -81,11 +100,56 @@ def session_scope() -> Iterator[Session]:
 
 
 def ensure_schema(database_url: str | None = None) -> Engine:
-    """Crea directorios y tablas para la URL indicada; Alembic gestiona migraciones."""
+    """Prepara la base indicada sin alterar nunca una base con esquema ajeno a esta versión.
+
+    - Base vacía: crea las tablas y la sella con ``SCHEMA_REVISION``.
+    - Con tablas y sin ``alembic_version``: lanza ``SchemaError`` con ``BASE_SIN_VERSION``.
+    - Con ``alembic_version`` distinta de ``SCHEMA_REVISION``: lanza ``SchemaError`` con
+      ``BASE_SIN_MIGRAR``.
+    - Con ``alembic_version`` igual a la cabeza: no cambia nada.
+
+    Las migraciones las gestiona Alembic; esta función no importa ``migrations``.
+    """
     get_settings().ensure_directories()
     engine = get_engine(database_url)
-    Base.metadata.create_all(engine)
+    tables = set(inspect(engine).get_table_names())
+
+    if VERSION_TABLE not in tables:
+        if tables:
+            raise SchemaError(
+                CODE_NO_VERSION,
+                "La base tiene tablas pero no tiene alembic_version: no se modifica.",
+            )
+        Base.metadata.create_all(engine)
+        _stamp_head(engine)
+        return engine
+
+    with engine.connect() as conn:
+        revisions = conn.execute(text(f"SELECT version_num FROM {VERSION_TABLE}")).scalars().all()
+    if list(revisions) != [SCHEMA_REVISION]:
+        found = ", ".join(revisions) or "ninguna"
+        raise SchemaError(
+            CODE_NOT_MIGRATED,
+            f"La base está en la revisión {found} y esta versión espera {SCHEMA_REVISION}: "
+            "no se modifica.",
+        )
     return engine
+
+
+def _stamp_head(engine: Engine) -> None:
+    """Crea la tabla de versión de Alembic y registra la cabeza en una base recién creada."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                f"CREATE TABLE {VERSION_TABLE} ("
+                "version_num VARCHAR(32) NOT NULL, "
+                f"CONSTRAINT {VERSION_TABLE}_pkc PRIMARY KEY (version_num))"
+            )
+        )
+        conn.execute(
+            text(f"INSERT INTO {VERSION_TABLE} (version_num) VALUES (:revision)"),
+            {"revision": SCHEMA_REVISION},
+        )
 
 
 def init_db() -> Engine:

@@ -84,10 +84,10 @@ def _seed_blockchain_transaction(session: Session) -> BlockchainTransaction:
         is_native_issuance=True,
     )
     wallet = Wallet(
+        alias="Cartera",
         address="0x2222222222222222222222222222222222222222",
         display_address="0x2222...2222",
-        chain_id=8453,
-        network="base",
+        is_active=True,
     )
     session.add_all([asset, token, wallet])
     session.flush()
@@ -353,11 +353,10 @@ def test_saldo_por_acto_y_red_soporta_multiples_activos_y_18_decimales(
         is_native_issuance=False,
     )
     wallet = Wallet(
+        alias="Cartera",
         address="0x" + "3" * 40,
         display_address="0x" + "3" * 40,
-        chain_id=1,
-        network="ethereum",
-        label="Otra red",
+        is_active=True,
     )
     session.add_all([otro, otro_token, wallet])
     session.flush()

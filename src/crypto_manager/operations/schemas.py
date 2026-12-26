@@ -7,7 +7,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator
 
 from crypto_manager.models.types import as_utc
 
@@ -222,3 +222,37 @@ class CashMovementUpdate(BaseModel):
     @classmethod
     def check_occurred_at(cls, value: datetime | None) -> datetime | None:
         return _utc_datetime(value)
+
+
+class WalletToken(BaseModel):
+    """Token que una cartera sigue: red y dirección del contrato verificado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    chain_id: StrictInt
+    contract_address: StrictStr
+
+
+class WalletCreate(BaseModel):
+    """Alta de cartera: alias, dirección, redes y tokens seguidos.
+
+    Las reglas de alias, dirección, redes y tokens las valida ``WalletRegistryService``
+    con códigos de dominio; aquí solo se rechazan tipos inválidos, como floats.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    alias: StrictStr
+    address: StrictStr
+    chain_ids: list[StrictInt]
+    tokens: list[WalletToken] = Field(default_factory=list)
+
+
+class WalletEdit(BaseModel):
+    """Edición de cartera: alias, redes y tokens; la dirección no se modifica."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    alias: StrictStr
+    chain_ids: list[StrictInt]
+    tokens: list[WalletToken] = Field(default_factory=list)

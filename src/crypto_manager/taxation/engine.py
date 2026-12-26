@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 class TaxEngine:
     """Motor fiscal (Fase 5).
 
-    Política CL-02 por defecto (`TAX_REPURCHASE_RULE=allow_loss`): las ventas a
+    Política por defecto (`TAX_REPURCHASE_RULE=allow_loss`): las ventas a
     pérdidas de criptoactivos computan la pérdida en el ejercicio de la entrega
     y una recompra posterior abre un lote nuevo con fecha y coste de recompra.
     Requiere operación real, a precio de mercado, trazable, documentada, con

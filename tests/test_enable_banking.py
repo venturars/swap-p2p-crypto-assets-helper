@@ -17,7 +17,13 @@ from sqlalchemy.orm import Session
 
 from crypto_manager.banking.enable_banking import EnableBankingProvider, build_jwt
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import AuditLog, BankAccount, BankTransaction, ImportBatch, SyncHistory
+from crypto_manager.models import (
+    AuditLog,
+    BankAccount,
+    BankTransaction,
+    ImportBatch,
+    SyncHistory,
+)
 
 
 class FakeResponse:
@@ -222,35 +228,3 @@ def test_sync_transactions_idempotente_y_auditable(
     assert session.scalars(select(ImportBatch)).first() is not None
     assert len(session.scalars(select(SyncHistory)).all()) >= 2
     assert len(session.scalars(select(AuditLog)).all()) >= 2
-
-
-def test_seed_default_wallets_idempotente(session: Session) -> None:
-    from crypto_manager.blockchain.wallets import seed_default_wallets
-
-    first = seed_default_wallets(session)
-    second = seed_default_wallets(session)
-    assert len(first) == len(second) == 4
-    assert {(w.chain_id, w.address) for w in second} == {
-        (8453, "0x99786fb0c8a42562f339a0675db82edd3415ab56"),
-        (8453, "0x3efbd6a1dabeb972920119b8411492d8bee765fe"),
-        (137, "0x99786fb0c8a42562f339a0675db82edd3415ab56"),
-        (137, "0x3efbd6a1dabeb972920119b8411492d8bee765fe"),
-    }
-    assert all(w.display_address.startswith("0x") and w.is_own_wallet for w in second)
-
-
-def test_seed_wallets_usa_direcciones_de_settings(
-    tmp_path, settings: Settings, session: Session
-) -> None:
-    from crypto_manager.blockchain.wallets import seed_default_wallets
-
-    custom = settings.model_copy(
-        update={
-            "own_wallet_addresses": "0x1111111111111111111111111111111111111111",
-            "initial_chain_ids": "8453",
-        }
-    )
-    wallets = seed_default_wallets(session, custom)
-    assert len(wallets) == 1
-    assert wallets[0].address == "0x1111111111111111111111111111111111111111"
-    assert wallets[0].chain_id == 8453

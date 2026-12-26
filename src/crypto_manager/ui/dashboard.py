@@ -105,7 +105,6 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         description="Tipo",
     )
     with session_scope() as session:
-        WalletService(session, settings).register_default_wallets()
         available_assets = [
             (asset.code, asset.id) for asset in AccountingService(session).list_assets()
         ]
@@ -570,8 +569,10 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     def on_wallet_sync(_: Any) -> None:
         def action() -> None:
             # Una sesión por red: cada lote y cada fallo se confirman dentro de WalletService.
-            # Un error de una red se muestra y no detiene las demás (RF-15).
-            for chain_id in settings.chain_ids():
+            # Un error de una red se muestra y no detiene las demás.
+            with session_scope() as session:
+                chain_ids = WalletService(session, settings).active_chain_ids()
+            for chain_id in chain_ids:
                 try:
                     with session_scope() as session:
                         outcome = WalletService(session, settings).sync_chain(chain_id)

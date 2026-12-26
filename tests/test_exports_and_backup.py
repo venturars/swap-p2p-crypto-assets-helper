@@ -247,11 +247,10 @@ def test_exportaciones_no_incluyen_contrapartes_onchain(
         is_native_issuance=True,
     )
     wallet = Wallet(
+        alias="Cartera",
         address="0x1111111111111111111111111111111111111111",
         display_address="0x1111...1111",
-        chain_id=8453,
-        network="base",
-        is_own_wallet=True,
+        is_active=True,
     )
     session.add_all([asset, token, wallet])
     session.flush()

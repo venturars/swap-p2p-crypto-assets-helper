@@ -11,13 +11,11 @@ from unittest.mock import MagicMock, call
 import pytest
 from requests import HTTPError, Response
 from sqlalchemy import inspect
-from sqlalchemy.orm import Session
 from web3.exceptions import ExtraDataLengthError
 
 from crypto_manager.blockchain import rpc as rpc_module
 from crypto_manager.blockchain.networks import get_network
 from crypto_manager.blockchain.rpc import RateLimiter, RetryPolicy, RpcClient
-from crypto_manager.blockchain.wallets import seed_default_wallets
 from crypto_manager.config import get_settings
 from crypto_manager.config.logging import RedactingFilter, configure_logging
 from crypto_manager.config.plan_lifecycle import (
@@ -465,12 +463,12 @@ def test_init_db_crea_esquema_en_la_base_configurada(settings: Settings) -> None
     assert settings.sqlite_path().is_file()
 
 
-def test_seed_default_wallets_rechaza_red_no_soportada(session: Session) -> None:
-    """Una cadena no registrada en NETWORKS se rechaza antes de escribir carteras."""
-    cfg = Settings(
-        _env_file=None,
-        initial_chain_ids="1",
-        own_wallet_addresses="0x1111111111111111111111111111111111111111",
-    )
-    with pytest.raises(ValueError, match="Red no soportada en configuración: chain_id=1"):
-        seed_default_wallets(session, cfg)
+def test_settings_sin_variables_de_siembra(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Escenario 3 y RNF-03: un .env antiguo con las variables de siembra no rompe la configuración."""
+    monkeypatch.setenv("OWN_WALLET_ADDRESSES", "0x1111111111111111111111111111111111111111")
+    monkeypatch.setenv("INITIAL_CHAIN_IDS", "8453")
+
+    cfg = Settings(_env_file=None)
+
+    for retirado in ("own_wallet_addresses", "initial_chain_ids", "wallet_addresses", "chain_ids"):
+        assert not hasattr(cfg, retirado), retirado

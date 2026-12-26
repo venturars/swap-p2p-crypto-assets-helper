@@ -19,6 +19,8 @@ from crypto_manager.models.entities import (
     TaxLot,
     Token,
     Wallet,
+    WalletNetwork,
+    WalletToken,
 )
 from crypto_manager.models.types import (
     ExactDecimal,
@@ -52,6 +54,8 @@ __all__ = [
     "TaxLot",
     "Token",
     "Wallet",
+    "WalletNetwork",
+    "WalletToken",
     "as_utc",
     "iso_utc",
     "json_serializer",
