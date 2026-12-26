@@ -25,6 +25,9 @@ PALETTE: dict[str, str] = {
     "text": "#1f2328",
     "muted": "#57606a",
     "row_alt": "#f6f8fa",
+    "primary_bg": "#ddf4ff",
+    "primary_text": "#0969da",
+    "neutral_bg": "#f6f8fa",
     "badge_network": "#ddf4ff",
     "badge_token": "#fbefff",
     "deactivate_bg": "#fff1f0",
@@ -160,10 +163,16 @@ CSS = f"""
 _BANNER_CLASSES = {"ok": "cm-banner-ok", "error": "cm-banner-error", "warning": "cm-banner-warning"}
 _BADGE_CLASSES = {"network": "cm-badge", "token": "cm-badge-token"}
 _BUTTON_COLORS = {
-    "primary": PALETTE["accent"],
-    "danger": PALETTE["error"],
-    "neutral": PALETTE["muted"],
+    "primary": PALETTE["primary_bg"],
+    "neutral": PALETTE["neutral_bg"],
     "deactivate": PALETTE["deactivate_bg"],
+    "danger": PALETTE["error"],
+}
+_BUTTON_TEXT_COLORS = {
+    "primary": PALETTE["primary_text"],
+    "neutral": PALETTE["muted"],
+    "deactivate": PALETTE["error"],
+    "danger": "#ffffff",
 }
 
 BUTTON_CLASS_DEACTIVATE = "cm-btn-deactivate"
@@ -236,9 +245,11 @@ def button_style(kind: str = "neutral") -> widgets.ButtonStyle:
     """Estilo de botón por intención: ``primary``, ``danger``, ``neutral`` o ``deactivate``."""
     if kind not in _BUTTON_COLORS:
         raise ValueError(f"Tipo de botón no soportado: {kind}")
-    if kind == "deactivate":
-        return widgets.ButtonStyle(button_color=_BUTTON_COLORS[kind], font_weight="600")
-    return widgets.ButtonStyle(button_color=_BUTTON_COLORS[kind])
+    return widgets.ButtonStyle(
+        button_color=_BUTTON_COLORS[kind],
+        text_color=_BUTTON_TEXT_COLORS[kind],
+        font_weight="600",
+    )
 
 
 __all__ = [

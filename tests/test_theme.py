@@ -77,10 +77,20 @@ def test_estilo_de_baja_y_layouts_compartidos() -> None:
     """«Dar de baja» se distingue de los otros botones y los campos comparten ancho de etiqueta."""
     estilo = theme.button_style("deactivate")
     assert estilo.button_color == theme.PALETTE["deactivate_bg"] == "#fff1f0"
+    assert estilo.text_color == theme.PALETTE["error"] == "#b42318"
     assert estilo.font_weight == "600"
-    assert theme.button_style("primary").button_color == theme.PALETTE["accent"]
-    assert theme.button_style("danger").button_color == theme.PALETTE["error"]
-    assert theme.button_style("neutral").button_color == theme.PALETTE["muted"]
+    primario = theme.button_style("primary")
+    assert primario.button_color == theme.PALETTE["primary_bg"] == "#ddf4ff"
+    assert primario.text_color == theme.PALETTE["primary_text"] == "#0969da"
+    assert primario.font_weight == "600"
+    peligro = theme.button_style("danger")
+    assert peligro.button_color == theme.PALETTE["error"] == "#b42318"
+    assert peligro.text_color == "#ffffff"
+    assert peligro.font_weight == "600"
+    neutral = theme.button_style("neutral")
+    assert neutral.button_color == theme.PALETTE["neutral_bg"] == "#f6f8fa"
+    assert neutral.text_color == theme.PALETTE["muted"] == "#57606a"
+    assert neutral.font_weight == "600"
     assert theme.BUTTON_CLASS_DEACTIVATE == "cm-btn-deactivate"
     assert theme.BUTTON_LAYOUT.width == "auto"
     assert theme.BUTTON_LAYOUT.min_width == "130px"

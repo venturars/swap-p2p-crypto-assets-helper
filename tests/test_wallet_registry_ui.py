@@ -473,8 +473,12 @@ def test_boton_de_baja_con_estilo_propio(settings: Settings) -> None:
     assert theme.BUTTON_CLASS_DEACTIVATE in baja._dom_classes
     assert "color: var(--cm-error);" in theme.CSS
     assert theme.PALETTE["error"] == "#b42318"
-    assert guardar.style.button_color == theme.PALETTE["accent"]
+    assert guardar.style.button_color == theme.PALETTE["primary_bg"] == "#ddf4ff"
+    assert guardar.style.text_color == theme.PALETTE["primary_text"] == "#0969da"
+    assert guardar.style.font_weight == "600"
     assert confirmar.style.button_color == theme.PALETTE["error"]
+    assert confirmar.style.text_color == "#ffffff"
+    assert confirmar.style.font_weight == "600"
     assert confirmar.layout.display == "none"
     for boton in (guardar, baja, confirmar, copiar):
         assert boton.layout.min_width == "130px"
