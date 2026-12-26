@@ -14,6 +14,9 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 | [docs/ERD.md](docs/ERD.md)                                 | Entidades, columnas, tipos Decimal, índices, FKs, constraints únicas y finalidad de datos personales.                       |
 | [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) | Fases 1 a 6, entregables, criterios de aceptación, tests y orden de implementación.                                 |
 | [docs/SECURITY.md](docs/SECURITY.md)                       | Seguridad local, Jupyter en loopback, documentos, secretos, borrado, respaldos y criterio RGPD/LOPDGDD orientativo. |
+| [docs/ai-act.md](docs/ai-act.md)                           | Clasificación orientativa frente al Reglamento de IA y sus huecos.                                                  |
+| [docs/dpia.md](docs/dpia.md)                               | Evaluación de impacto orientativa en protección de datos: tratamiento, riesgos, medidas y revisión.                 |
+| [docs/system-card.md](docs/system-card.md)                 | Ficha del sistema: descripción, uso previsto, datos, limitaciones y huecos.                                         |
 | [docs/tree.md](docs/tree.md)                               | Estructura del proyecto.                                                                                            |
 | [docs/status.md](docs/status.md)                           | Estado de las fases.                                                                                                |
 

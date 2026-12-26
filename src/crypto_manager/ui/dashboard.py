@@ -106,11 +106,13 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     )
     with session_scope() as session:
         WalletService(session, settings).register_default_wallets()
-        available_assets = AccountingService(session).list_assets()
+        available_assets = [
+            (asset.code, asset.id) for asset in AccountingService(session).list_assets()
+        ]
     op_date = widgets.DatePicker(description="Fecha", value=date.today())
     op_eur = widgets.Text(description="EUR", placeholder="0.00")
     op_asset = widgets.Dropdown(
-        options=[(asset.code, asset.id) for asset in available_assets] or [("Sin activos", None)],
+        options=available_assets or [("Sin activos", None)],
         description="Activo",
     )
     op_crypto = widgets.Text(description="Cantidad", placeholder="0.000000")
@@ -172,6 +174,12 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     btn_doc_delete = widgets.Button(description="Eliminar", button_style="danger")
     doc_out = widgets.Output()
     doc_list_html = widgets.HTML(value="<p>Sin documentos cargados.</p>")
+
+    # --- Wallets (solo lectura on-chain) ---
+    btn_wallet_refresh = widgets.Button(description="Actualizar")
+    btn_wallet_sync = widgets.Button(description="Sincronizar ahora", button_style="success")
+    wallet_out = widgets.Output()
+    wallet_html = widgets.HTML(value="<p>Pulsa Actualizar para cargar las carteras.</p>")
 
     # --- Banca (Open Banking AIS de solo lectura) ---
     btn_bank_status = widgets.Button(description="Estado AIS")
@@ -254,6 +262,78 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             f"{rows}</table>"
         )
 
+    def _render_wallets(session: Any) -> None:
+        data = WalletService(session, settings).overview()
+        if not data["wallets"]:
+            wallet_html.value = "<p>No hay carteras propias registradas.</p>"
+            return
+        wallet_rows = "".join(
+            "<tr>"
+            f"<td>{_esc(w['label'])}</td><td>{_esc(w['network'])}</td>"
+            f"<td>{_esc(w['address'])}</td></tr>"
+            for w in data["wallets"]
+        )
+        sync_rows = "".join(
+            "<tr>"
+            f"<td>{_esc(s['network'])}</td><td>{_esc(s['status'])}</td>"
+            f"<td>{_esc(s['start_date'] or '—')}</td>"
+            f"<td>{_esc(s['start_block'] if s['start_block'] is not None else '—')}</td>"
+            f"<td>{_esc(s['last_completed_block'] if s['last_completed_block'] is not None else '—')}</td>"
+            f"<td>{_esc(s['records_inserted'])} / {_esc(s['records_skipped'])}</td>"
+            f"<td>{_esc(s['finished_at'] or '—')}</td>"
+            f"<td>{_esc(s['error_summary'] or '')}</td></tr>"
+            for s in data["sync"]
+        )
+        balance_rows = "".join(
+            "<tr>"
+            f"<td>{_esc(b['asset'])}</td><td>{_esc(b['network'])}</td>"
+            f"<td>{_format_decimal(b['amount'], 6)}</td></tr>"
+            for b in data["balances"]
+        )
+        movement_rows = "".join(
+            "<tr>"
+            f"<td>{_esc(m['date'].strftime('%Y-%m-%d %H:%M'))}</td><td>{_esc(m['network'])}</td>"
+            f"<td>{_esc(m['wallet'])}</td><td>{_esc(m['direction'])}</td>"
+            f"<td>{_format_decimal(m['amount'], 6)}</td><td>{_esc(m['counterparty'])}</td>"
+            f"<td>{_esc(m['tx_hash'])}</td></tr>"
+            for m in data["movements"]
+        )
+        balances_html = (
+            "<table border='1' cellpadding='4'>"
+            "<tr><th>Activo</th><th>Red</th><th>Saldo</th></tr>"
+            f"{balance_rows}</table>"
+            if balance_rows
+            else "<p>Sin saldos: no hay movimientos sincronizados.</p>"
+        )
+        movements_html = (
+            "<table border='1' cellpadding='4'>"
+            "<tr><th>Fecha</th><th>Red</th><th>Cartera</th><th>Dirección</th><th>Importe</th>"
+            "<th>Contraparte</th><th>Hash de transacción</th></tr>"
+            f"{movement_rows}</table>"
+            if movement_rows
+            else "<p>Sin movimientos sincronizados. Pulsa Sincronizar ahora.</p>"
+        )
+        wallet_html.value = (
+            "<h4>Carteras propias</h4>"
+            "<table border='1' cellpadding='4'>"
+            "<tr><th>Etiqueta</th><th>Red</th><th>Dirección</th></tr>"
+            f"{wallet_rows}</table>"
+            "<h4>Estado de la última sincronización</h4>"
+            "<table border='1' cellpadding='4'>"
+            "<tr><th>Red</th><th>Estado</th><th>Fecha de inicio</th><th>Bloque inicial</th>"
+            "<th>Último bloque completado</th><th>Insertados / omitidos</th>"
+            "<th>Fin (Europe/Madrid)</th><th>Error</th></tr>"
+            f"{sync_rows}</table>"
+            "<h4>Saldos por activo y red</h4>"
+            f"{balances_html}"
+            "<h4>Movimientos recientes</h4>"
+            f"{movements_html}"
+        )
+
+    def refresh_wallets() -> None:
+        with session_scope() as session:
+            _render_wallets(session)
+
     def refresh() -> None:
         """Recalcula todas las vistas desde los servicios de dominio."""
         with session_scope() as session:
@@ -294,6 +374,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             _render_ops(session)
             _render_cash(session)
             _render_docs(session)
+            _render_wallets(session)
 
     def _run(action: Any, output: widgets.Output) -> None:
         try:
@@ -473,7 +554,37 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
         _run(action, doc_out)
 
+    def on_wallet_refresh(_: Any) -> None:
+        _run(refresh_wallets, wallet_out)
+
+    def _print_wallet_outcome(outcome: dict[str, Any]) -> None:
+        label = outcome.get("network", outcome.get("chain_id"))
+        line = f"{label}: {outcome['status']}"
+        if outcome.get("records_inserted") is not None:
+            inserted, skipped = outcome["records_inserted"], outcome["records_skipped"]
+            line += f" (insertados {inserted}, omitidos {skipped})"
+        if outcome.get("error_summary"):
+            line += f" · {outcome['error_summary']}"
+        print(line)
+
+    def on_wallet_sync(_: Any) -> None:
+        def action() -> None:
+            # Una sesión por red: cada lote y cada fallo se confirman dentro de WalletService.
+            # Un error de una red se muestra y no detiene las demás (RF-15).
+            for chain_id in settings.chain_ids():
+                try:
+                    with session_scope() as session:
+                        outcome = WalletService(session, settings).sync_chain(chain_id)
+                    _print_wallet_outcome(outcome)
+                except Exception as exc:
+                    print(f"{chain_id}: error · {redact_text(str(exc))}")
+                refresh_wallets()
+
+        _run(action, wallet_out)
+
     btn_refresh.on_click(on_refresh)
+    btn_wallet_refresh.on_click(on_wallet_refresh)
+    btn_wallet_sync.on_click(on_wallet_sync)
     btn_op_create.on_click(on_op_create)
     btn_op_fx.on_click(on_op_fx)
     btn_op_filter.on_click(on_op_filter)
@@ -572,11 +683,16 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         ],
         layout={"padding": "8px"},
     )
-    wallets_tab = _info_panel(
-        "Wallets",
-        "Fase 2",
-        "Direcciones propias registradas en Base y Polygon PoS. La sincronización de eventos "
-        "`Transfer` de USDC nativo llega en Fase 2; no se muestran datos simulados.",
+    wallets_tab = widgets.VBox(
+        [
+            _panel(
+                "Wallets (solo lectura, Base y Polygon PoS)",
+                widgets.HBox([btn_wallet_sync, btn_wallet_refresh]),
+                wallet_out,
+                wallet_html,
+            ),
+        ],
+        layout={"padding": "8px"},
     )
     cash_tab = widgets.VBox(
         [

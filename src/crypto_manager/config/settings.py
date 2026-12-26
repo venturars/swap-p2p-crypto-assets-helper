@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import re
+from datetime import date, datetime
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from crypto_manager.config.constants import DISPLAY_TZ
+from crypto_manager.config.constants import CHAIN_BASE, CHAIN_POLYGON, DISPLAY_TZ
+from crypto_manager.config.plan_lifecycle import project_root
 from crypto_manager.models.types import as_utc
 
 
@@ -18,7 +22,7 @@ class Settings(BaseSettings):
     """Configuración del entorno local; no imprime ni registra valores sensibles."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=project_root() / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -29,6 +33,9 @@ class Settings(BaseSettings):
     backup_dir: Path = Path("./backups")
     base_rpc_url: str = "https://mainnet.base.org"
     polygon_rpc_url: str = "https://polygon.drpc.org"
+    rpc_max_block_range: int = 10000
+    base_rpc_max_block_range: int | None = None
+    polygon_rpc_max_block_range: int | None = None
     sync_on_startup: bool = True
     log_level: str = "INFO"
     display_timezone: str = DISPLAY_TZ
@@ -58,11 +65,68 @@ class Settings(BaseSettings):
     )
     initial_chain_ids: str = "8453,137"
 
+    # Fecha de inicio de la sincronización on-chain (AAAA-MM-DD, 00:00 UTC). Texto tal cual:
+    # se valida con sync_start_date() al sincronizar, para que el arranque no dependa de ella.
+    chain_sync_start_date: str | None = None
+
+    @field_validator("chain_sync_start_date", mode="before")
+    @classmethod
+    def _start_date_as_text(cls, value: Any) -> Any:
+        """Acepta un date de Python, guarda texto AAAA-MM-DD y trata la cadena vacía como ausente."""
+        if isinstance(value, date):
+            return value.isoformat()
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def _anchor_sqlite_url(cls, value: str) -> str:
+        """Ancla las rutas SQLite relativas a la raíz, no al cwd del cuaderno."""
+        if not value.startswith("sqlite:///") or value.startswith("sqlite:////"):
+            return value
+        raw = value.removeprefix("sqlite:///")
+        path, sep, suffix = raw.partition("?")
+        if path == ":memory:" or path.startswith("/"):
+            return value
+        return f"sqlite:///{project_root() / path}{sep}{suffix}"
+
+    @field_validator("documents_dir", "backup_dir", mode="after")
+    @classmethod
+    def _anchor_local_dir(cls, value: Path) -> Path:
+        """Ancla los directorios relativos a la raíz del proyecto."""
+        return value if value.is_absolute() else project_root() / value
+
+    def sync_start_date(self) -> date:
+        """Devuelve la fecha de inicio validada. Lanza ValueError si falta o no es válida."""
+        raw = self.chain_sync_start_date
+        if isinstance(raw, date):
+            return raw
+        text = (raw or "").strip()
+        if not text:
+            raise ValueError(
+                "CHAIN_SYNC_START_DATE no está definida; la sincronización no se ejecuta"
+            )
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            raise ValueError("CHAIN_SYNC_START_DATE debe tener el formato AAAA-MM-DD")
+        try:
+            return date.fromisoformat(text)
+        except ValueError as exc:
+            raise ValueError("CHAIN_SYNC_START_DATE no es una fecha válida") from exc
+
     def wallet_addresses(self) -> tuple[str, ...]:
         return tuple(a.strip() for a in self.own_wallet_addresses.split(",") if a.strip())
 
     def chain_ids(self) -> tuple[int, ...]:
         return tuple(int(c.strip()) for c in self.initial_chain_ids.split(",") if c.strip())
+
+    def max_block_range_for(self, chain_id: int) -> int:
+        """Límite de bloques por lote de eth_getLogs para la red indicada."""
+        override = {
+            CHAIN_BASE: self.base_rpc_max_block_range,
+            CHAIN_POLYGON: self.polygon_rpc_max_block_range,
+        }.get(chain_id)
+        return override if override is not None else self.rpc_max_block_range
 
     def allowed_extensions(self) -> frozenset[str]:
         """Extensiones permitidas normalizadas en minúsculas con punto inicial."""

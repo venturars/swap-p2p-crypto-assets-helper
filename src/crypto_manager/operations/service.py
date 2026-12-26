@@ -22,7 +22,7 @@ from crypto_manager.models import (
     Wallet,
 )
 from crypto_manager.models.types import as_utc
-from crypto_manager.operations.errors import NotFoundError
+from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import (
     CashMovementCreate,
     CashMovementUpdate,
@@ -248,6 +248,7 @@ class AccountingService:
                 Asset.code,
                 BlockchainTransaction.chain_id,
                 BlockchainTransaction.direction,
+                BlockchainTransaction.to_address,
                 BlockchainTransaction.amount,
             )
             .join(BlockchainTransaction, BlockchainTransaction.asset_id == Asset.id)
@@ -258,8 +259,22 @@ class AccountingService:
                 Wallet.is_own_wallet.is_(True),
             )
         ).all()
+        own_wallets = {
+            (chain_id, address)
+            for chain_id, address in self.session.execute(
+                select(Wallet.chain_id, Wallet.address).where(Wallet.is_own_wallet.is_(True))
+            ).all()
+        }
         balances: dict[str, dict[int, Decimal]] = {}
-        for code, chain_id, direction, amount in rows:
+        for code, chain_id, direction, to_address, amount in rows:
+            # Un envío entre carteras propias no cambia el saldo agregado:
+            # se guarda una sola fila outgoing y no se descuenta aquí.
+            if (
+                direction == "outgoing"
+                and to_address is not None
+                and (chain_id, to_address.lower()) in own_wallets
+            ):
+                continue
             by_chain = balances.setdefault(code, {})
             value = Decimal(amount)
             by_chain[chain_id] = by_chain.get(chain_id, Decimal(0)) + (
@@ -356,3 +371,160 @@ class WalletService:
         from crypto_manager.blockchain.wallets import seed_default_wallets
 
         return len(seed_default_wallets(self.session, self.settings))
+
+    def sync_chain(self, chain_id: int) -> dict[str, Any]:
+        """Sincroniza una red con su RPC configurado y devuelve el resultado saneado.
+
+        Los errores de configuración (red no soportada, fecha ausente o posterior al último
+        bloque) salen como ``DomainError`` de validación. Un fallo del RPC queda registrado
+        en ``sync_history`` y se devuelve con ``status = failed``.
+        """
+        from crypto_manager.blockchain.networks import get_network
+        from crypto_manager.blockchain.rpc import RpcClient
+        from crypto_manager.blockchain.sync import sync_chain as run_sync
+        from crypto_manager.config.logging import redact_text
+        from crypto_manager.config.settings import get_settings
+
+        settings = self.settings or get_settings()
+        try:
+            network = get_network(chain_id)
+            rpc_url = getattr(settings, network.rpc_env_var.lower())
+            rpc = RpcClient(
+                network=network,
+                rpc_url=rpc_url,
+                max_block_range=settings.max_block_range_for(chain_id),
+            )
+            result = run_sync(
+                self.session,
+                settings,
+                rpc,
+                chain_id,
+                on_batch_committed=self.session.commit,
+            )
+        except ValueError as exc:
+            raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
+        return {
+            "chain_id": chain_id,
+            "network": network.name,
+            "status": result.status,
+            "start_block": result.start_block,
+            "end_block": result.end_block,
+            "records_inserted": result.records_inserted,
+            "records_skipped": result.records_skipped,
+            "error_summary": result.error_summary,
+        }
+
+    def sync_all(self) -> list[dict[str, Any]]:
+        """Sincroniza las redes configuradas; un error de configuración no detiene las demás."""
+        from crypto_manager.config.settings import get_settings
+
+        settings = self.settings or get_settings()
+        outcomes: list[dict[str, Any]] = []
+        for chain_id in settings.chain_ids():
+            try:
+                outcomes.append(self.sync_chain(chain_id))
+            except DomainError as exc:
+                outcomes.append(
+                    {"chain_id": chain_id, "status": "failed", "error_summary": exc.message}
+                )
+        return outcomes
+
+    def overview(self, limit: int = 200) -> dict[str, Any]:
+        """Datos de la pestaña Wallets: carteras, estado de sincronización, saldos y movimientos.
+
+        Las direcciones de contraparte solo salen a la aplicación local para mostrarlas; no se
+        incluye ``raw_payload``.
+        """
+        from crypto_manager.blockchain.networks import NETWORKS
+        from crypto_manager.config.settings import get_settings
+
+        settings = self.settings or get_settings()
+
+        def network_name(chain_id: int) -> str:
+            return NETWORKS[chain_id].name if chain_id in NETWORKS else str(chain_id)
+
+        wallets = self.session.scalars(
+            select(Wallet)
+            .where(Wallet.is_own_wallet.is_(True))
+            .order_by(Wallet.chain_id, Wallet.id)
+        ).all()
+        wallet_rows = [
+            {
+                "label": wallet.label or "",
+                "network": wallet.network,
+                "chain_id": wallet.chain_id,
+                "address": wallet.display_address,
+            }
+            for wallet in wallets
+        ]
+
+        sync_rows: list[dict[str, Any]] = []
+        for chain_id in settings.chain_ids():
+            if chain_id not in NETWORKS:
+                continue
+            name = network_name(chain_id)
+            last = self.session.scalars(
+                select(SyncHistory)
+                .where(SyncHistory.source_type == "blockchain", SyncHistory.target == name)
+                .order_by(SyncHistory.id.desc())
+                .limit(1)
+            ).first()
+            checkpoint = (
+                last.checkpoint if last is not None and isinstance(last.checkpoint, dict) else {}
+            )
+            sync_rows.append(
+                {
+                    "network": name,
+                    "chain_id": chain_id,
+                    "status": last.status if last is not None else "not_run",
+                    "start_block": last.start_block if last is not None else None,
+                    "end_block": last.end_block if last is not None else None,
+                    "start_date": checkpoint.get("start_date"),
+                    "last_completed_block": checkpoint.get("last_completed_block"),
+                    "records_inserted": last.records_inserted if last is not None else 0,
+                    "records_skipped": last.records_skipped if last is not None else 0,
+                    "finished_at": (
+                        settings.display_dt(last.finished_at)
+                        if last is not None and last.finished_at is not None
+                        else None
+                    ),
+                    "error_summary": last.error_summary if last is not None else None,
+                }
+            )
+
+        crypto_balances = AccountingService(self.session).dashboard_summary()["crypto_balances"]
+        balance_rows = [
+            {
+                "asset": code,
+                "chain_id": chain_id,
+                "network": network_name(chain_id),
+                "amount": amount,
+            }
+            for code, info in crypto_balances.items()
+            for chain_id, amount in info["by_chain"].items()
+        ]
+
+        transactions = self.session.scalars(
+            select(BlockchainTransaction)
+            .order_by(BlockchainTransaction.block_timestamp.desc(), BlockchainTransaction.id.desc())
+            .limit(limit)
+        ).all()
+        movement_rows = [
+            {
+                "date": settings.display_dt(tx.block_timestamp),
+                "network": network_name(tx.chain_id),
+                "wallet": tx.wallet.label or tx.wallet.display_address,
+                "direction": tx.direction,
+                "amount": tx.amount,
+                "counterparty": tx.to_address if tx.direction == "outgoing" else tx.from_address,
+                "tx_hash": tx.tx_hash,
+            }
+            for tx in transactions
+        ]
+
+        return {
+            "wallets": wallet_rows,
+            "sync": sync_rows,
+            "balances": balance_rows,
+            "movements": movement_rows,
+        }

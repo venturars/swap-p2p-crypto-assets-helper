@@ -20,7 +20,7 @@ uv run python -m crypto_manager.ui.launcher
 
 El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab (abre directamente `dashboard.ipynb`) **solo en `127.0.0.1`**, lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador. El tablero de trabajo es `src/crypto_manager/ui/dashboard.ipynb`.
 
-La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, fuera del control de versiones y con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado para futuras sincronizaciones y hoy no activa ninguna tarea.
+La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, fuera del control de versiones y con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado y hoy no activa ninguna tarea; la sincronización on-chain se lanza desde la pestaña Wallets.
 
 ## Configuración en `.env`
 
@@ -31,6 +31,8 @@ La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` 
 | `DEFAULT_COMMISSION_PCT` | Comisión global por defecto (`0.025` = 2,5 %), sustituible por operación. |
 | `FX_API_BASE_URL`, `FX_RATE_SOURCE`, `FX_RATE_PROVIDER` | Tipos EUR/USD de Frankfurter/BCE, gratuitos y sin clave; se cachean en `exchange_rates`. |
 | `OWN_WALLET_ADDRESSES`, `INITIAL_CHAIN_IDS` | Direcciones públicas propias y redes iniciales (`8453`, `137`), editables sin tocar código. |
+| `CHAIN_SYNC_START_DATE` | Fecha de inicio de la sincronización on-chain en formato `AAAA-MM-DD`. Sin valor por defecto: si falta o está mal formada, la sincronización no se ejecuta y se informa al lanzarla. |
+| `BASE_RPC_URL`, `POLYGON_RPC_URL` | Endpoints RPC de solo lectura de Base y Polygon PoS; se pueden cambiar por otro público o por un nodo local. |
 | `ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY_PATH`, `ENABLEBANKING_REDIRECT_URL` | Lectura AIS autónoma de Revolut (opcional; ver abajo). La clave RSA queda fuera del repositorio. |
 | `TAX_REPURCHASE_RULE` | `allow_loss` (por defecto) o `defer_loss`; política fiscal de recompra con pérdidas. |
 
@@ -50,10 +52,10 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 - **Operaciones y efectivo**: alta, filtros, corrección auditada (`before`/`after`), importes `Decimal`, saldo de caja.
 - **Documentos**: subida validada (extensión, tamaño, cabecera mágica), SHA-256, nombre interno único, vista previa/descarga, baja con confirmación explícita.
 - **Banca**: `EnableBankingProvider` de solo lectura con JWT RS256, paginación, idempotencia por huella y `audit_log`; contrato `BankProvider` preparado para otros proveedores.
-- **Carteras**: dos direcciones propias registradas en Base y Polygon PoS, configurables en `.env`.
+- **Carteras**: dos direcciones propias registradas en Base y Polygon PoS, configurables en `.env`. La sincronización lee en solo lectura los eventos `Transfer` de USDC desde `CHAIN_SYNC_START_DATE`, de forma histórica e incremental, con puntos de control confirmados por lote y por red, y la pestaña Wallets con datos reales. Un envío entre carteras propias se guarda una sola vez y no altera los saldos. No firma ni envía transacciones.
 - **Valoración**: tipo EUR/USD de Frankfurter (BCE) cacheado con fecha y fuente, comisión global 2,5 % o individual por operación, cálculo exacto en `Decimal`.
 - **Respaldos y exportación**: copia ZIP verificada por manifiesto SHA-256 de BD y documentos, restauración con confirmación, exportación CSV/XLSX.
-- **Calidad**: 99 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
+- **Calidad**: 228 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
 
 El estado detallado por fase está en [docs/status.md](docs/status.md).
 
@@ -63,7 +65,7 @@ El estado detallado por fase está en [docs/status.md](docs/status.md).
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 99 tests
+uv run pytest                  # 228 tests
 uv run alembic upgrade head    # 4 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```

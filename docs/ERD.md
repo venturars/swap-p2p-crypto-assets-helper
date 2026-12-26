@@ -4,7 +4,7 @@ El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` 
 
 ## Diagrama Mermaid
 
-El diagrama refleja las 17 tablas tras las cuatro migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. Algunas tablas (`import_batches`, `bank_transactions`, `sync_history`, `wallets`, `blockchain_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 2 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
+El diagrama refleja las 17 tablas tras las cuatro migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `wallets`, `blockchain_transactions` y `sync_history` tienen escritura desde la sincronización on-chain (Fase 2, implementada). Algunas tablas (`import_batches`, `bank_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 3 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
 
 ```mermaid
 erDiagram
@@ -442,6 +442,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 - Única: `uq_bctx_chain_hash_log (chain_id, tx_hash, log_index)`.
 - Índices: `ix_bctx_chain_block (chain_id, block_number)`, `ix_bctx_wallet_id`, `ix_bctx_block_timestamp`.
 - Checks: `ck_blockchain_transactions_amount_non_negative (amount >= 0)`, `ck_blockchain_transactions_direction_valid`.
+- Escritura: Fase 2. Una transferencia entre carteras propias se guarda una sola vez, como `outgoing`, y queda fuera de los saldos.
 
 ### 11. `documents`
 
@@ -530,7 +531,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 | `finished_at` | `UTCDateTime` | nullable |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
-La tabla existe desde la migración inicial; la escritura de ejecuciones de sincronización pertenece a la fase 2 (blockchain) y la fase 3 (banca).
+La tabla existe desde la migración inicial. La sincronización on-chain (Fase 2, implementada) escribe una fila por ejecución de red: en `checkpoint` guarda `start_date` (fecha de la primera resolución, que no cambia al modificar la configuración) y `last_completed_block` (último bloque completado, desde el que se reanuda). La escritura de banca corresponde a la Fase 3, pendiente.
 
 ### 15. `audit_log`
 
@@ -606,8 +607,9 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 | `bank_transactions` | `counterparty_name`, `counterparty_iban_masked`, `description`, `reference`, `raw_payload`, `source_file` | Conservar el payload y la referencia original de los movimientos importados de Revolut (importación prevista para la Fase 3). | `raw_payload` y el fichero original se conservan sin sobrescritura; no hay borrado automático. |
 | `documents` | `original_filename`, `description`, `storage_path`, `sha256` | Asociar justificantes a operaciones y verificar su integridad. | Fichero `0600` en `private_documents/`; baja solo con `confirm_delete=True` y asiento en `audit_log`. |
 | `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos; sin asientos de bloqueo ni exportación hoy. |
-| `wallets` | `address`, `display_address`, `label` | Identificar direcciones propias para la sincronización prevista de la Fase 2. | Permanece mientras la dirección esté configurada; no guarda claves privadas. |
+| `wallets` | `address`, `display_address`, `label` | Identificar direcciones propias para la sincronización on-chain (Fase 2). | Permanece mientras la dirección esté configurada; no guarda claves privadas. |
 | `bank_accounts` | `name`, `iban_last4`, `external_account_id` | Identificar la cuenta propia de Revolut en importaciones futuras sin guardar el IBAN completo. | Permanece mientras la cuenta esté activa; no hay borrado automático. |
 | `payments` | `reference`, `external_payment_id` | Relacionar pagos con movimientos de banca o efectivo y trazar su referencia externa (uso previsto de Fase 4). | Permanece mientras exista la operación vinculada; sin borrado automático. |
 | `import_batches` | `source_file`, `summary_json` | Registrar el origen y el resumen de cada lote importado (uso previsto de Fase 3). | Permanece como traza de importación; sin borrado automático. |
-| `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (uso previsto de Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático. |
+| `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático. |
+| `blockchain_transactions` | `from_address`, `to_address`, `raw_payload` | Registrar transferencias ERC-20 de las carteras propias para la trazabilidad fiscal (Fase 2). | Permanece como traza on-chain local; los datos de contraparte no entran en exportaciones (RNF-08); sin borrado automático. |

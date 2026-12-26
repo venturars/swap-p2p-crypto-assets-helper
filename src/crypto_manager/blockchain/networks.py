@@ -26,6 +26,7 @@ class NetworkConfig:
     rpc_env_var: str
     default_rpc_url: str
     explorer: str
+    poa: bool = False
 
 
 NETWORKS: dict[int, NetworkConfig] = {
@@ -42,6 +43,7 @@ NETWORKS: dict[int, NetworkConfig] = {
         rpc_env_var="POLYGON_RPC_URL",
         default_rpc_url="https://polygon.drpc.org",
         explorer="https://polygonscan.com",
+        poa=True,
     ),
 }
 

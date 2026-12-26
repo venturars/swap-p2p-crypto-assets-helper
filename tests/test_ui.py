@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import ipywidgets as widgets
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -65,6 +66,21 @@ def test_build_dashboard_devuelve_tab_con_8_pestanas_y_controles(
     assert any(isinstance(w, widgets.FileUpload) for w in all_widgets)
     assert any(isinstance(w, widgets.Checkbox) for w in all_widgets)
     assert callable(getattr(tab, "refresh", None))
+
+
+def test_build_dashboard_con_activos_sincronizados_no_falla(
+    settings: Settings, session: Session
+) -> None:
+    from crypto_manager.blockchain.networks import contracts_for_chain
+    from crypto_manager.blockchain.sync import ensure_chain_token
+
+    ensure_chain_token(session, 8453, next(iter(contracts_for_chain(8453))))
+    ensure_chain_token(session, 137, next(iter(contracts_for_chain(137))))
+    session.commit()
+
+    tab = build_dashboard(settings)
+    dropdown = _by_description(tab, widgets.Dropdown, "Activo")
+    assert {label for label, _ in dropdown.options} >= {"USDC_BASE", "USDC_POLYGON"}
 
 
 def test_callbacks_actualizacion_funcionan_con_bd_temporal(
@@ -139,3 +155,134 @@ def test_show_dashboard_devuelve_tab(settings: Settings) -> None:
     tab = show_dashboard(settings)
     assert isinstance(tab, widgets.Tab)
     assert len(tab.children) == 8
+
+
+class _FakeRpc:
+    """RPC en memoria con un único Transfer entrante de 1,5 USDC en el bloque 60."""
+
+    url = "https://rpc.example.test"
+    max_block_range = 10000
+
+    def block_number(self) -> int:
+        return 100
+
+    def block_timestamp(self, number: int) -> int:
+        return int(datetime(2026, 1, 1, tzinfo=UTC).timestamp()) + number * 1800
+
+    def get_logs(self, *, topics: list[Any], **_: Any) -> list[dict[str, Any]]:
+        if topics[1] is not None:  # solo la consulta de entrantes devuelve el Transfer
+            return []
+        return [
+            {
+                "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x" + "0" * 24 + "9999999999999999999999999999999999999999",
+                    "0x" + "0" * 24 + "1111111111111111111111111111111111111111",
+                ],
+                "data": "0x" + format(1_500_000, "064x"),
+                "blockNumber": 60,
+                "transactionHash": "0x" + "cd" * 32,
+                "logIndex": 0,
+            }
+        ]
+
+
+def test_pestana_wallets_muestra_movimientos_sincronizados(
+    settings: Settings, session: Session
+) -> None:
+    """Sin movimientos, la pestaña Wallets muestra su estado vacío; con ellos, los lista."""
+    from datetime import date
+
+    from crypto_manager.blockchain.sync import sync_chain
+
+    cfg = settings.model_copy(
+        update={
+            "chain_sync_start_date": date(2026, 1, 2),
+            "own_wallet_addresses": "0x1111111111111111111111111111111111111111",
+        }
+    )
+    tab = build_dashboard(cfg)
+    tab.refresh()
+    html_vacio = " ".join(w.value for w in _walk(tab) if isinstance(w, widgets.HTML))
+    assert "Sin movimientos sincronizados" in html_vacio
+    assert "0x1111111111111111111111111111111111111111" in html_vacio.lower()
+
+    sync_chain(session, cfg, _FakeRpc(), 8453)  # type: ignore[arg-type]
+    session.commit()
+
+    tab.refresh()
+    html = " ".join(w.value for w in _walk(tab) if isinstance(w, widgets.HTML))
+    assert "Movimientos recientes" in html
+    assert "Sin movimientos sincronizados" not in html
+    assert "1.500000" in html
+    assert "0x9999999999999999999999999999999999999999" in html
+
+
+def test_sincronizar_continua_con_la_red_siguiente_tras_un_error(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """RF-15 y escenario 9: el error de la primera red se muestra y la segunda se sincroniza."""
+    from crypto_manager.operations import errors
+    from crypto_manager.operations.service import WalletService
+    from crypto_manager.ui import dashboard
+
+    cadenas = settings.chain_ids()
+    primera, segunda = cadenas[0], cadenas[1]
+    sincronizadas: list[int] = []
+
+    class _Falla(WalletService):
+        def sync_chain(self, chain_id: int) -> dict[str, Any]:
+            sincronizadas.append(chain_id)
+            if chain_id == primera:
+                raise errors.DomainError("CHAIN_SYNC_START_DATE no es válida")
+            return {
+                "chain_id": chain_id,
+                "network": "red-b",
+                "status": "completed",
+                "records_inserted": 3,
+                "records_skipped": 1,
+            }
+
+    monkeypatch.setattr(dashboard, "WalletService", _Falla)
+    tab = build_dashboard(settings)
+    _button(tab, "Sincronizar ahora").click()
+
+    assert sincronizadas == [primera, segunda]
+    salida = capsys.readouterr().out
+    assert "CHAIN_SYNC_START_DATE no es válida" in salida
+    assert "red-b: completed (insertados 3, omitidos 1)" in salida
+
+
+def test_sincronizar_refresca_la_pestana_wallets(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 9 y RF-15: la pestaña Wallets se reconstruye tras cada red, también tras un error."""
+    from crypto_manager.operations import errors
+    from crypto_manager.operations.service import WalletService
+    from crypto_manager.ui import dashboard
+
+    cadenas = settings.chain_ids()
+    primera = cadenas[0]
+    eventos: list[tuple[str, int | None]] = []
+
+    class _Registra(WalletService):
+        def sync_chain(self, chain_id: int) -> dict[str, Any]:
+            eventos.append(("sync", chain_id))
+            if chain_id == primera:
+                raise errors.DomainError("configuración no válida")
+            return {"chain_id": chain_id, "status": "completed"}
+
+        def overview(self, limit: int = 200) -> dict[str, Any]:
+            eventos.append(("overview", None))
+            return super().overview(limit)
+
+    monkeypatch.setattr(dashboard, "WalletService", _Registra)
+    tab = build_dashboard(settings)
+    eventos.clear()
+    _button(tab, "Sincronizar ahora").click()
+
+    esperado: list[tuple[str, int | None]] = []
+    for chain_id in cadenas:
+        esperado += [("sync", chain_id), ("overview", None)]
+    assert eventos == esperado

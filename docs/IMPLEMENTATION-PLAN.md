@@ -1,6 +1,6 @@
 # Plan de implementación
 
-La implementación consta de seis fases. La Fase 1 está implementada y verificada sobre `staging`; las fases 2 a 6 son trabajo pendiente y sus entregables se describen en futuro. El orden responde a una regla: primero el almacén y la interfaz mínima, después las entradas de datos, luego la conciliación y por último el cálculo fiscal.
+La implementación consta de seis fases. Las fases 1 y 2 están implementadas y verificadas sobre `staging`; las fases 3 a 6 son trabajo pendiente y sus entregables se describen en futuro. El orden responde a una regla: primero el almacén y la interfaz mínima, después las entradas de datos, luego la conciliación y por último el cálculo fiscal.
 
 ## Fase 1 — Fundación y notebook funcional (implementada y verificada)
 
@@ -18,29 +18,41 @@ La implementación consta de seis fases. La Fase 1 está implementada y verifica
 **Verificación realizada**
 
 - `uv run alembic upgrade head` crea el esquema sobre una base limpia sin `-c`.
-- `uv run pytest`: 99 tests en verde (configuración, 17 tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
+- `uv run pytest`: 99 tests en verde al cerrar la fase; la suite actual tiene 228 tests (configuración, 17 tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
 - `uv run lint-imports`: 2 contratos kept, 0 broken.
 - `src/crypto_manager/ui/dashboard.ipynb` ejecutable en `127.0.0.1` con token.
 
-**Pendiente de fases posteriores:** importación bancaria y escrituras en `import_batches`/`bank_transactions`/`sync_history` (Fase 3), sincronización on-chain y `wallets`/`blockchain_transactions` (Fase 2), motor de conciliación (Fase 4), cálculo de `tax_lots`/`tax_events` y tipos de cambio (Fase 5), y bloqueo RGPD, cifrado de copias, `PRAGMA integrity_check` y mapeo de `code` en la UI (Fase 6).
+**Pendiente de fases posteriores:** importación bancaria y escrituras en `import_batches`/`bank_transactions` y en la parte bancaria de `sync_history` (Fase 3), motor de conciliación (Fase 4), cálculo de `tax_lots`/`tax_events` y tipos de cambio (Fase 5), y bloqueo RGPD, cifrado de copias, `PRAGMA integrity_check` y mapeo de `code` en la UI (Fase 6).
 
-## Fase 2 — Blockchain (pendiente)
+## Fase 2 — Blockchain (implementada y verificada)
 
-**Objetivo.** Registrar carteras propias y eventos `Transfer` de contratos ERC-20 configurados mediante RPC público de solo lectura.
+**Objetivo.** Registrar carteras propias y leer eventos `Transfer` de contratos ERC-20 configurados mediante RPC de solo lectura.
 
-**Entregables previstos**
+**Entregables reales**
 
-- Registro y validación de `wallets` y `tokens` a partir de `config/constants.py` (Base 8453, `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`; Polygon 137, `0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359`), rechazando USDbC y contratos no nativos.
-- Cliente `blockchain/rpc.py` con Web3.py sobre HTTP, timeout, reintentos acotados, `eth_getLogs` del evento `Transfer` y lotes de bloques.
-- Escritura de `blockchain_transactions` (con `raw_payload`, `confirmation_status`, `reorged_at`) y `sync_history` (con `checkpoint`, `start_block`, `end_block`); uso futuro de `SYNC_ON_STARTUP`.
-- Pestaña Wallets del tablero con datos reales.
+- Registro de `wallets` y `tokens` a partir de `VERIFIED_CONTRACTS` en `config/constants.py` (Base 8453 y Polygon 137), con `validate_contract` en `blockchain/networks.py`, que rechaza los contratos que no están en el registro.
+- `blockchain/rpc.py` (`RpcClient`): Web3.py sobre HTTP, timeout, reintentos acotados (`RetryPolicy`), límite de llamadas (`RateLimiter`), `chain_id`, `block_number`, `block_timestamp` y `get_logs` del evento `Transfer`, sin métodos de escritura.
+- `blockchain/transfers.py`: decodificación de `Transfer` y conversión de `uint256` a `Decimal` con los decimales del token.
+- `blockchain/sync.py`: resolución del bloque de inicio a partir de `CHAIN_SYNC_START_DATE` (primer bloque igual o posterior a la fecha), lotes de bloques, escritura de `blockchain_transactions` y `sync_history` (`checkpoint` con `start_date` y `last_completed_block`, `start_block`, `end_block`), y reanudación desde el último bloque completado.
+- `CHAIN_SYNC_START_DATE` sin valor por defecto: `Settings` acepta el texto y `sync_start_date` valida el formato al sincronizar, no al cargar la configuración. `checkpoint.start_date` conserva la fecha de la primera resolución.
+- `WalletService.sync_chain`, `sync_all` y `overview`, y pestaña Wallets del tablero con datos reales y botón de sincronización.
+- Un evento entre carteras propias se guarda como una sola fila `outgoing` y queda fuera de los saldos.
 
 **Criterios de aceptación**
 
 - La sincronización respeta la unicidad `(chain_id, tx_hash, log_index)`, convierte `uint256` de 6 decimales a `Decimal` y reanuda desde el último bloque completado.
-- Sin firma, sin `eth_sendRawTransaction` y sin claves privadas; ante fallo del RPC se registra `error_summary` saneado y se permite configurar otro endpoint público o un nodo local.
+- Sin firma, sin `eth_sendRawTransaction` y sin claves privadas. Ante un fallo del RPC se registra `error_summary` saneado y la ejecución queda como fallida; el endpoint es configurable (`BASE_RPC_URL`, `POLYGON_RPC_URL`).
 
-**Tests previstos:** decodificación de `Transfer`, reanudación y errores con dobles del cliente RPC, e integración sobre JSON-RPC simulado sin red pública.
+**Límites declarados**
+
+- Confirmación por lote (CB-06): cada lote completado queda confirmado y visible desde otro proceso en `sync_history`. Un fallo o un corte solo pierde el lote en curso, y la reanudación parte de `last_completed_block + 1` sin duplicar filas. `sync_chain` confirma mediante un callback inyectado por `WalletService`.
+- Sin detección de reorganizaciones: los eventos se guardan con `confirmation_status` `confirmed` y `reorged_at` vacío.
+- `SYNC_ON_STARTUP` sigue reservada y no activa ninguna tarea.
+
+**Verificación realizada**
+
+- `uv run pytest`: 228 tests en verde, con los de decodificación de `Transfer`, reanudación, errores del RPC y saldos internos con dobles del cliente RPC, sin red pública.
+- `uv run lint-imports`, `uv run ruff check .`, `uv run ruff format --check .` y `uv run alembic check` en verde.
 
 ## Fase 3 — Banca (pendiente)
 

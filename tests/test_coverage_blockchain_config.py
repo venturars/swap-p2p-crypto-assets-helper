@@ -9,8 +9,10 @@ from pathlib import Path
 from unittest.mock import MagicMock, call
 
 import pytest
+from requests import HTTPError, Response
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
+from web3.exceptions import ExtraDataLengthError
 
 from crypto_manager.blockchain import rpc as rpc_module
 from crypto_manager.blockchain.networks import get_network
@@ -91,6 +93,94 @@ def test_rpc_client_url_y_creacion_diferida_de_w3(monkeypatch: pytest.MonkeyPatc
         network.default_rpc_url, request_kwargs={"timeout": 12}
     )
     assert RpcClient(network=network, rpc_url="https://rpc.local").url == "https://rpc.local"
+
+
+def test_rpc_client_inyecta_middleware_poa_en_polygon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Polygon PoS necesita ExtraDataToPOAMiddleware en la capa 0 del onion."""
+    from web3.middleware import ExtraDataToPOAMiddleware
+
+    web3_cls = MagicMock(name="Web3")
+    monkeypatch.setattr("web3.Web3", web3_cls)
+    client = RpcClient(network=get_network(137))
+    _ = client.w3
+    web3_cls.return_value.middleware_onion.inject.assert_called_once_with(
+        ExtraDataToPOAMiddleware, layer=0
+    )
+
+
+def test_rpc_client_no_reintenta_errores_deterministas(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un error PoA o HTTP 4xx no se reintenta; 429 y 5xx sí."""
+    monkeypatch.setattr(rpc_module.time, "sleep", lambda _seconds: None)
+    client = RpcClient(network=get_network(8453), rate_limiter=MagicMock())
+    attempts = {"count": 0}
+
+    def poa_error() -> None:
+        attempts["count"] += 1
+        raise ExtraDataLengthError("extraData demasiado largo")
+
+    with pytest.raises(ExtraDataLengthError):
+        client._read(poa_error)
+    assert attempts["count"] == 1
+
+    def http_error(status: int) -> None:
+        response = Response()
+        response.status_code = status
+        raise HTTPError(response=response)
+
+    with pytest.raises(HTTPError):
+        client._read(lambda: http_error(403))
+
+    from web3.exceptions import Web3RPCError
+
+    for payload in (
+        {"code": -32602, "message": "invalid params"},
+        "{'code': -32602, 'message': 'invalid params'}",
+    ):
+
+        def invalid_params(value: object = payload) -> None:
+            raise Web3RPCError(value)  # type: ignore[arg-type]
+
+        with pytest.raises(Web3RPCError):
+            client._read(invalid_params)
+
+    monkeypatch.setattr(
+        client,
+        "retry_policy",
+        RetryPolicy(max_attempts=3, base_delay=0.01, jitter_ratio=0.0),
+    )
+    transient = {"count": 0}
+
+    def flaky_429() -> str:
+        transient["count"] += 1
+        if transient["count"] < 2:
+            http_error(429)
+        return "ok"
+
+    assert client._read(flaky_429) == "ok"
+    assert transient["count"] == 2
+
+
+def test_rpc_client_verifica_chain_id_una_sola_vez() -> None:
+    """La verificación de chain_id se cachea por cliente para no duplicar llamadas."""
+    network = get_network(8453)
+    w3 = MagicMock()
+    w3.eth.chain_id = network.chain_id
+    w3.eth.block_number = 42
+    client = RpcClient(network=network, rate_limiter=MagicMock())
+    client._w3 = w3
+
+    original_read = client._read
+    reads = {"count": 0}
+
+    def counted_read(*args: object, **kwargs: object) -> object:
+        reads["count"] += 1
+        return original_read(*args, **kwargs)
+
+    client._read = counted_read  # type: ignore[method-assign]
+
+    assert client.block_number() == 42
+    assert client.block_number() == 42
+    assert reads["count"] == 3  # chain_id + block_number, luego solo block_number
 
 
 def test_rpc_client_read_reintenta_y_agota_intentos(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -297,7 +387,7 @@ def test_ensure_directories_ignora_fallo_de_chmod_en_fichero_sqlite(
     [
         ("postgresql://localhost/db", None),
         ("sqlite:///:memory:", Path(":memory:")),
-        ("sqlite:///./data/app.db", Path("data/app.db")),
+        ("sqlite:///./data/app.db", Path(__file__).resolve().parents[1] / "data" / "app.db"),
         ("sqlite:////var/tmp/app.db", Path("/var/tmp/app.db")),
     ],
 )

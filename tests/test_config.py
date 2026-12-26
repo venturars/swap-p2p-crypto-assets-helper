@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -47,6 +47,40 @@ def test_env_example_existe_y_no_contiene_secretos() -> None:
         r"\b(ghp_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{10,})", content
     )
     assert not re.search(r"\b0x[a-fA-F0-9]{64}\b", content)
+
+
+def test_rutas_locales_no_dependen_del_cwd_del_tablero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for key in ("DATABASE_URL", "DOCUMENTS_DIR", "BACKUP_DIR"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.chdir(REPO_ROOT / "src" / "crypto_manager" / "ui")
+    cfg = Settings(_env_file=None)
+    assert cfg.sqlite_path() == REPO_ROOT / "data" / "app.db"
+    assert cfg.documents_dir == REPO_ROOT / "private_documents"
+    assert cfg.backup_dir == REPO_ROOT / "backups"
+
+
+def test_rpc_max_block_range_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RPC_MAX_BLOCK_RANGE", "50")
+    monkeypatch.setenv("POLYGON_RPC_MAX_BLOCK_RANGE", "100")
+    monkeypatch.delenv("BASE_RPC_MAX_BLOCK_RANGE", raising=False)
+    cfg = Settings(_env_file=None)
+    assert cfg.rpc_max_block_range == 50
+    assert cfg.max_block_range_for(CHAIN_BASE) == 50
+    assert cfg.max_block_range_for(CHAIN_POLYGON) == 100
+
+
+def test_env_file_absoluto_no_depende_del_cwd_del_tablero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env_file = Path(Settings.model_config["env_file"])
+    assert env_file.is_absolute()
+    assert env_file == REPO_ROOT / ".env"
+    custom_env = tmp_path / ".env"
+    custom_env.write_text("CHAIN_SYNC_START_DATE=2026-02-01\n", encoding="utf-8")
+    monkeypatch.chdir(REPO_ROOT / "src" / "crypto_manager" / "ui")
+    assert Settings(_env_file=custom_env).sync_start_date() == date(2026, 2, 1)
 
 
 def test_allowed_extensions_normaliza(settings: Settings) -> None:

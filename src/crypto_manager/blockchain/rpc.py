@@ -18,9 +18,9 @@ logger = logging.getLogger(__name__)
 class RetryPolicy:
     """Backoff exponencial con jitter para errores transitorios de red."""
 
-    max_attempts: int = 4
+    max_attempts: int = 6
     base_delay: float = 0.5
-    max_delay: float = 8.0
+    max_delay: float = 16.0
     jitter_ratio: float = 0.2
 
     def delay_for(self, attempt: int) -> float:
@@ -33,7 +33,7 @@ class RetryPolicy:
 class RateLimiter:
     """Token bucket por endpoint, sin dependencias externas."""
 
-    def __init__(self, max_calls: int = 10, period: float = 1.0) -> None:
+    def __init__(self, max_calls: int = 5, period: float = 1.0) -> None:
         if max_calls <= 0 or period <= 0:
             raise ValueError("max_calls y period deben ser positivos")
         self.max_calls = max_calls
@@ -58,6 +58,35 @@ class RateLimiter:
             time.sleep(max(wait, 0.001))
 
 
+def is_invalid_params(exc: Exception) -> bool:
+    """Indica si el proveedor rechazó los parámetros de forma determinista (-32602 o HTTP 400)."""
+    from requests import HTTPError
+    from web3.exceptions import Web3RPCError
+
+    if isinstance(exc, HTTPError):
+        return exc.response is not None and exc.response.status_code == 400
+    if isinstance(exc, Web3RPCError) and exc.args:
+        payload = str(exc.args[0])
+        return "-32602" in payload or "invalid params" in payload.lower()
+    return False
+
+
+def _is_retryable(exc: Exception) -> bool:
+    """Separa fallos de red o limitación temporal de errores deterministas de RPC."""
+    from requests import HTTPError
+    from web3.exceptions import ExtraDataLengthError, Web3ValidationError
+
+    if isinstance(
+        exc, (ExtraDataLengthError, Web3ValidationError, ValueError)
+    ) or is_invalid_params(exc):
+        return False
+    if isinstance(exc, HTTPError):
+        response = exc.response
+        status = response.status_code if response is not None else None
+        return status is None or status == 429 or status >= 500
+    return True
+
+
 @dataclass
 class RpcClient:
     """Cliente de lectura para ``eth_chainId``, ``eth_blockNumber`` y ``eth_getLogs``.
@@ -73,6 +102,7 @@ class RpcClient:
     request_timeout: int = 30
     max_block_range: int = 10000
     _w3: Any = field(default=None, init=False, repr=False)
+    _verified_chain_id: int | None = field(default=None, init=False, repr=False)
 
     @property
     def url(self) -> str:
@@ -86,6 +116,10 @@ class RpcClient:
             self._w3 = Web3(
                 Web3.HTTPProvider(self.url, request_kwargs={"timeout": self.request_timeout})
             )
+            if self.network.poa:
+                from web3.middleware import ExtraDataToPOAMiddleware
+
+                self._w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
         return self._w3
 
     def _read(self, method: str, *args: Any, **kwargs: Any) -> Any:
@@ -96,6 +130,8 @@ class RpcClient:
             try:
                 return method(*args, **kwargs)
             except Exception as exc:  # errores transitorios de HTTP/RPC
+                if not _is_retryable(exc):
+                    raise
                 last_error = exc
                 if attempt >= self.retry_policy.max_attempts:
                     break
@@ -112,16 +148,37 @@ class RpcClient:
         ) from last_error
 
     def chain_id(self, *, verify: bool = True) -> int:
-        """Devuelve eth_chainId y comprueba que coincide con la red configurada."""
+        """Devuelve eth_chainId y comprueba una sola vez que coincide con la red."""
+        if self._verified_chain_id is not None:
+            return self._verified_chain_id
         chain_id = int(self._read(lambda: self.w3.eth.chain_id))
         if verify and chain_id != self.network.chain_id:
             raise ValueError(f"RPC devolvió chain_id={chain_id}, esperado {self.network.chain_id}")
+        if verify:
+            self._verified_chain_id = chain_id
         return chain_id
 
     def block_number(self) -> int:
         """Devuelve eth_blockNumber."""
         self.chain_id(verify=True)
         return int(self._read(lambda: self.w3.eth.block_number))
+
+    def block_timestamp(self, number: int) -> int:
+        """Devuelve el timestamp UTC (segundos) del bloque ``number`` con eth_getBlockByNumber."""
+        self.chain_id(verify=True)
+
+        def _fetch_block() -> Any:
+            from web3.exceptions import BlockNotFound
+
+            try:
+                return self.w3.eth.get_block(number)
+            except BlockNotFound:
+                return None
+
+        block = self._read(_fetch_block)
+        if block is None:
+            raise ValueError(f"Bloque {number} no existe en chain_id={self.network.chain_id}")
+        return int(block["timestamp"])
 
     def get_logs(
         self,
