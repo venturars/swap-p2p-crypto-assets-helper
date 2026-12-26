@@ -1,4 +1,4 @@
-"""Registro idempotente de carteras propias de solo lectura."""
+"""Validación de direcciones EVM y registro de tokens verificados de las carteras."""
 
 from __future__ import annotations
 
@@ -9,18 +9,14 @@ from sqlalchemy.orm import Session
 from web3 import Web3
 
 from crypto_manager.blockchain.networks import (
-    NETWORKS,
-    contracts_for_chain,
     get_network,
     validate_contract,
 )
-from crypto_manager.config.settings import Settings, get_settings
-from crypto_manager.models import Asset, Token, Wallet, WalletNetwork, WalletToken
+from crypto_manager.models import Asset, Token
 
 USDC_DECIMALS = 6
 USDC_SYMBOL = "USDC"
 ASSET_TYPE_CRYPTO = "crypto"
-ALIAS_PREFIX = "Cartera"
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 
 
@@ -71,43 +67,3 @@ def ensure_chain_token(session: Session, chain_id: int, contract_address: str) -
         session.add(token)
         session.flush()
     return token
-
-
-def seed_default_wallets(session: Session, settings: Settings | None = None) -> list[Wallet]:
-    """Crea una cartera activa por cada dirección de ``.env`` que aún no exista.
-
-    La cartera nueva recibe las redes de ``chain_id`` configurados y el USDC verificado de
-    cada red. Una dirección ya registrada no se modifica: no se reactiva ni se le añaden
-    redes o tokens que la persona haya quitado (RF-14).
-    """
-    cfg = settings or get_settings()
-    chain_ids = cfg.chain_ids()
-    for chain_id in chain_ids:
-        if chain_id not in NETWORKS:
-            raise ValueError(f"Red no soportada en configuración: chain_id={chain_id}")
-
-    wallets: list[Wallet] = []
-    for idx, raw_address in enumerate(cfg.wallet_addresses(), start=1):
-        normalized, checksum = normalize_evm_address(raw_address)
-        existing = session.scalars(select(Wallet).where(Wallet.address == normalized)).first()
-        if existing is not None:
-            wallets.append(existing)
-            continue
-
-        wallet = Wallet(
-            alias=f"{ALIAS_PREFIX} {idx}",
-            address=normalized,
-            display_address=checksum,
-            is_active=True,
-        )
-        session.add(wallet)
-        session.flush()
-        for chain_id in chain_ids:
-            session.add(WalletNetwork(wallet_id=wallet.id, chain_id=chain_id))
-            contract = next(iter(contracts_for_chain(chain_id)), None)
-            if contract is not None:
-                token = ensure_chain_token(session, chain_id, contract)
-                session.add(WalletToken(wallet_id=wallet.id, token_id=token.id))
-        session.flush()
-        wallets.append(wallet)
-    return wallets

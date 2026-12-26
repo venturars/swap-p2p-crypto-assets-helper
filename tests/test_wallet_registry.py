@@ -33,6 +33,7 @@ from crypto_manager.models.types import as_utc
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import WalletCreate, WalletEdit
 from crypto_manager.operations.schemas import WalletToken as WalletTokenIn
+from crypto_manager.operations.service import WalletService
 from crypto_manager.operations.wallets import BLOCK_YEARS, WalletRegistryService, block_until
 
 BASE = 8453
@@ -689,3 +690,116 @@ def test_editar_una_cartera_y_su_auditoria_se_confirman_juntas(session: Session)
     fila = _wallet_row(session, creada["id"])
     assert fila is not None and fila.alias == "Original"
     assert _audit(session, creada["id"], "update") == []
+
+
+# --- Traducción de la siembra: registro desde la base y redes activas (RF-01 a RF-07, CB-01 a CB-03)
+
+
+def test_alta_edicion_y_baja_solo_desde_registro(session: Session) -> None:
+    """Escenario 2: la base empieza sin carteras y solo el registro las crea, edita y da de baja."""
+    assert session.scalars(select(Wallet)).all() == []
+    service = WalletRegistryService(session)
+
+    creada = _alta(service, alias="Principal")
+    session.commit()
+    assert [w.alias for w in session.scalars(select(Wallet)).all()] == ["Principal"]
+
+    service.edit_wallet(
+        creada["id"],
+        WalletEdit(alias="Editada", chain_ids=[BASE], tokens=[_token_in(BASE, CONTRACT_BASE)]),
+        reason="prueba",
+    )
+    session.commit()
+    assert _wallet_row(session, creada["id"]).alias == "Editada"
+
+    service.deactivate_wallet(creada["id"], confirm=True, reason="prueba")
+    session.commit()
+    row = _wallet_row(session, creada["id"])
+    assert row.is_active is False
+    assert row.blocked_until is not None
+    assert [a.action for a in _audit(session, creada["id"])] == [
+        "create",
+        "update",
+        "deactivate",
+    ]
+
+
+def test_sin_carteras_no_hay_redes_que_sincronizar(
+    session: Session, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 5 y CB-01: base sin carteras, sin redes que sincronizar y sin llamadas RPC."""
+
+    def _sin_rpc(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("Sin carteras no debe llamarse al RPC")
+
+    monkeypatch.setattr(rpc_module, "RpcClient", _sin_rpc)
+    servicio = WalletService(session, settings)
+
+    assert servicio.active_chain_ids() == []
+    assert servicio.sync_all() == []
+    assert servicio.overview()["sync"] == []
+    assert session.scalars(select(Wallet)).all() == []
+
+
+def test_active_chain_ids_solo_redes_de_carteras_activas(session: Session, settings: Any) -> None:
+    """Escenario 6: redes distintas de las carteras activas, sin repetidos y ordenadas."""
+    servicio = WalletService(session, settings)
+    registro = WalletRegistryService(session)
+    _alta(registro, alias="A", address=WALLET_A, chain_ids=[BASE])
+    session.commit()
+    assert servicio.active_chain_ids() == [BASE]
+
+    _alta(registro, alias="B", address=WALLET_B, chain_ids=[POLYGON, BASE], tokens=[])
+    session.commit()
+    # Orden del diseño: ascendente por chain_id (137 antes que 8453).
+    assert servicio.active_chain_ids() == [POLYGON, BASE]
+
+
+def test_cartera_dada_de_baja_no_aporta_redes(
+    session: Session, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 7 y CB-03: la red de una cartera dada de baja deja de contar y de sincronizarse."""
+    registro = WalletRegistryService(session)
+    _alta(registro, alias="Activa", address=WALLET_A, chain_ids=[BASE])
+    dada_baja = _alta(registro, alias="Baja", address=WALLET_B, chain_ids=[POLYGON], tokens=[])
+    session.commit()
+    registro.deactivate_wallet(dada_baja["id"], confirm=True, reason="prueba")
+    session.commit()
+
+    servicio = WalletService(session, settings)
+    assert servicio.active_chain_ids() == [BASE]
+
+    sincronizadas: list[int] = []
+
+    def _registra(self: WalletService, chain_id: int) -> dict[str, Any]:
+        sincronizadas.append(chain_id)
+        return {"chain_id": chain_id, "status": "completed"}
+
+    monkeypatch.setattr(WalletService, "sync_chain", _registra)
+    servicio.sync_all()
+    assert sincronizadas == [BASE]
+    assert [red["chain_id"] for red in servicio.overview()["sync"]] == [BASE]
+
+
+def test_direccion_existente_no_se_duplica_ni_reactiva(session: Session, settings: Any) -> None:
+    """CB-02 y CB-03: una dirección ya registrada, activa o dada de baja, no crea ni reactiva."""
+    registro = WalletRegistryService(session)
+    original = _alta(registro, alias="Original", address=WALLET_A, chain_ids=[BASE])
+    session.commit()
+
+    with pytest.raises(DomainError) as duplicada:
+        _alta(registro, alias="Repetida", address=WALLET_A, chain_ids=[BASE])
+    assert duplicada.value.code == "DIRECCION_DUPLICADA"
+    session.rollback()
+
+    registro.deactivate_wallet(original["id"], confirm=True, reason="prueba")
+    session.commit()
+    with pytest.raises(DomainError) as tras_baja:
+        _alta(registro, alias="Reactivar", address=WALLET_A, chain_ids=[BASE])
+    assert tras_baja.value.code == "DIRECCION_DUPLICADA"
+    session.rollback()
+
+    filas = session.scalars(select(Wallet).where(Wallet.address == WALLET_A)).all()
+    assert len(filas) == 1
+    assert filas[0].is_active is False
+    assert filas[0].alias == "Original"

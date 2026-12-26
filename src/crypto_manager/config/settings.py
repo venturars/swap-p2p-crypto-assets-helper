@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     fx_rate_provider: str = "ecb"
     fx_api_base_url: str = "https://api.frankfurter.dev/v2"
     default_commission_pct: Decimal = Decimal("0.025")
-    # CL-02: "allow_loss" computa la pérdida en la venta y la recompra abre lote nuevo;
+    # "allow_loss" computa la pérdida en la venta y la recompra abre lote nuevo;
     # "defer_loss" difiere la pérdida si hay recompra del mismo activo.
     tax_repurchase_rule: str = "allow_loss"
     jupyter_port: int = 8888
@@ -58,12 +58,6 @@ class Settings(BaseSettings):
     enable_banking_aspsp_name: str = "Revolut"
     enable_banking_aspsp_country: str = "ES"
     enable_banking_redirect_url: str = "http://127.0.0.1:8888/"
-
-    # Carteras propias y redes iniciales (direcciones públicas, solo lectura).
-    own_wallet_addresses: str = (
-        "0x99786fb0c8A42562F339A0675db82edD3415Ab56,0x3efBd6A1dAbEB972920119b8411492D8Bee765FE"
-    )
-    initial_chain_ids: str = "8453,137"
 
     # Fecha de inicio de la sincronización on-chain (AAAA-MM-DD, 00:00 UTC). Texto tal cual:
     # se valida con sync_start_date() al sincronizar, para que el arranque no dependa de ella.
@@ -113,12 +107,6 @@ class Settings(BaseSettings):
             return date.fromisoformat(text)
         except ValueError as exc:
             raise ValueError("CHAIN_SYNC_START_DATE no es una fecha válida") from exc
-
-    def wallet_addresses(self) -> tuple[str, ...]:
-        return tuple(a.strip() for a in self.own_wallet_addresses.split(",") if a.strip())
-
-    def chain_ids(self) -> tuple[int, ...]:
-        return tuple(int(c.strip()) for c in self.initial_chain_ids.split(",") if c.strip())
 
     def max_block_range_for(self, chain_id: int) -> int:
         """Límite de bloques por lote de eth_getLogs para la red indicada."""

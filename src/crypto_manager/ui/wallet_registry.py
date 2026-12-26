@@ -30,7 +30,7 @@ def _esc(value: Any) -> str:
 
 
 def _abbrev(address: str | None) -> str:
-    """Dirección abreviada: primeros 6 y últimos 4 caracteres (RNF-03)."""
+    """Dirección abreviada: primeros 6 y últimos 4 caracteres."""
     if not address:
         return "sin dirección"
     if len(address) <= 12:
@@ -84,7 +84,7 @@ def _wallet_option_label(wallet: dict[str, Any]) -> str:
 
 
 def _token_options(catalog: dict[str, Any], chain_ids: tuple[int, ...]) -> list[tuple[str, str]]:
-    """Opciones de token limitadas a las redes elegidas (CB-05, RF-05)."""
+    """Opciones de token limitadas a las redes elegidas."""
     return [
         (
             f"{t['asset_code']} · {t['network']} · {_abbrev(t['contract_address'])}",

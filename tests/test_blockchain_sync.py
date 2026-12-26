@@ -17,14 +17,22 @@ from crypto_manager.blockchain.networks import contracts_for_chain, get_network
 from crypto_manager.blockchain.rpc import RpcClient
 from crypto_manager.blockchain.sync import ensure_chain_token, sync_chain
 from crypto_manager.blockchain.transfers import TRANSFER_TOPIC
-from crypto_manager.blockchain.wallets import seed_default_wallets
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import Asset, BlockchainTransaction, SyncHistory, Token
+from crypto_manager.models import (
+    Asset,
+    BlockchainTransaction,
+    SyncHistory,
+    Token,
+    Wallet,
+    WalletNetwork,
+    WalletToken,
+)
 from crypto_manager.models.types import as_utc
 from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.service import AccountingService, WalletService
 
 BASE = 8453
+POLYGON = 137
 CONTRACT, ASSET_CODE = next(iter(contracts_for_chain(BASE).items()))
 WALLET_A = "0x1111111111111111111111111111111111111111"
 WALLET_B = "0x3333333333333333333333333333333333333333"
@@ -116,17 +124,33 @@ def _transfer(
 
 
 def _cfg(settings: Settings, **update: Any) -> Settings:
-    values: dict[str, Any] = {
-        "chain_sync_start_date": START,
-        "own_wallet_addresses": f"{WALLET_A},{WALLET_B}",
-    }
+    values: dict[str, Any] = {"chain_sync_start_date": START}
     values.update(update)
     return settings.model_copy(update=values)
 
 
+def _seed_wallets(session: Session) -> None:
+    """Crea las carteras A y B activas en Base y Polygon, con su USDC seguido en cada red.
+
+    Sustituye a la siembra desde la configuración: las pruebas declaran sus carteras.
+    """
+    for alias, address in (("Cartera A", WALLET_A), ("Cartera B", WALLET_B)):
+        if session.scalars(select(Wallet).where(Wallet.address == address)).first():
+            continue
+        wallet = Wallet(alias=alias, address=address, display_address=address, is_active=True)
+        wallet.networks = [WalletNetwork(chain_id=chain) for chain in (BASE, POLYGON)]
+        session.add(wallet)
+        session.flush()
+        for chain in (BASE, POLYGON):
+            contract = next(iter(contracts_for_chain(chain)))
+            token = ensure_chain_token(session, chain, contract)
+            session.add(WalletToken(wallet_id=wallet.id, token_id=token.id))
+    session.flush()
+
+
 def _sync(session: Session, settings: Settings, rpc: Any, chain_id: int, **kwargs: Any) -> Any:
-    """Siembra las carteras de la configuración, como hace el arranque, y sincroniza la red."""
-    seed_default_wallets(session, settings)
+    """Declara las carteras de prueba y sincroniza la red."""
+    _seed_wallets(session)
     return sync_chain(session, settings, rpc, chain_id, **kwargs)
 
 
@@ -432,9 +456,9 @@ def test_fecha_cambiada_conserva_start_block(settings: Settings, session: Sessio
 
 
 def test_red_sin_carteras_no_consulta_logs(settings: Settings, session: Session) -> None:
-    """Sin carteras propias para la red, no hay consultas de logs y la ejecución completa a cero."""
+    """Sin carteras en la base, no hay consultas de logs y la ejecución completa a cero."""
     rpc = FakeRpc()
-    result = _sync(session, _cfg(settings, own_wallet_addresses=""), rpc, BASE)  # type: ignore[arg-type]
+    result = sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
 
     assert result.status == "completed"
     assert result.records_inserted == 0
@@ -530,6 +554,7 @@ def test_cliente_no_expone_metodos_de_escritura() -> None:
 
 def test_wallet_service_overview_vacio(settings: Settings, session: Session) -> None:
     """Sin sincronizar, la vista no tiene movimientos y cada red figura como not_run."""
+    _seed_wallets(session)
     data = WalletService(session, _cfg(settings)).overview()
 
     assert data["movements"] == []
@@ -573,6 +598,7 @@ def test_wallet_service_sync_all_no_detiene_redes_con_error(
     settings: Settings, session: Session
 ) -> None:
     """sync_all devuelve un resultado por red aunque la configuración falle."""
+    _seed_wallets(session)
     outcomes = WalletService(session, _cfg(settings, chain_sync_start_date=None)).sync_all()
 
     assert {row["chain_id"] for row in outcomes} == {BASE, 137}

@@ -1,4 +1,4 @@
-"""Registro auditado de carteras propias: alta, edición, baja, bloqueo y purga (CL-04).
+"""Registro auditado de carteras propias: alta, edición, baja, bloqueo y purga.
 
 Las operaciones no llaman a ningún RPC. Cada alta, edición o baja y su ``audit_log`` se
 escriben en la sesión del llamador; el llamador confirma o revierte la transacción.
@@ -32,7 +32,7 @@ from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import WalletCreate, WalletEdit
 from crypto_manager.repositories.audit import record_audit
 
-# Plazo de bloqueo en años naturales tras el evento (CL-04). Orientativo: la norma concreta
+# Plazo de bloqueo en años naturales tras el evento. Orientativo: la norma concreta
 # queda pendiente de verificación legal. Cambiarlo aquí cambia todos los plazos.
 BLOCK_YEARS = 6
 ALIAS_MIN = 1
@@ -55,7 +55,7 @@ def block_until(event_at: datetime) -> datetime:
 
 
 def _abbrev(address: str) -> str:
-    """Dirección abreviada para mensajes: primeros 6 y últimos 4 caracteres (RNF-03)."""
+    """Dirección abreviada para mensajes: primeros 6 y últimos 4 caracteres."""
     if len(address) <= ADDRESS_ABBREV_HEAD + ADDRESS_ABBREV_TAIL:
         return address
     return f"{address[:ADDRESS_ABBREV_HEAD]}…{address[-ADDRESS_ABBREV_TAIL:]}"
@@ -195,7 +195,7 @@ class WalletRegistryService:
             _wallet_snapshot(wallet),
             reason=reason,
         )
-        # RF-19: el valor anterior queda bloqueado desde este momento.
+        # El valor anterior queda bloqueado desde este momento.
         entry.blocked_until = block_until(now)
         self.session.flush()
         return self._wallet_view(wallet)
@@ -203,7 +203,7 @@ class WalletRegistryService:
     def deactivate_wallet(
         self, wallet_id: int, *, confirm: bool = False, reason: str = ""
     ) -> dict[str, Any]:
-        """Baja lógica con confirmación; bloquea la cartera y sus filas de auditoría (RF-18)."""
+        """Baja lógica con confirmación; bloquea la cartera y sus filas de auditoría."""
         if not confirm:
             raise DomainError("La baja exige confirmación explícita", code="CONFIRMACION_REQUERIDA")
         wallet = self._active_wallet(wallet_id)
@@ -239,7 +239,7 @@ class WalletRegistryService:
     # Bloqueo, puesta a disposición y purga --------------------------------
 
     def blocked_records_for_authorities(self, authority: str) -> dict[str, Any]:
-        """Filas bloqueadas para jueces, Ministerio Fiscal o autoridades competentes (RF-20).
+        """Filas bloqueadas para jueces, Ministerio Fiscal o autoridades competentes.
 
         Exige indicar la autoridad y deja un registro ``disposicion`` en ``audit_log``. Ninguna
         pantalla ni exportación llama a esta función.
@@ -292,7 +292,7 @@ class WalletRegistryService:
         return result
 
     def purge_expired_blocks(self, now: datetime | None = None) -> dict[str, int]:
-        """Destruye lo bloqueado cuyo plazo venció (RF-21). Solo se ejecuta por llamada explícita.
+        """Destruye lo bloqueado cuyo plazo venció. Solo se ejecuta por llamada explícita.
 
         Borra las carteras inactivas vencidas con sus redes, tokens, transacciones y
         sincronizaciones, y las filas de ``audit_log`` vencidas. Las operaciones no se tocan.

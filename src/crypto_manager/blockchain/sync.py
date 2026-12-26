@@ -58,7 +58,7 @@ def _start_timestamp(start_date: date) -> int:
 
 
 def _registered_start_date(session: Session, network_name: str, requested: date) -> str:
-    """Fecha de la primera resolución de la red (CB-04); si no hay, la solicitada."""
+    """Fecha de la primera resolución de la red; si no hay, la solicitada."""
     checkpoint = session.scalars(
         select(SyncHistory.checkpoint)
         .where(
@@ -130,7 +130,7 @@ def _error_summary(exc: BaseException, endpoint: str) -> str:
 
 
 def _notify_committed(callback: Callable[[], None] | None) -> None:
-    """Llama al callback de confirmación si existe (uso del llamador; ver CB-08)."""
+    """Llama al callback de confirmación si existe (uso del llamador)."""
     if callback is not None:
         callback()
 
@@ -196,8 +196,8 @@ FollowedTokens = dict[int, tuple[Token, list[Wallet]]]
 def _followed_tokens(session: Session, chain_id: int) -> FollowedTokens:
     """Tokens de la red que siguen carteras activas, con las carteras que los siguen.
 
-    Solo cuentan las carteras activas con esa red (CB-10). Una cartera sin tokens en la red
-    no aparece (CB-09).
+    Solo cuentan las carteras activas con esa red. Una cartera sin tokens en la red
+    no aparece.
     """
     rows = session.execute(
         select(Wallet, Token)
@@ -455,7 +455,7 @@ def _record_completed_without_tokens(
     checkpoint: dict[str, Any] | None,
     on_batch_committed: Callable[[], None] | None,
 ) -> SyncResult:
-    """Sin tokens seguidos no hay nada que leer: queda ``completed`` sin llamar al RPC (CB-09)."""
+    """Sin tokens seguidos no hay nada que leer: queda ``completed`` sin llamar al RPC."""
     row = SyncHistory(
         source_type="blockchain",
         provider="json-rpc",

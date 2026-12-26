@@ -495,7 +495,7 @@ class AuditLog(Base):
     before_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     after_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Fila bloqueada hasta esta fecha (RGPD, CL-04): no se lee salvo puesta a disposición.
+    # Fila bloqueada hasta esta fecha (bloqueo RGPD): no se lee salvo puesta a disposición.
     blocked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 

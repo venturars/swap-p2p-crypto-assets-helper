@@ -13,8 +13,10 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from crypto_manager.blockchain.networks import contracts_for_chain
+from crypto_manager.blockchain.sync import ensure_chain_token
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import AuditLog, Document, Operation
+from crypto_manager.models import AuditLog, Document, Operation, Wallet, WalletNetwork, WalletToken
 from crypto_manager.operations.schemas import CashMovementCreate
 from crypto_manager.operations.service import CashService
 from crypto_manager.ui.dashboard import build_dashboard
@@ -66,6 +68,47 @@ def test_build_dashboard_devuelve_tab_con_8_pestanas_y_controles(
     assert any(isinstance(w, widgets.FileUpload) for w in all_widgets)
     assert any(isinstance(w, widgets.Checkbox) for w in all_widgets)
     assert callable(getattr(tab, "refresh", None))
+
+
+WALLET_A = "0x1111111111111111111111111111111111111111"
+WALLET_B = "0x3333333333333333333333333333333333333333"
+
+
+def _carteras_activas(
+    session: Session,
+    addresses: tuple[str, ...] = (WALLET_A, WALLET_B),
+    chains: tuple[int, ...] = (8453, 137),
+) -> None:
+    """Crea carteras activas con sus redes y el USDC seguido en cada una, y confirma.
+
+    Sustituye a la siembra desde la configuración: el tablero solo ve lo que hay en la base.
+    """
+    for number, address in enumerate(addresses, start=1):
+        wallet = Wallet(
+            alias=f"Cartera {number}",
+            address=address,
+            display_address=address,
+            is_active=True,
+        )
+        wallet.networks = [WalletNetwork(chain_id=chain) for chain in chains]
+        session.add(wallet)
+        session.flush()
+        for chain in chains:
+            token = ensure_chain_token(session, chain, next(iter(contracts_for_chain(chain))))
+            session.add(WalletToken(wallet_id=wallet.id, token_id=token.id))
+    session.commit()
+
+
+def test_build_dashboard_no_crea_carteras(settings: Settings, session: Session) -> None:
+    """Escenario 1 y CB-01: el tablero no siembra carteras; la base vacía sigue vacía."""
+    from crypto_manager.models import Wallet
+
+    tab = build_dashboard(settings)
+    tab.refresh()
+
+    assert session.scalars(select(Wallet)).all() == []
+    textos = " ".join(w.value for w in _walk(tab) if isinstance(w, widgets.HTML))
+    assert "No hay carteras propias registradas" in textos
 
 
 def test_build_dashboard_con_activos_sincronizados_no_falla(
@@ -196,17 +239,13 @@ def test_pestana_wallets_muestra_movimientos_sincronizados(
 
     from crypto_manager.blockchain.sync import sync_chain
 
-    cfg = settings.model_copy(
-        update={
-            "chain_sync_start_date": date(2026, 1, 2),
-            "own_wallet_addresses": "0x1111111111111111111111111111111111111111",
-        }
-    )
+    cfg = settings.model_copy(update={"chain_sync_start_date": date(2026, 1, 2)})
+    _carteras_activas(session, addresses=(WALLET_A,), chains=(8453,))
     tab = build_dashboard(cfg)
     tab.refresh()
     html_vacio = " ".join(w.value for w in _walk(tab) if isinstance(w, widgets.HTML))
     assert "Sin movimientos sincronizados" in html_vacio
-    assert "0x1111111111111111111111111111111111111111" in html_vacio.lower()
+    assert WALLET_A in html_vacio.lower()
 
     sync_chain(session, cfg, _FakeRpc(), 8453)  # type: ignore[arg-type]
     session.commit()
@@ -220,14 +259,18 @@ def test_pestana_wallets_muestra_movimientos_sincronizados(
 
 
 def test_sincronizar_continua_con_la_red_siguiente_tras_un_error(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    settings: Settings,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """RF-15 y escenario 9: el error de la primera red se muestra y la segunda se sincroniza."""
     from crypto_manager.operations import errors
     from crypto_manager.operations.service import WalletService
     from crypto_manager.ui import dashboard
 
-    cadenas = settings.chain_ids()
+    _carteras_activas(session)
+    cadenas = WalletService(session, settings).active_chain_ids()
     primera, segunda = cadenas[0], cadenas[1]
     sincronizadas: list[int] = []
 
@@ -255,14 +298,15 @@ def test_sincronizar_continua_con_la_red_siguiente_tras_un_error(
 
 
 def test_sincronizar_refresca_la_pestana_wallets(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Escenario 9 y RF-15: la pestaña Wallets se reconstruye tras cada red, también tras un error."""
     from crypto_manager.operations import errors
     from crypto_manager.operations.service import WalletService
     from crypto_manager.ui import dashboard
 
-    cadenas = settings.chain_ids()
+    _carteras_activas(session)
+    cadenas = WalletService(session, settings).active_chain_ids()
     primera = cadenas[0]
     eventos: list[tuple[str, int | None]] = []
 

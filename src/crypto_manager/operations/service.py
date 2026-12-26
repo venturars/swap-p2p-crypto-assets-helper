@@ -266,7 +266,7 @@ class AccountingService:
                 Wallet.is_active.is_(True),
             )
         ).all()
-        # Solo las carteras activas cuentan como propias (RF-18, CB-10).
+        # Solo las carteras activas cuentan como propias.
         own_wallets = {
             (chain_id, address)
             for chain_id, address in self.session.execute(
@@ -386,10 +386,21 @@ class WalletService:
         self.session = session
         self.settings = settings
 
-    def register_default_wallets(self) -> int:
-        from crypto_manager.blockchain.wallets import seed_default_wallets
+    def active_chain_ids(self) -> list[int]:
+        """Redes distintas de las carteras activas, ordenadas por chain_id.
 
-        return len(seed_default_wallets(self.session, self.settings))
+        Las redes salen de ``wallet_networks``; una cartera dada de baja no cuenta.
+        No filtra por ``NETWORKS``: quien sincroniza o resume comprueba el catálogo.
+        """
+        return list(
+            self.session.scalars(
+                select(WalletNetwork.chain_id)
+                .join(Wallet, WalletNetwork.wallet_id == Wallet.id)
+                .where(Wallet.is_active.is_(True))
+                .distinct()
+                .order_by(WalletNetwork.chain_id)
+            ).all()
+        )
 
     def sync_chain(self, chain_id: int) -> dict[str, Any]:
         """Sincroniza una red con su RPC configurado y devuelve el resultado saneado.
@@ -510,12 +521,10 @@ class WalletService:
         }
 
     def sync_all(self) -> list[dict[str, Any]]:
-        """Sincroniza las redes configuradas; un error de configuración no detiene las demás."""
-        from crypto_manager.config.settings import get_settings
-
-        settings = self.settings or get_settings()
+        """Sincroniza las redes de las carteras activas; un error de configuración no detiene
+        las demás."""
         outcomes: list[dict[str, Any]] = []
-        for chain_id in settings.chain_ids():
+        for chain_id in self.active_chain_ids():
             try:
                 outcomes.append(self.sync_chain(chain_id))
             except DomainError as exc:
@@ -551,7 +560,7 @@ class WalletService:
         wallet_rows.sort(key=lambda row: row["chain_id"])
 
         sync_rows: list[dict[str, Any]] = []
-        for chain_id in settings.chain_ids():
+        for chain_id in self.active_chain_ids():
             if chain_id not in NETWORKS:
                 continue
             name = network_name(chain_id)
@@ -663,7 +672,7 @@ class WalletService:
         wallet_chains = {network.chain_id for network in wallet.networks}
 
         # Solo las carteras activas son propias para clasificar: una dada de baja es contraparte
-        # externa (CB-10). Por red, qué direcciones activas están presentes.
+        # externa. Por red, qué direcciones activas están presentes.
         own_all = {
             addr.lower()
             for addr in self.session.scalars(

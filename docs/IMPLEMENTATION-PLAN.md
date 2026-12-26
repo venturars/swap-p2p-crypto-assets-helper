@@ -30,7 +30,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 **Entregables reales**
 
-- Registro de `wallets` y `tokens` a partir de `VERIFIED_CONTRACTS` en `config/constants.py` (Base 8453 y Polygon 137), con `validate_contract` en `blockchain/networks.py`, que rechaza los contratos que no están en el registro. La siembra desde `.env` usa el modelo unificado (`wallets`, `wallet_networks`, `wallet_tokens`; migración `f3a8c1d5e902`), y las carteras se gestionan después en el cuaderno `wallet_registry`.
+- Registro de `wallets` y `tokens` a partir de `VERIFIED_CONTRACTS` en `config/constants.py` (Base 8453 y Polygon 137), con `validate_contract` en `blockchain/networks.py`, que rechaza los contratos que no están en el registro. Las carteras usan el modelo unificado (`wallets`, `wallet_networks`, `wallet_tokens`; migración `f3a8c1d5e902`) y se gestionan en el cuaderno `wallet_registry`, sin siembra desde la configuración.
 - `blockchain/rpc.py` (`RpcClient`): Web3.py sobre HTTP, timeout, reintentos acotados (`RetryPolicy`), límite de llamadas (`RateLimiter`), `chain_id`, `block_number`, `block_timestamp` y `get_logs` del evento `Transfer`, sin métodos de escritura.
 - `blockchain/transfers.py`: decodificación de `Transfer` y conversión de `uint256` a `Decimal` con los decimales del token.
 - `blockchain/sync.py`: resolución del bloque de inicio a partir de `CHAIN_SYNC_START_DATE` (primer bloque igual o posterior a la fecha), lotes de bloques, escritura de `blockchain_transactions` y `sync_history` (`checkpoint` con `start_date` y `last_completed_block`, `start_block`, `end_block`), y reanudación desde el último bloque completado.

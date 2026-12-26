@@ -23,7 +23,6 @@ from crypto_manager.models import (
     BankTransaction,
     ImportBatch,
     SyncHistory,
-    Wallet,
 )
 
 
@@ -229,42 +228,3 @@ def test_sync_transactions_idempotente_y_auditable(
     assert session.scalars(select(ImportBatch)).first() is not None
     assert len(session.scalars(select(SyncHistory)).all()) >= 2
     assert len(session.scalars(select(AuditLog)).all()) >= 2
-
-
-def test_seed_default_wallets_idempotente(session: Session) -> None:
-    """Una cartera activa por dirección, con sus dos redes y el USDC de cada una; repetir no añade."""
-    from crypto_manager.blockchain.wallets import seed_default_wallets
-
-    first = seed_default_wallets(session)
-    second = seed_default_wallets(session)
-    assert len(first) == len(second) == 2
-    assert {w.address for w in second} == {
-        "0x99786fb0c8a42562f339a0675db82edd3415ab56",
-        "0x3efbd6a1dabeb972920119b8411492d8bee765fe",
-    }
-    for wallet in second:
-        assert wallet.display_address.startswith("0x")
-        assert wallet.is_active is True
-        assert wallet.alias in {"Cartera 1", "Cartera 2"}
-        assert {n.chain_id for n in wallet.networks} == {8453, 137}
-        assert len(wallet.tokens) == 2
-    assert len(session.scalars(select(Wallet)).all()) == 2
-
-
-def test_seed_wallets_usa_direcciones_de_settings(
-    tmp_path, settings: Settings, session: Session
-) -> None:
-    """La siembra toma las direcciones y las redes de la configuración, no las de los tests."""
-    from crypto_manager.blockchain.wallets import seed_default_wallets
-
-    custom = settings.model_copy(
-        update={
-            "own_wallet_addresses": "0x1111111111111111111111111111111111111111",
-            "initial_chain_ids": "8453",
-        }
-    )
-    wallets = seed_default_wallets(session, custom)
-    assert len(wallets) == 1
-    assert wallets[0].address == "0x1111111111111111111111111111111111111111"
-    assert [n.chain_id for n in wallets[0].networks] == [8453]
-    assert wallets[0].alias == "Cartera 1"
