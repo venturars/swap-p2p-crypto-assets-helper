@@ -28,15 +28,23 @@ from test_blockchain_sync import (
 from web3.exceptions import Web3RPCError
 
 from crypto_manager.blockchain import rpc as rpc_module
+from crypto_manager.blockchain.networks import NETWORKS, contracts_for_chain
 from crypto_manager.blockchain.sync import (
     _resume_block,
+    ensure_chain_token,
     sync_chain,
     sync_wallet,
     wallet_sync_target,
 )
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import BlockchainTransaction, SyncHistory, Wallet
-from crypto_manager.operations.errors import DomainError, ErrorKind, NotFoundError
+from crypto_manager.models import (
+    BlockchainTransaction,
+    SyncHistory,
+    Wallet,
+    WalletNetwork,
+    WalletToken,
+)
+from crypto_manager.operations.errors import NotFoundError
 from crypto_manager.operations.service import AccountingService, WalletService
 from crypto_manager.ui import wallet_explorer
 from crypto_manager.ui.wallet_explorer import (
@@ -49,16 +57,20 @@ CHAIN_ETH = 1
 
 
 def _wallet(session: Session, address: str, *, chain_id: int = BASE, own: bool = True) -> Wallet:
-    network = "base" if chain_id == BASE else "ethereum"
+    """Cartera con su red y, si la red tiene USDC verificado, el token que sigue."""
     wallet = Wallet(
-        address=address,
+        alias="Cartera",
+        address=address.lower(),
         display_address=address[:6] + "…" + address[-4:],
-        chain_id=chain_id,
-        network=network,
-        label=None,
-        is_own_wallet=own,
+        is_active=own,
     )
     session.add(wallet)
+    session.flush()
+    session.add(WalletNetwork(wallet_id=wallet.id, chain_id=chain_id))
+    if chain_id in NETWORKS:
+        contract = next(iter(contracts_for_chain(chain_id)))
+        token = ensure_chain_token(session, chain_id, contract)
+        session.add(WalletToken(wallet_id=wallet.id, token_id=token.id))
     session.flush()
     return wallet
 
@@ -82,8 +94,8 @@ def _setup_wallets(session: Session) -> tuple[Wallet, Wallet]:
 
 
 def test_wallet_sync_target_formato() -> None:
-    """El target de la cartera es ``wallet:<id>``."""
-    assert wallet_sync_target(7) == "wallet:7"
+    """El target de la cartera en una red es ``wallet:<id>:<chain_id>``."""
+    assert wallet_sync_target(7, BASE) == "wallet:7:8453"
 
 
 def test_sync_wallet_lee_desde_bloque_cero(settings: Settings, session: Session) -> None:
@@ -95,7 +107,7 @@ def test_sync_wallet_lee_desde_bloque_cero(settings: Settings, session: Session)
     ]
     rpc = FakeRpc(logs, latest=6000, max_block_range=1000)
 
-    result = sync_wallet(session, rpc, a)  # type: ignore[arg-type]
+    result = sync_wallet(session, rpc, a, BASE)  # type: ignore[arg-type]
 
     assert result.status == "completed"
     assert result.start_block == 0
@@ -108,7 +120,7 @@ def test_sync_wallet_lee_desde_bloque_cero(settings: Settings, session: Session)
     assert all(isinstance(row.amount, Decimal) for row in rows)
     assert {row.amount for row in rows} == {Decimal("1.5"), Decimal("2")}
     (row,) = _history(session)
-    assert row.target == wallet_sync_target(a.id) == f"wallet:{a.id}"
+    assert row.target == wallet_sync_target(a.id, BASE) == f"wallet:{a.id}:{BASE}"
     assert row.source_type == "blockchain"
     assert row.provider == "json-rpc"
     assert row.start_block == 0
@@ -121,11 +133,11 @@ def test_sync_wallet_envio_interno_solo_en_origen(settings: Settings, session: S
     a, b = _setup_wallets(session)
     logs = [_transfer(WALLET_A, WALLET_B, 1_500_000, block=20)]
 
-    sync_b = sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), b)  # type: ignore[arg-type]
+    sync_b = sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), b, BASE)  # type: ignore[arg-type]
     assert sync_b.records_inserted == 0
     assert [r for r in _rows(session) if r.wallet_id == b.id] == []
 
-    sync_a = sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), a)  # type: ignore[arg-type]
+    sync_a = sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), a, BASE)  # type: ignore[arg-type]
     assert sync_a.records_inserted == 1
     (row,) = _rows(session)
     assert row.wallet_id == a.id
@@ -137,8 +149,8 @@ def test_sync_wallet_saldos_de_origen_y_destino(settings: Settings, session: Ses
     """Escenario 10 con el informe: A sale 1,5 y B lo recibe, con la misma cifra en ambos."""
     a, b = _setup_wallets(session)
     logs = [_transfer(WALLET_A, WALLET_B, 1_500_000, block=20)]
-    sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), b)  # type: ignore[arg-type]
-    sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), a)  # type: ignore[arg-type]
+    sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), b, BASE)  # type: ignore[arg-type]
+    sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), a, BASE)  # type: ignore[arg-type]
 
     service = WalletService(session, _cfg(settings))
     rep_a = service.wallet_report(a.id)
@@ -158,10 +170,10 @@ def test_sync_wallet_repetir_no_duplica(settings: Settings, session: Session) ->
     """Escenario 11: repetir con la cartera al día inserta 0 y no cambia el número de filas."""
     a, _ = _setup_wallets(session)
     logs = [_transfer(EXTERNAL, WALLET_A, 1_000_000, block=60)]
-    first = sync_wallet(session, FakeRpc(logs, latest=100, max_block_range=10), a)  # type: ignore[arg-type]
+    first = sync_wallet(session, FakeRpc(logs, latest=100, max_block_range=10), a, BASE)  # type: ignore[arg-type]
     assert first.records_inserted == 1
 
-    second = sync_wallet(session, FakeRpc(logs, latest=100, max_block_range=10), a)  # type: ignore[arg-type]
+    second = sync_wallet(session, FakeRpc(logs, latest=100, max_block_range=10), a, BASE)  # type: ignore[arg-type]
     assert second.status == "completed"
     assert second.records_inserted == 0
     assert len(_rows(session)) == 1
@@ -170,7 +182,7 @@ def test_sync_wallet_repetir_no_duplica(settings: Settings, session: Session) ->
     for row in _history(session):
         row.checkpoint = None
     session.flush()
-    third = sync_wallet(session, FakeRpc(logs, latest=100, max_block_range=10), a)  # type: ignore[arg-type]
+    third = sync_wallet(session, FakeRpc(logs, latest=100, max_block_range=10), a, BASE)  # type: ignore[arg-type]
     assert third.records_inserted == 0
     assert third.records_skipped == 1
     assert len(_rows(session)) == 1
@@ -184,12 +196,12 @@ def test_sync_wallet_reanuda_desde_su_checkpoint(settings: Settings, session: Se
         _transfer(EXTERNAL, WALLET_A, 3_000_000, block=62),
     ]
     failing = FakeRpc(logs, latest=100, max_block_range=10, fail_from=60)
-    first = sync_wallet(session, failing, a)  # type: ignore[arg-type]
+    first = sync_wallet(session, failing, a, BASE)  # type: ignore[arg-type]
     assert first.status == "failed"
     assert first.end_block == 59
 
     healthy = FakeRpc(logs, latest=100, max_block_range=10)
-    resumed = sync_wallet(session, healthy, a)  # type: ignore[arg-type]
+    resumed = sync_wallet(session, healthy, a, BASE)  # type: ignore[arg-type]
 
     assert resumed.status == "completed"
     assert min(healthy.get_logs_calls) == 60
@@ -207,7 +219,7 @@ def test_sync_wallet_fallo_rpc_guarda_error_saneado(settings: Settings, session:
     ]
     failing = FakeRpc(logs, latest=100, max_block_range=10, fail_from=60)
 
-    result = sync_wallet(session, failing, a)  # type: ignore[arg-type]
+    result = sync_wallet(session, failing, a, BASE)  # type: ignore[arg-type]
 
     assert result.status == "failed"
     assert result.error_summary is not None
@@ -230,7 +242,7 @@ def test_sync_wallet_limite_no_menor_registra_fallo(settings: Settings, session:
             raise Web3RPCError({"code": -32602, "message": "block range exceeds maximum 100"})
 
     a, _ = _setup_wallets(session)
-    result = sync_wallet(session, CappedRpc(latest=100, max_block_range=100), a)  # type: ignore[arg-type]
+    result = sync_wallet(session, CappedRpc(latest=100, max_block_range=100), a, BASE)  # type: ignore[arg-type]
 
     assert result.status == "failed"
     assert result.error_summary is not None
@@ -264,7 +276,7 @@ def test_sync_wallet_rango_rechazado_reduce_el_lote(settings: Settings, session:
     logs = [_transfer(EXTERNAL, WALLET_A, 1_000_000, block=50)]
     rpc = CappedRpc(logs, latest=100, max_block_range=100)
 
-    result = sync_wallet(session, rpc, a)  # type: ignore[arg-type]
+    result = sync_wallet(session, rpc, a, BASE)  # type: ignore[arg-type]
 
     assert result.status == "completed"
     assert result.records_inserted == 1
@@ -276,7 +288,7 @@ def test_sync_wallet_sin_movimientos_no_inserta_filas(settings: Settings, sessio
     """CB-11: cartera sin movimientos termina completed con cero insertados."""
     a, _ = _setup_wallets(session)
 
-    result = sync_wallet(session, FakeRpc(latest=30, max_block_range=100), a)  # type: ignore[arg-type]
+    result = sync_wallet(session, FakeRpc(latest=30, max_block_range=100), a, BASE)  # type: ignore[arg-type]
 
     assert result.status == "completed"
     assert result.end_block == 30
@@ -297,7 +309,7 @@ def test_sync_wallet_no_altera_sincronizacion_de_red(settings: Settings, session
         if row.target == "base"
     ]
 
-    sync_wallet(session, FakeRpc([_transfer(EXTERNAL, WALLET_A, 1, block=60)], latest=200), a)  # type: ignore[arg-type]
+    sync_wallet(session, FakeRpc([_transfer(EXTERNAL, WALLET_A, 1, block=60)], latest=200), a, BASE)  # type: ignore[arg-type]
 
     assert _resume_block(session, "base") == red_antes
     assert [
@@ -305,7 +317,7 @@ def test_sync_wallet_no_altera_sincronizacion_de_red(settings: Settings, session
         for row in _history(session)
         if row.target == "base"
     ] == filas_red
-    assert _resume_block(session, wallet_sync_target(a.id)) == 200
+    assert _resume_block(session, wallet_sync_target(a.id, BASE)) == 200
 
 
 def test_dashboard_ignora_filas_de_cartera(settings: Settings, session: Session) -> None:
@@ -328,19 +340,22 @@ def test_dashboard_ignora_filas_de_cartera(settings: Settings, session: Session)
     assert AccountingService(session).dashboard_summary()["last_sync_status"] == "completed"
 
     failing = FakeRpc(latest=100, max_block_range=10, fail_from=0)
-    sync_wallet(session, failing, a)  # type: ignore[arg-type]
+    sync_wallet(session, failing, a, BASE)  # type: ignore[arg-type]
 
-    assert _history(session)[-1].target == wallet_sync_target(a.id)
+    assert _history(session)[-1].target == wallet_sync_target(a.id, BASE)
     assert AccountingService(session).dashboard_summary()["last_sync_status"] == "completed"
 
 
-def test_sync_wallet_red_sin_contrato_es_error_del_nucleo(
-    settings: Settings, session: Session
-) -> None:
-    """Una red sin contrato verificado no se sincroniza: ValueError en el módulo de sincronización."""
+def test_sync_wallet_red_sin_tokens_no_llama_al_rpc(settings: Settings, session: Session) -> None:
+    """CB-09: una red sin token seguido queda completed con cero registros y sin RPC."""
     wallet = _wallet(session, WALLET_A, chain_id=CHAIN_ETH)
-    with pytest.raises(ValueError):
-        sync_wallet(session, FakeRpc(latest=10), wallet)  # type: ignore[arg-type]
+    rpc = FakeRpc(latest=10)
+
+    result = sync_wallet(session, rpc, wallet, CHAIN_ETH)  # type: ignore[arg-type]
+
+    assert result.status == "completed"
+    assert result.records_inserted == 0
+    assert rpc.get_logs_calls == []
 
 
 # --- WalletService.sync_wallet -------------------------------------------------------------
@@ -377,7 +392,7 @@ def test_wallet_service_sync_wallet_devuelve_resultado_saneado(
         monkeypatch, FakeRpc([_transfer(EXTERNAL, WALLET_A, 1_500_000, block=60)], latest=100)
     )
 
-    data = WalletService(session, _cfg(settings)).sync_wallet(a.id)
+    data = WalletService(session, _cfg(settings)).sync_wallet(a.id)[0]
 
     assert set(data) == {
         "wallet_id",
@@ -401,16 +416,18 @@ def test_wallet_service_sync_wallet_devuelve_resultado_saneado(
     assert SECRET_URL not in str(data)
 
 
-def test_wallet_service_red_sin_contrato_es_domain_error(
+def test_wallet_service_red_sin_soporte_queda_failed_sin_url(
     settings: Settings, session: Session
 ) -> None:
-    """CB-09: un chain_id sin red soportada sale como DomainError de validación, sin URL."""
+    """Una red sin soporte queda como ``failed`` en su entrada, con error saneado y sin URL."""
     wallet = _wallet(session, WALLET_A, chain_id=CHAIN_ETH)
-    with pytest.raises(DomainError) as info:
-        WalletService(session, _cfg(settings)).sync_wallet(wallet.id)
-    assert info.value.kind == ErrorKind.VALIDATION
-    assert "https://" not in str(info.value)
-    assert SECRET_URL not in str(info.value)
+    (data,) = WalletService(session, _cfg(settings)).sync_wallet(wallet.id)
+
+    assert data["status"] == "failed"
+    assert data["chain_id"] == CHAIN_ETH
+    assert data["error_summary"] is not None
+    assert "https://" not in data["error_summary"]
+    assert SECRET_URL not in data["error_summary"]
 
 
 def test_sync_wallet_sin_url_rpc_no_muestra_valor(settings: Settings, session: Session) -> None:
@@ -418,11 +435,11 @@ def test_sync_wallet_sin_url_rpc_no_muestra_valor(settings: Settings, session: S
     a, _ = _setup_wallets(session)
     cfg = _cfg(settings, base_rpc_url="")
 
-    with pytest.raises(DomainError) as info:
-        WalletService(session, cfg).sync_wallet(a.id)
+    (data,) = WalletService(session, cfg).sync_wallet(a.id)
 
-    assert str(info.value) == "RPC no configurado para la red"
-    assert "https://" not in str(info.value)
+    assert data["status"] == "failed"
+    assert data["error_summary"] == "RPC no configurado para la red"
+    assert "https://" not in data["error_summary"]
     assert _history(session) == []
 
 
@@ -433,7 +450,7 @@ def test_wallet_service_fallo_rpc_devuelve_failed(
     a, _ = _setup_wallets(session)
     _patch_rpc(monkeypatch, FakeRpc(latest=100, fail_from=0, max_block_range=10))
 
-    data = WalletService(session, _cfg(settings)).sync_wallet(a.id)
+    (data,) = WalletService(session, _cfg(settings)).sync_wallet(a.id)
 
     assert data["status"] == "failed"
     assert data["error_summary"] is not None
@@ -447,17 +464,19 @@ def test_wallet_service_fallo_rpc_devuelve_failed(
 def test_render_sync_result_escapa_y_muestra_recuentos() -> None:
     """El resultado se escapa, muestra bloques y recuentos y abrevia direcciones del error."""
     texto = render_sync_result(
-        {
-            "wallet_id": 1,
-            "chain_id": BASE,
-            "network": "<b>base</b>",
-            "status": "failed",
-            "start_block": 0,
-            "end_block": None,
-            "records_inserted": 3,
-            "records_skipped": 1,
-            "error_summary": "RuntimeError: fallo en " + WALLET_A,
-        }
+        [
+            {
+                "wallet_id": 1,
+                "chain_id": BASE,
+                "network": "<b>base</b>",
+                "status": "failed",
+                "start_block": 0,
+                "end_block": None,
+                "records_inserted": 3,
+                "records_skipped": 1,
+                "error_summary": "RuntimeError: fallo en " + WALLET_A,
+            }
+        ]
     )
 
     assert "<b>base</b>" not in texto
@@ -482,7 +501,7 @@ def _explorador(
     session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[widgets.VBox, list[Any]]:
     a = _wallet(session, WALLET_A)
-    a.label = "Alfa"
+    a.alias = "Alfa"
     session.commit()
     session.close()
     mostrado: list[Any] = []
@@ -506,19 +525,21 @@ def test_boton_sincroniza_la_cartera_seleccionada(
     widget, mostrado = _explorador(session, settings, monkeypatch)
     llamadas: list[int] = []
 
-    def _sync(self: WalletService, wallet_id: int) -> dict[str, Any]:
+    def _sync(self: WalletService, wallet_id: int) -> list[dict[str, Any]]:
         llamadas.append(wallet_id)
-        return {
-            "wallet_id": wallet_id,
-            "chain_id": BASE,
-            "network": "base",
-            "status": "completed",
-            "start_block": 0,
-            "end_block": 100,
-            "records_inserted": 2,
-            "records_skipped": 0,
-            "error_summary": None,
-        }
+        return [
+            {
+                "wallet_id": wallet_id,
+                "chain_id": BASE,
+                "network": "base",
+                "status": "completed",
+                "start_block": 0,
+                "end_block": 100,
+                "records_inserted": 2,
+                "records_skipped": 0,
+                "error_summary": None,
+            }
+        ]
 
     monkeypatch.setattr(WalletService, "sync_wallet", _sync)
     antes = len(mostrado)
@@ -560,19 +581,21 @@ def test_boton_queda_desactivado_mientras_sincroniza(
     boton = _boton(widget)
     estado_durante: list[bool] = []
 
-    def _sync(self: WalletService, wallet_id: int) -> dict[str, Any]:
+    def _sync(self: WalletService, wallet_id: int) -> list[dict[str, Any]]:
         estado_durante.append(boton.disabled)
-        return {
-            "wallet_id": wallet_id,
-            "chain_id": BASE,
-            "network": "base",
-            "status": "completed",
-            "start_block": 0,
-            "end_block": 1,
-            "records_inserted": 0,
-            "records_skipped": 0,
-            "error_summary": None,
-        }
+        return [
+            {
+                "wallet_id": wallet_id,
+                "chain_id": BASE,
+                "network": "base",
+                "status": "completed",
+                "start_block": 0,
+                "end_block": 1,
+                "records_inserted": 0,
+                "records_skipped": 0,
+                "error_summary": None,
+            }
+        ]
 
     monkeypatch.setattr(WalletService, "sync_wallet", _sync)
     boton.click()

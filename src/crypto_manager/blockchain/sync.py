@@ -1,4 +1,4 @@
-"""Sincronización on-chain de solo lectura: fecha de inicio, activo USDC y eventos Transfer."""
+"""Sincronización on-chain de solo lectura: fecha de inicio y eventos Transfer por token seguido."""
 
 from __future__ import annotations
 
@@ -9,15 +9,11 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from requests import HTTPError
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 from web3.exceptions import Web3RPCError
 
-from crypto_manager.blockchain.networks import (
-    contracts_for_chain,
-    get_network,
-    validate_contract,
-)
+from crypto_manager.blockchain.networks import get_network
 from crypto_manager.blockchain.rpc import RpcClient, is_invalid_params
 from crypto_manager.blockchain.transfers import (
     TRANSFER_TOPIC,
@@ -25,15 +21,19 @@ from crypto_manager.blockchain.transfers import (
     amount_from_raw,
     decode_transfer_log,
 )
-from crypto_manager.blockchain.wallets import seed_default_wallets
+from crypto_manager.blockchain.wallets import ensure_chain_token
 from crypto_manager.config.logging import redact_text
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import Asset, BlockchainTransaction, SyncHistory, Token, Wallet
+from crypto_manager.models import (
+    BlockchainTransaction,
+    SyncHistory,
+    Token,
+    Wallet,
+    WalletNetwork,
+    WalletToken,
+)
 from crypto_manager.models.types import utcnow
 
-USDC_DECIMALS = 6
-USDC_SYMBOL = "USDC"
-ASSET_TYPE_CRYPTO = "crypto"
 ERROR_SUMMARY_LIMIT = 500
 CONFIRMED = "confirmed"
 DIRECTION_INCOMING = "incoming"
@@ -118,44 +118,6 @@ def resolve_start_block(session: Session, rpc: RpcClient, chain_id: int, start_d
     return low
 
 
-def ensure_chain_token(session: Session, chain_id: int, contract_address: str) -> Token:
-    """Crea o reutiliza el activo y el token USDC de la red a partir de VERIFIED_CONTRACTS.
-
-    Repetir la llamada no crea filas nuevas. Lanza ``ValueError`` si el contrato no está
-    registrado como emisión nativa verificada.
-    """
-    asset_code, checksum = validate_contract(chain_id, contract_address)
-    network = get_network(chain_id)
-
-    asset = session.scalars(select(Asset).where(Asset.code == asset_code)).first()
-    if asset is None:
-        asset = Asset(
-            code=asset_code,
-            name=f"{USDC_SYMBOL} {network.name.capitalize()}",
-            asset_type=ASSET_TYPE_CRYPTO,
-            decimals=USDC_DECIMALS,
-        )
-        session.add(asset)
-        session.flush()
-
-    token = session.scalars(
-        select(Token).where(Token.chain_id == chain_id, Token.contract_address == checksum)
-    ).first()
-    if token is None:
-        token = Token(
-            chain_id=chain_id,
-            contract_address=checksum,
-            original_address=checksum,
-            symbol=USDC_SYMBOL,
-            decimals=USDC_DECIMALS,
-            asset=asset,
-            is_native_issuance=True,
-        )
-        session.add(token)
-        session.flush()
-    return token
-
-
 def _wallet_topic(address: str) -> str:
     """Topic de dirección indexado: la dirección alineada a 32 bytes."""
     return "0x" + "0" * 24 + address.lower().removeprefix("0x")
@@ -227,16 +189,43 @@ def _query_logs(
         raise
 
 
+Candidate = tuple[Wallet, str, TransferLog, Token]
+FollowedTokens = dict[int, tuple[Token, list[Wallet]]]
+
+
+def _followed_tokens(session: Session, chain_id: int) -> FollowedTokens:
+    """Tokens de la red que siguen carteras activas, con las carteras que los siguen.
+
+    Solo cuentan las carteras activas con esa red (CB-10). Una cartera sin tokens en la red
+    no aparece (CB-09).
+    """
+    rows = session.execute(
+        select(Wallet, Token)
+        .join(
+            WalletNetwork,
+            and_(WalletNetwork.wallet_id == Wallet.id, WalletNetwork.chain_id == chain_id),
+        )
+        .join(WalletToken, WalletToken.wallet_id == Wallet.id)
+        .join(Token, WalletToken.token_id == Token.id)
+        .where(Wallet.is_active.is_(True), Token.chain_id == chain_id)
+        .order_by(Token.id, Wallet.id)
+    ).all()
+    followed: FollowedTokens = {}
+    for wallet, token in rows:
+        followed.setdefault(token.id, (token, []))[1].append(wallet)
+    return followed
+
+
 def _read_batch_combined(
     rpc: RpcClient,
-    contract: str,
+    token: Token,
     wallets: list[Wallet],
     own_addresses: set[str],
     low: int,
     high: int,
-) -> tuple[list[tuple[Wallet, str, TransferLog]], int]:
-    """Dos consultas con topics OR para todas las carteras propias."""
-    candidates: list[tuple[Wallet, str, TransferLog]] = []
+) -> tuple[list[Candidate], int]:
+    """Dos consultas con topics OR para todas las carteras que siguen el token."""
+    candidates: list[Candidate] = []
     unrecognized = 0
     by_topic = {_wallet_topic(wallet.address): wallet for wallet in wallets}
     own_topics = list(by_topic)
@@ -245,7 +234,7 @@ def _read_batch_combined(
         rpc,
         from_block=low,
         to_block=high,
-        address=contract,
+        address=token.contract_address,
         topics=[TRANSFER_TOPIC, own_topics],
     )
     for log in outgoing_logs:
@@ -255,13 +244,13 @@ def _read_batch_combined(
             continue
         wallet = by_topic.get(_wallet_topic(decoded.from_address))
         if wallet is not None:
-            candidates.append((wallet, DIRECTION_OUTGOING, decoded))
+            candidates.append((wallet, DIRECTION_OUTGOING, decoded, token))
 
     incoming_logs = _query_logs(
         rpc,
         from_block=low,
         to_block=high,
-        address=contract,
+        address=token.contract_address,
         topics=[TRANSFER_TOPIC, None, own_topics],
     )
     for log in incoming_logs:
@@ -269,25 +258,25 @@ def _read_batch_combined(
         if decoded is None:
             unrecognized += 1
             continue
-        # Un envío entre carteras propias ya lo registró la consulta de salientes.
+        # Un envío desde una cartera que sigue el token ya lo registró su consulta de salientes.
         if decoded.from_address in own_addresses:
             continue
         wallet = by_topic.get(_wallet_topic(decoded.to_address))
         if wallet is not None:
-            candidates.append((wallet, DIRECTION_INCOMING, decoded))
+            candidates.append((wallet, DIRECTION_INCOMING, decoded, token))
     return candidates, unrecognized
 
 
 def _read_batch_per_wallet(
     rpc: RpcClient,
-    contract: str,
+    token: Token,
     wallets: list[Wallet],
     own_addresses: set[str],
     low: int,
     high: int,
-) -> tuple[list[tuple[Wallet, str, TransferLog]], int]:
+) -> tuple[list[Candidate], int]:
     """Consulta individual por cartera para proveedores sin soporte de topics OR."""
-    candidates: list[tuple[Wallet, str, TransferLog]] = []
+    candidates: list[Candidate] = []
     unrecognized = 0
     for wallet in wallets:
         topic = _wallet_topic(wallet.address)
@@ -295,7 +284,7 @@ def _read_batch_per_wallet(
             rpc,
             from_block=low,
             to_block=high,
-            address=contract,
+            address=token.contract_address,
             topics=[TRANSFER_TOPIC, topic],
         )
         for log in outgoing_logs:
@@ -303,13 +292,13 @@ def _read_batch_per_wallet(
             if decoded is None:
                 unrecognized += 1
                 continue
-            candidates.append((wallet, DIRECTION_OUTGOING, decoded))
+            candidates.append((wallet, DIRECTION_OUTGOING, decoded, token))
 
         incoming_logs = _query_logs(
             rpc,
             from_block=low,
             to_block=high,
-            address=contract,
+            address=token.contract_address,
             topics=[TRANSFER_TOPIC, None, topic],
         )
         for log in incoming_logs:
@@ -319,40 +308,41 @@ def _read_batch_per_wallet(
                 continue
             if decoded.from_address in own_addresses:
                 continue
-            candidates.append((wallet, DIRECTION_INCOMING, decoded))
+            candidates.append((wallet, DIRECTION_INCOMING, decoded, token))
     return candidates, unrecognized
 
 
 def _read_batch(
     rpc: RpcClient,
-    contract: str,
+    token: Token,
     wallets: list[Wallet],
     own_addresses: set[str],
     low: int,
     high: int,
     timestamps: dict[int, int],
-) -> tuple[list[tuple[Wallet, str, TransferLog]], int]:
-    """Lee y decodifica todos los logs del lote antes de escribir nada.
+) -> tuple[list[Candidate], int]:
+    """Lee y decodifica los logs de un token en el lote antes de escribir nada.
 
-    Usa topics OR cuando el proveedor los admite y cae a consultas por cartera
-    si rechaza los parámetros. Devuelve los candidatos y los logs omitidos por forma.
+    ``wallets`` son las carteras que siguen el token y ``own_addresses`` las direcciones
+    cuyos envíos ya registra su consulta de salientes. Usa topics OR cuando el proveedor los
+    admite y cae a consultas por cartera si los rechaza.
     """
     if getattr(rpc, "supports_or_topics", True):
         try:
             candidates, unrecognized = _read_batch_combined(
-                rpc, contract, wallets, own_addresses, low, high
+                rpc, token, wallets, own_addresses, low, high
             )
         except _OrTopicsUnsupported:
             rpc.supports_or_topics = False
             candidates, unrecognized = _read_batch_per_wallet(
-                rpc, contract, wallets, own_addresses, low, high
+                rpc, token, wallets, own_addresses, low, high
             )
     else:
         candidates, unrecognized = _read_batch_per_wallet(
-            rpc, contract, wallets, own_addresses, low, high
+            rpc, token, wallets, own_addresses, low, high
         )
 
-    for _, _, decoded in candidates:
+    for _, _, decoded, _ in candidates:
         if decoded.block_number not in timestamps:
             timestamps[decoded.block_number] = rpc.block_timestamp(decoded.block_number)
     return candidates, unrecognized
@@ -360,19 +350,17 @@ def _read_batch(
 
 def _write_batch(
     session: Session,
-    token: Token,
-    chain_id: int,
     latest: int,
     timestamps: dict[int, int],
-    candidates: list[tuple[Wallet, str, TransferLog]],
+    candidates: list[Candidate],
 ) -> tuple[int, int]:
     """Inserta los candidatos que no existen; devuelve (insertados, omitidos)."""
     inserted = 0
     skipped = 0
-    for wallet, direction, decoded in candidates:
+    for wallet, direction, decoded, token in candidates:
         existing = session.scalar(
             select(BlockchainTransaction.id).where(
-                BlockchainTransaction.chain_id == chain_id,
+                BlockchainTransaction.chain_id == token.chain_id,
                 BlockchainTransaction.tx_hash == decoded.tx_hash,
                 BlockchainTransaction.log_index == decoded.log_index,
             )
@@ -382,7 +370,7 @@ def _write_batch(
             continue
         session.add(
             BlockchainTransaction(
-                chain_id=chain_id,
+                chain_id=token.chain_id,
                 tx_hash=decoded.tx_hash,
                 log_index=decoded.log_index,
                 block_number=decoded.block_number,
@@ -411,7 +399,7 @@ def _write_batch(
 def _record_failure(
     session: Session,
     rpc: RpcClient,
-    network_name: str,
+    target: str,
     start_block: int | None,
     exc: BaseException,
     checkpoint: dict[str, Any] | None,
@@ -425,7 +413,7 @@ def _record_failure(
     row = SyncHistory(
         source_type="blockchain",
         provider="json-rpc",
-        target=network_name,
+        target=target,
         start_block=start_block,
         status="failed",
         checkpoint=checkpoint,
@@ -444,13 +432,13 @@ def _record_failure(
     )
 
 
-def _resume_block(session: Session, network_name: str) -> int | None:
-    """Último bloque completado según el punto de control más reciente de la red."""
+def _resume_block(session: Session, target: str) -> int | None:
+    """Último bloque completado según el punto de control más reciente del destino."""
     checkpoints = session.scalars(
         select(SyncHistory.checkpoint)
         .where(
             SyncHistory.source_type == "blockchain",
-            SyncHistory.target == network_name,
+            SyncHistory.target == target,
             SyncHistory.checkpoint.is_not(None),
         )
         .order_by(SyncHistory.id.desc())
@@ -461,6 +449,28 @@ def _resume_block(session: Session, network_name: str) -> int | None:
     return None
 
 
+def _record_completed_without_tokens(
+    session: Session,
+    target: str,
+    checkpoint: dict[str, Any] | None,
+    on_batch_committed: Callable[[], None] | None,
+) -> SyncResult:
+    """Sin tokens seguidos no hay nada que leer: queda ``completed`` sin llamar al RPC (CB-09)."""
+    row = SyncHistory(
+        source_type="blockchain",
+        provider="json-rpc",
+        target=target,
+        status="completed",
+        checkpoint=checkpoint,
+        started_at=utcnow(),
+        finished_at=utcnow(),
+    )
+    session.add(row)
+    session.flush()
+    _notify_committed(on_batch_committed)
+    return SyncResult(status="completed", start_block=None, end_block=None)
+
+
 def sync_chain(
     session: Session,
     settings: Settings,
@@ -468,43 +478,29 @@ def sync_chain(
     chain_id: int,
     on_batch_committed: Callable[[], None] | None = None,
 ) -> SyncResult:
-    """Sincroniza los eventos Transfer del USDC verificado de la red con las carteras propias.
+    """Sincroniza los eventos Transfer de los tokens que siguen las carteras activas de la red.
 
-    Reanuda desde el punto de control de la red (``last_completed_block`` + 1) o, si no hay,
-    desde ``start_block``. Cada lote completo actualiza el punto de control en la misma
-    sesión. Un fallo del RPC deja la ejecución como ``failed`` con ``error_summary``
-    saneado y conserva los lotes ya completados. Un error de base de datos no se captura:
-    revierte la transacción del llamador.
+    Cada lote lee cada token seguido en la red y guarda solo los movimientos de las carteras
+    que lo siguen. Reanuda desde el punto de control de la red (``last_completed_block`` + 1)
+    o, si no hay, desde ``start_block``. Sin tokens seguidos, registra ``completed`` sin
+    llamar al RPC. Un fallo del RPC deja la ejecución como ``failed`` con ``error_summary``
+    saneado y conserva los lotes ya completados. Un error de base de datos no se captura.
 
     ``on_batch_committed`` (opcional) se llama tras cada punto de control, tras un fallo y al
-    completar la ejecución, para que el llamador confirme la sesión. Sin callback, el llamador
-    decide cuándo confirma y la ejecución es una sola transacción (CB-08).
+    completar la ejecución, para que el llamador confirme la sesión.
     """
     network = get_network(chain_id)
     start_date = settings.sync_start_date()
     date_label = _registered_start_date(session, network.name, start_date)
 
-    contracts = contracts_for_chain(chain_id)
-    if not contracts:
-        raise ValueError(f"Sin contrato USDC verificado para chain_id={chain_id}")
-    contract = next(iter(contracts))
-    token = ensure_chain_token(session, chain_id, contract)
-
-    wallets = [w for w in seed_default_wallets(session, settings) if w.chain_id == chain_id]
-    if not wallets:
-        row = SyncHistory(
-            source_type="blockchain",
-            provider="json-rpc",
-            target=network.name,
-            status="completed",
-            checkpoint={"start_date": date_label},
-            started_at=utcnow(),
-            finished_at=utcnow(),
+    followed = _followed_tokens(session, chain_id)
+    if not followed:
+        return _record_completed_without_tokens(
+            session,
+            network.name,
+            {"start_date": date_label},
+            on_batch_committed,
         )
-        session.add(row)
-        session.flush()
-        _notify_committed(on_batch_committed)
-        return SyncResult(status="completed", start_block=None, end_block=None)
 
     try:
         latest = rpc.block_number()
@@ -547,7 +543,6 @@ def sync_chain(
     session.add(row)
     session.flush()
 
-    own_addresses = {w.address for w in wallets}
     timestamps: dict[int, int] = {}
     inserted_total = 0
     skipped_total = 0
@@ -556,20 +551,24 @@ def sync_chain(
     try:
         while low_cursor <= latest:
             high = min(low_cursor + rpc.max_block_range - 1, latest)
+            candidates: list[Candidate] = []
+            unrecognized_total = 0
             try:
-                candidates, unrecognized = _read_batch(
-                    rpc, contract, wallets, own_addresses, low_cursor, high, timestamps
-                )
+                for token, followers in followed.values():
+                    own = {wallet.address for wallet in followers}
+                    found, unrecognized = _read_batch(
+                        rpc, token, followers, own, low_cursor, high, timestamps
+                    )
+                    candidates.extend(found)
+                    unrecognized_total += unrecognized
             except _RangeLimitExceeded as exc:
                 if exc.limit >= rpc.max_block_range:
                     raise
                 rpc.max_block_range = exc.limit
                 continue
-            inserted, skipped = _write_batch(
-                session, token, chain_id, latest, timestamps, candidates
-            )
+            inserted, skipped = _write_batch(session, latest, timestamps, candidates)
             inserted_total += inserted
-            skipped_total += skipped + unrecognized
+            skipped_total += skipped + unrecognized_total
             last_completed = high
             row.checkpoint = {
                 "start_date": date_label,
@@ -612,49 +611,36 @@ def sync_chain(
     )
 
 
-def wallet_sync_target(wallet_id: int) -> str:
-    """Valor de ``target`` en ``sync_history`` de la sincronización de una cartera propia."""
-    return f"wallet:{wallet_id}"
-
-
-def _own_addresses_of_chain(session: Session, chain_id: int) -> set[str]:
-    """Direcciones en minúsculas de todas las carteras propias de la red."""
-    return set(
-        session.scalars(
-            select(Wallet.address).where(
-                Wallet.chain_id == chain_id,
-                Wallet.is_own_wallet.is_(True),
-            )
-        ).all()
-    )
+def wallet_sync_target(wallet_id: int, chain_id: int) -> str:
+    """Valor de ``target`` en ``sync_history`` de la sincronización de una cartera en una red."""
+    return f"wallet:{wallet_id}:{chain_id}"
 
 
 def sync_wallet(
     session: Session,
     rpc: RpcClient,
     wallet: Wallet,
+    chain_id: int,
     on_batch_committed: Callable[[], None] | None = None,
 ) -> SyncResult:
-    """Lee los eventos Transfer del USDC verificado de la red que afectan a una cartera propia.
+    """Lee los Transfer de los tokens que sigue la cartera en una red y guarda sus movimientos.
 
-    Recorre desde el bloque 0, o desde el bloque siguiente a su propio punto de control
-    (``wallet:<id>``), hasta el último bloque. Guarda las salidas de la dirección, también
-    las dirigidas a otra cartera propia de la red, y las entradas desde direcciones ajenas.
-    Una entrada desde otra cartera propia se omite: ya la guarda la cartera de origen como
-    ``outgoing``. No toca el punto de control ni el estado de la sincronización de la red.
-
-    Un fallo del RPC deja la ejecución como ``failed`` con ``error_summary`` saneado y
-    conserva los lotes ya completados. ``on_batch_committed`` se llama tras cada lote, tras
-    un fallo y al cerrar la ejecución, para que el llamador confirme la sesión. Un error de
-    base de datos no se captura.
+    Recorre desde el bloque 0, o desde el bloque siguiente a su punto de control propio
+    (``wallet:<id>:<chain_id>``), hasta el último bloque. Guarda las salidas de la cartera y
+    las entradas desde direcciones que no siguen ese token; una entrada desde otra cartera
+    que lo sigue se omite, porque la consulta de salientes de esa cartera ya la guarda. No
+    toca el punto de control ni el estado de la sincronización de la red. Sin tokens
+    seguidos, registra ``completed`` sin llamar al RPC.
     """
-    contracts = contracts_for_chain(wallet.chain_id)
-    if not contracts:
-        raise ValueError(f"Sin contrato USDC verificado para chain_id={wallet.chain_id}")
-    contract = next(iter(contracts))
-    token = ensure_chain_token(session, wallet.chain_id, contract)
+    target = wallet_sync_target(wallet.id, chain_id)
+    followed = {
+        token_id: (token, followers)
+        for token_id, (token, followers) in _followed_tokens(session, chain_id).items()
+        if any(follower.id == wallet.id for follower in followers)
+    }
+    if not followed:
+        return _record_completed_without_tokens(session, target, None, on_batch_committed)
 
-    target = wallet_sync_target(wallet.id)
     resume = _resume_block(session, target)
     first_block = resume + 1 if resume is not None else 0
 
@@ -675,8 +661,6 @@ def sync_wallet(
     session.add(row)
     session.flush()
 
-    own_addresses = _own_addresses_of_chain(session, wallet.chain_id)
-    wallets = [wallet]
     timestamps: dict[int, int] = {}
     inserted_total = 0
     skipped_total = 0
@@ -685,20 +669,24 @@ def sync_wallet(
     try:
         while low_cursor <= latest:
             high = min(low_cursor + rpc.max_block_range - 1, latest)
+            candidates: list[Candidate] = []
+            unrecognized_total = 0
             try:
-                candidates, unrecognized = _read_batch(
-                    rpc, contract, wallets, own_addresses, low_cursor, high, timestamps
-                )
+                for token, followers in followed.values():
+                    own = {follower.address for follower in followers}
+                    found, unrecognized = _read_batch(
+                        rpc, token, [wallet], own, low_cursor, high, timestamps
+                    )
+                    candidates.extend(found)
+                    unrecognized_total += unrecognized
             except _RangeLimitExceeded as exc:
                 if exc.limit >= rpc.max_block_range:
                     raise
                 rpc.max_block_range = exc.limit
                 continue
-            inserted, skipped = _write_batch(
-                session, token, wallet.chain_id, latest, timestamps, candidates
-            )
+            inserted, skipped = _write_batch(session, latest, timestamps, candidates)
             inserted_total += inserted
-            skipped_total += skipped + unrecognized
+            skipped_total += skipped + unrecognized_total
             last_completed = high
             row.checkpoint = {"last_completed_block": high}
             session.flush()

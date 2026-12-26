@@ -260,26 +260,67 @@ class CashMovement(Base):
 
 
 class Wallet(Base):
+    """Cartera propia: una dirección EVM con alias, redes y tokens seguidos."""
+
     __tablename__ = "wallets"
     __table_args__ = (
-        UniqueConstraint("chain_id", "address", name="uq_wallets_chain_address"),
-        CheckConstraint("chain_id > 0", name="chain_id_positive"),
+        UniqueConstraint("address", name="uq_wallets_address"),
+        CheckConstraint("address = lower(address)", name="address_lowercase"),
+        Index("ix_wallets_blocked_until", "blocked_until"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alias: Mapped[str] = mapped_column(String(128), nullable=False)
     address: Mapped[str] = mapped_column(String(42), nullable=False)
     display_address: Mapped[str] = mapped_column(String(42), nullable=False)
-    chain_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    network: Mapped[str] = mapped_column(String(16), nullable=False)
-    label: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    is_own_wallet: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    deactivated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    blocked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
     )
 
+    networks: Mapped[list[WalletNetwork]] = relationship(
+        back_populates="wallet", cascade="all, delete-orphan"
+    )
+    tokens: Mapped[list[WalletToken]] = relationship(
+        back_populates="wallet", cascade="all, delete-orphan"
+    )
     blockchain_transactions: Mapped[list[BlockchainTransaction]] = relationship(
         back_populates="wallet"
     )
+
+
+class WalletNetwork(Base):
+    """Red en la que una cartera tiene actividad registrada."""
+
+    __tablename__ = "wallet_networks"
+    __table_args__ = (
+        UniqueConstraint("wallet_id", "chain_id", name="uq_wallet_networks_wallet_chain"),
+        CheckConstraint("chain_id > 0", name="chain_id_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False)
+    chain_id: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    wallet: Mapped[Wallet] = relationship(back_populates="networks")
+
+
+class WalletToken(Base):
+    """Token que una cartera sigue en su red; la red se valida en el servicio."""
+
+    __tablename__ = "wallet_tokens"
+    __table_args__ = (
+        UniqueConstraint("wallet_id", "token_id", name="uq_wallet_tokens_wallet_token"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False)
+    token_id: Mapped[int] = mapped_column(ForeignKey("tokens.id"), nullable=False)
+
+    wallet: Mapped[Wallet] = relationship(back_populates="tokens")
+    token: Mapped[Token] = relationship()
 
 
 class BlockchainTransaction(Base):
@@ -443,6 +484,7 @@ class AuditLog(Base):
     __table_args__ = (
         Index("ix_audit_log_entity", "entity_type", "entity_id"),
         Index("ix_audit_log_created_at", "created_at"),
+        Index("ix_audit_log_blocked_until", "blocked_until"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -453,6 +495,8 @@ class AuditLog(Base):
     before_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     after_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Fila bloqueada hasta esta fecha (RGPD, CL-04): no se lee salvo puesta a disposición.
+    blocked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class ExchangeRate(Base):

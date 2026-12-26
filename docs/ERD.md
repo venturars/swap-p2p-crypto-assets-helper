@@ -1,10 +1,10 @@
 # Modelo entidad-relación
 
-El esquema tiene 17 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py` y `src/crypto_manager/src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py` y `src/crypto_manager/src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+El esquema tiene 19 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py` y `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`) y `src/crypto_manager/src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py` (`uv run alembic upgrade head`). SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
 ## Diagrama Mermaid
 
-El diagrama refleja las 17 tablas tras las cuatro migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `wallets`, `blockchain_transactions` y `sync_history` tienen escritura desde la sincronización on-chain (Fase 2, implementada). Algunas tablas (`import_batches`, `bank_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 3 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
+El diagrama refleja las 19 tablas tras las cinco migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `wallets`, `wallet_networks`, `wallet_tokens`, `blockchain_transactions` y `sync_history` tienen escritura desde el registro de carteras (`wallet_registry`) y la sincronización on-chain (Fase 2, implementada). Algunas tablas (`import_batches`, `bank_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 3 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
 
 ```mermaid
 erDiagram
@@ -14,6 +14,9 @@ erDiagram
     ASSETS ||--o{ TAX_LOTS : "asset_id"
     TOKENS ||--o{ BLOCKCHAIN_TRANSACTIONS : "token_id"
     WALLETS ||--o{ BLOCKCHAIN_TRANSACTIONS : "wallet_id"
+    WALLETS ||--o{ WALLET_NETWORKS : "wallet_id"
+    WALLETS ||--o{ WALLET_TOKENS : "wallet_id"
+    TOKENS ||--o{ WALLET_TOKENS : "token_id"
     BANK_ACCOUNTS ||--o{ BANK_TRANSACTIONS : "account_id"
     IMPORT_BATCHES ||--o{ BANK_TRANSACTIONS : "import_batch_id"
     COUNTERPARTIES ||--o{ OPERATIONS : "counterparty_id"
@@ -124,14 +127,24 @@ erDiagram
     }
     WALLETS {
         int id PK
-        string address
+        string alias
+        string address UK
         string display_address
-        int chain_id
-        string network
-        string label
-        bool is_own_wallet
+        bool is_active
+        string deactivated_at
+        string blocked_until
         string updated_at
         string created_at
+    }
+    WALLET_NETWORKS {
+        int id PK
+        int wallet_id FK
+        int chain_id
+    }
+    WALLET_TOKENS {
+        int id PK
+        int wallet_id FK
+        int token_id FK
     }
     BLOCKCHAIN_TRANSACTIONS {
         int id PK
@@ -209,6 +222,7 @@ erDiagram
         string actor
         json before_json
         json after_json
+        string blocked_until
         string created_at
     }
     EXCHANGE_RATES {
@@ -270,6 +284,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 
 - Única: `uq_tokens_chain_contract (chain_id, contract_address)`.
 - Check: `ck_tokens_decimals_non_negative (decimals >= 0)`.
+- Lo referencian `wallet_tokens` (tokens que sigue cada cartera) y `blockchain_transactions`. Sin cambios de columnas en la unificación de carteras.
 - `is_native_issuance` distingue un despliegue emitido por su emisor en esa red frente a un contrato puenteado o envuelto; permite excluir despliegues puenteados o envueltos del registro de contratos verificados.
 
 ### 3. `bank_accounts`
@@ -402,17 +417,42 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 | Columna | Tipo | Restricción |
 | --- | --- | --- |
 | `id` | `Integer` | PK |
-| `address` | `String(42)` | `NOT NULL` |
-| `display_address` | `String(42)` | `NOT NULL` |
-| `chain_id` | `Integer` | `NOT NULL`, `> 0` |
-| `network` | `String(16)` | `NOT NULL` (sin lista cerrada de redes) |
-| `label` | `String(128)` | nullable |
-| `is_own_wallet` | `Boolean` | `NOT NULL`, `default=True` |
+| `alias` | `String(128)` | `NOT NULL` |
+| `address` | `String(42)` | `NOT NULL`, en minúscula |
+| `display_address` | `String(42)` | `NOT NULL` (checksum EIP-55) |
+| `is_active` | `Boolean` | `NOT NULL`, `default=True` |
+| `deactivated_at` | `UTCDateTime` | nullable |
+| `blocked_until` | `UTCDateTime` | nullable, indexada |
 | `updated_at` | `UTCDateTime` | `NOT NULL` |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
-- Única: `uq_wallets_chain_address (chain_id, address)`.
-- Check: `ck_wallets_chain_id_positive (chain_id > 0)`; permite registrar redes adicionales sin migración.
+- Única: `uq_wallets_address (address)`.
+- Check: `address_lowercase (address = lower(address))`.
+- Índice: `ix_wallets_blocked_until (blocked_until)`.
+- Las redes y los tokens seguidos viven en `wallet_networks` y `wallet_tokens`; una cartera nueva en una red o con un token nuevo no requiere migración.
+- `is_active` es `false` tras la baja confirmada; `blocked_until` fija el fin del bloqueo (RF-18), calculado como el 31 de diciembre del sexto año natural posterior al año de la baja. La cartera dada de baja no se borra hasta la purga de RF-21.
+
+### 9a. `wallet_networks`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `wallet_id` | `Integer` | `FK → wallets.id`, `NOT NULL` |
+| `chain_id` | `Integer` | `NOT NULL` |
+
+- Única: `uq_wallet_networks_wallet_chain (wallet_id, chain_id)`.
+- Check: `chain_id_positive (chain_id > 0)`.
+
+### 9b. `wallet_tokens`
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `wallet_id` | `Integer` | `FK → wallets.id`, `NOT NULL` |
+| `token_id` | `Integer` | `FK → tokens.id`, `NOT NULL` |
+
+- Única: `uq_wallet_tokens_wallet_token (wallet_id, token_id)`.
+- La red del token se valida en el servicio contra las redes de la cartera, no con una restricción de base de datos.
 
 ### 10. `blockchain_transactions`
 
@@ -545,9 +585,11 @@ La tabla existe desde la migración inicial. La sincronización on-chain (Fase 2
 | `before_json` | `JSON` | nullable |
 | `after_json` | `JSON` | nullable |
 | `reason` | `Text` | nullable |
+| `blocked_until` | `UTCDateTime` | nullable (bloqueo de RF-18 y RF-19) |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
-- Índices: `ix_audit_log_entity (entity_type, entity_id)`, `ix_audit_log_created_at`.
+- Índices: `ix_audit_log_entity (entity_type, entity_id)`, `ix_audit_log_created_at`, `ix_audit_log_blocked_until (blocked_until)`.
+- Una fila con `blocked_until` no nulo está bloqueada hasta esa fecha: no se muestra ni se lee en pantallas, servicios ni exportaciones. La purga (RF-21) borra las filas vencidas; deja un registro `purge` sin direcciones ni alias.
 
 ### 16. `exchange_rates`
 
@@ -597,7 +639,7 @@ La tabla existe desde la migración inicial; su uso para lotes de importación p
 
 ## Finalidad y conservación de datos personales (DP-01; RGPD 5)
 
-Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema, no una rutina automática de conservación: hoy no hay plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a la política de conservación).
+Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema. Las carteras tienen bloqueo y purga por llamada explícita (RF-18 a RF-21): la baja y la rectificación bloquean los datos hasta el 31 de diciembre del sexto año natural posterior al año del evento, y después la purga los destruye. El resto de tablas no tiene plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a la política de conservación).
 
 | Tabla | Campos con datos personales o identificables | Finalidad | Conservación |
 | --- | --- | --- | --- |
@@ -606,10 +648,12 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 | `cash_movements` | `counterparty_reference`, `description`, `notes`, `receipt_number` | Registrar entradas y salidas de efectivo en EUR y su justificación. | Permanece mientras exista el movimiento; el plazo fiscal se fijará en la Fase 6. |
 | `bank_transactions` | `counterparty_name`, `counterparty_iban_masked`, `description`, `reference`, `raw_payload`, `source_file` | Conservar el payload y la referencia original de los movimientos importados de Revolut (importación prevista para la Fase 3). | `raw_payload` y el fichero original se conservan sin sobrescritura; no hay borrado automático. |
 | `documents` | `original_filename`, `description`, `storage_path`, `sha256` | Asociar justificantes a operaciones y verificar su integridad. | Fichero `0600` en `private_documents/`; baja solo con `confirm_delete=True` y asiento en `audit_log`. |
-| `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos; sin asientos de bloqueo ni exportación hoy. |
-| `wallets` | `address`, `display_address`, `label` | Identificar direcciones propias para la sincronización on-chain (Fase 2). | Permanece mientras la dirección esté configurada; no guarda claves privadas. |
+| `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos. Las filas de carteras (`create`, `update`, `deactivate`) quedan bloqueadas (`blocked_until`) y se destruyen con la purga (RF-21); sin asientos de exportación hoy. |
+| `wallets` | `alias`, `address`, `display_address` | Identificar direcciones propias para la sincronización on-chain y la trazabilidad fiscal (Fase 2; registro en `wallet_registry`). | Activa mientras no se dé de baja; la baja confirmada la bloquea hasta el vencimiento del plazo (RF-18) y la purga la destruye (RF-21). No guarda claves privadas. |
+| `wallet_networks` | `wallet_id` (vincula con la cartera) | Registrar las redes que sigue cada cartera. | Se bloquea con la cartera (RF-18) y se destruye con la purga (RF-21). |
+| `wallet_tokens` | `wallet_id` (vincula con la cartera) | Registrar los tokens que sigue cada cartera. | Se bloquea con la cartera (RF-18) y se destruye con la purga (RF-21). |
 | `bank_accounts` | `name`, `iban_last4`, `external_account_id` | Identificar la cuenta propia de Revolut en importaciones futuras sin guardar el IBAN completo. | Permanece mientras la cuenta esté activa; no hay borrado automático. |
 | `payments` | `reference`, `external_payment_id` | Relacionar pagos con movimientos de banca o efectivo y trazar su referencia externa (uso previsto de Fase 4). | Permanece mientras exista la operación vinculada; sin borrado automático. |
 | `import_batches` | `source_file`, `summary_json` | Registrar el origen y el resumen de cada lote importado (uso previsto de Fase 3). | Permanece como traza de importación; sin borrado automático. |
-| `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático. |
-| `blockchain_transactions` | `from_address`, `to_address`, `raw_payload` | Registrar transferencias ERC-20 de las carteras propias para la trazabilidad fiscal (Fase 2). | Permanece como traza on-chain local; los datos de contraparte no entran en exportaciones (RNF-08); sin borrado automático. |
+| `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático, salvo las filas `wallet:<id>:<chain_id>` de una cartera purgada (RF-21). |
+| `blockchain_transactions` | `from_address`, `to_address`, `raw_payload` | Registrar transferencias ERC-20 de las carteras propias para la trazabilidad fiscal (Fase 2). | Permanece como traza on-chain local; los datos de contraparte no entran en exportaciones (RNF-08). Con la cartera bloqueada (RF-18), no se usa; la purga (RF-21) borra las de la cartera destruida. Antes de borrarlas, la purga anula las referencias fiscales a esas transacciones (`tax_lots.source_blockchain_tx_id` y `tax_events.disposal_blockchain_tx_id`, con `NULL`); las filas fiscales se conservan. |

@@ -73,21 +73,13 @@ def render_wallet_report(report: dict[str, Any]) -> str:
     Sin movimientos muestra un aviso y no lista saldos ni estadísticas con cifras.
     """
     wallet = report["wallet"]
-    title = wallet["label"] or "Cartera sin etiqueta"
+    title = wallet["alias"] or "Cartera sin alias"
     header = (
         f"<h3>{_esc(title)}</h3>"
-        f"<p>Red: {_esc(wallet['network'])} · chain_id {_esc(wallet['chain_id'])} · "
+        f"<p>Redes: {_esc(', '.join(wallet['networks']) or '—')} · "
         f"Dirección: {_esc(wallet['display_address'])}</p>"
     )
-    sync = report["last_sync"]
-    sync_line = (
-        f"<p>Última sincronización de {_esc(sync['network'])}: "
-        f"{_esc(sync['status'])} · {_when(sync['finished_at'])}</p>"
-    )
-    if sync["error_summary"]:
-        sync_line += (
-            f"<p>Último error de sincronización: {_esc(redact_text(sync['error_summary']))}</p>"
-        )
+    sync_line = "".join(_sync_line(sync) for sync in report["last_syncs"])
 
     if not report["has_movements"]:
         warning = (
@@ -168,12 +160,26 @@ def render_wallet_report(report: dict[str, Any]) -> str:
     parts.append(
         _section(
             "Vinculación y sincronización",
-            f"<p>Movimientos sin vincular a operaciones: {_esc(report['unlinked_count'])}</p>"
-            f"<p>Estado de la última sincronización: {_esc(sync['status'])}</p>",
+            f"<p>Movimientos sin vincular a operaciones: {_esc(report['unlinked_count'])}</p>".join(
+                f"<p>Estado de la última sincronización de {_esc(sync['network'])}: "
+                f"{_esc(sync['status'])}</p>"
+                for sync in report["last_syncs"]
+            ),
         )
     )
     parts.append(sync_line)
     return "".join(parts)
+
+
+def _sync_line(sync: dict[str, Any]) -> str:
+    """Línea de la última sincronización de una red, con su error saneado si lo hay."""
+    line = (
+        f"<p>Última sincronización de {_esc(sync['network'])}: "
+        f"{_esc(sync['status'])} · {_when(sync['finished_at'])}</p>"
+    )
+    if sync["error_summary"]:
+        line += f"<p>Último error de sincronización: {_esc(redact_text(sync['error_summary']))}</p>"
+    return line
 
 
 def render_error(exc: Exception, action: str = "cargar la cartera") -> str:
@@ -192,11 +198,19 @@ _STATUS_LABELS = {
 }
 
 
-def render_sync_result(result: dict[str, Any]) -> str:
-    """Resume el resultado de ``WalletService.sync_wallet``: estado, bloques y recuentos.
+def render_sync_result(results: list[dict[str, Any]]) -> str:
+    """Resume la lista que devuelve ``WalletService.sync_wallet``: una línea por red.
 
-    Un error de la ejecución se muestra saneado y con las direcciones abreviadas.
+    Una lista vacía (cartera sin redes) se indica como aviso. Un error de la ejecución se
+    muestra saneado y con las direcciones abreviadas.
     """
+    if not results:
+        return "<p>La cartera no tiene redes para sincronizar.</p>"
+    return "".join(_render_network_sync(result) for result in results)
+
+
+def _render_network_sync(result: dict[str, Any]) -> str:
+    """Estado, bloques y recuentos de la sincronización de una cartera en una red."""
     status = str(result["status"])
     lines = [
         f"<p><strong>Sincronización {_esc(_STATUS_LABELS.get(status, status))}</strong> "
@@ -216,8 +230,9 @@ def _block(number: int | None) -> str:
 
 
 def _wallet_label(wallet: dict[str, Any]) -> str:
-    name = wallet["label"] or "Sin etiqueta"
-    return f"{name} · {wallet['network']} · {_abbrev(wallet['display_address'])}"
+    name = wallet["alias"] or "Sin alias"
+    networks = ", ".join(wallet["networks"]) or "sin redes"
+    return f"{name} · {networks} · {_abbrev(wallet['display_address'])}"
 
 
 def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:

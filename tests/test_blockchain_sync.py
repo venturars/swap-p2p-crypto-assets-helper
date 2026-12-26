@@ -17,6 +17,7 @@ from crypto_manager.blockchain.networks import contracts_for_chain, get_network
 from crypto_manager.blockchain.rpc import RpcClient
 from crypto_manager.blockchain.sync import ensure_chain_token, sync_chain
 from crypto_manager.blockchain.transfers import TRANSFER_TOPIC
+from crypto_manager.blockchain.wallets import seed_default_wallets
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import Asset, BlockchainTransaction, SyncHistory, Token
 from crypto_manager.models.types import as_utc
@@ -123,6 +124,12 @@ def _cfg(settings: Settings, **update: Any) -> Settings:
     return settings.model_copy(update=values)
 
 
+def _sync(session: Session, settings: Settings, rpc: Any, chain_id: int, **kwargs: Any) -> Any:
+    """Siembra las carteras de la configuración, como hace el arranque, y sincroniza la red."""
+    seed_default_wallets(session, settings)
+    return sync_chain(session, settings, rpc, chain_id, **kwargs)
+
+
 def _rows(session: Session) -> list[BlockchainTransaction]:
     return list(session.scalars(select(BlockchainTransaction).order_by(BlockchainTransaction.id)))
 
@@ -140,7 +147,7 @@ def test_fecha_inicio_resuelve_primer_bloque_igual_o_posterior(
         session.query(SyncHistory).delete()
         session.flush()
         rpc = FakeRpc(offset=offset)
-        result = sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
+        result = _sync(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
 
         assert result.status == "completed"
         assert result.start_block == expected
@@ -153,7 +160,7 @@ def test_decodifica_transfer_con_importe_exacto(settings: Settings, session: Ses
     """Un Transfer de 1,5 USDC se guarda con Decimal exacto, direcciones en minúsculas y confirmado."""
     mixed_case = "0x" + "AB" * 20
     rpc = FakeRpc([_transfer(mixed_case, WALLET_A, 1_500_000, block=60)])
-    sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
+    _sync(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
 
     (row,) = _rows(session)
     assert row.amount == Decimal("1.5")
@@ -182,7 +189,7 @@ def test_un_lote_usa_dos_consultas_de_logs_para_todas_las_carteras(
 ) -> None:
     """Los topics OR agrupan las dos carteras propias en una consulta por dirección."""
     rpc = FakeRpc(latest=50, max_block_range=100)
-    result = sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
     assert result.status == "completed"
     assert len(rpc.get_logs_calls) == 2
 
@@ -211,7 +218,7 @@ def test_fallback_a_consultas_por_cartera_cuando_el_rpc_rechaza_or_topics(
             )
 
     rpc = NoOrRpc(logs, latest=50, max_block_range=100)
-    result = sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
     assert result.status == "completed"
     assert result.records_inserted == 1
     assert rpc.supports_or_topics is False
@@ -224,14 +231,14 @@ def test_repetir_sincronizacion_no_duplica_eventos(settings: Settings, session: 
         _transfer(EXTERNAL, WALLET_A, 1_000_000, block=60),
         _transfer(EXTERNAL, WALLET_B, 2_000_000, block=70),
     ]
-    first = sync_chain(session, _cfg(settings), FakeRpc(logs), BASE)  # type: ignore[arg-type]
+    first = _sync(session, _cfg(settings), FakeRpc(logs), BASE)  # type: ignore[arg-type]
     assert first.records_inserted == 2
 
     for row in _history(session):
         row.checkpoint = {"start_date": START.isoformat()}
     session.flush()
 
-    second = sync_chain(session, _cfg(settings), FakeRpc(logs), BASE)  # type: ignore[arg-type]
+    second = _sync(session, _cfg(settings), FakeRpc(logs), BASE)  # type: ignore[arg-type]
     assert second.records_inserted == 0
     assert second.records_skipped == 2
     assert len(_rows(session)) == 2
@@ -252,7 +259,7 @@ def test_reanuda_desde_ultimo_bloque_completado(settings: Settings, session: Ses
     session.flush()
     rpc = FakeRpc([_transfer(EXTERNAL, WALLET_A, 1, block=65)])
 
-    result = sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
 
     assert result.start_block == 48
     assert min(rpc.get_logs_calls) == 61
@@ -267,7 +274,7 @@ def test_fallo_rpc_guarda_error_saneado_y_reanuda(settings: Settings, session: S
         _transfer(EXTERNAL, WALLET_A, 3_000_000, block=62),
     ]
     failing = FakeRpc(logs, fail_from=58)
-    result = sync_chain(session, _cfg(settings), failing, BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings), failing, BASE)  # type: ignore[arg-type]
 
     assert result.status == "failed"
     assert result.end_block == 57
@@ -282,7 +289,7 @@ def test_fallo_rpc_guarda_error_saneado_y_reanuda(settings: Settings, session: S
     assert len(_rows(session)) == 1
 
     healthy = FakeRpc(logs)
-    resumed = sync_chain(session, _cfg(settings), healthy, BASE)  # type: ignore[arg-type]
+    resumed = _sync(session, _cfg(settings), healthy, BASE)  # type: ignore[arg-type]
 
     assert resumed.status == "completed"
     assert min(healthy.get_logs_calls) == 58
@@ -317,7 +324,7 @@ def test_rango_rechazado_reduce_el_lote_y_continua(settings: Settings, session: 
             )
 
     rpc = CappedRpc(logs, latest=100, max_block_range=100)
-    result = sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
     assert result.status == "completed"
     assert result.records_inserted == 1
     assert rpc.max_block_range == 20
@@ -332,7 +339,7 @@ def test_web3_rpc_error_cierra_fila_como_failed(settings: Settings, session: Ses
         def get_logs(self, **kwargs: Any) -> list[dict[str, Any]]:
             raise Web3RPCError({"code": -32000, "message": "server error"})
 
-    result = sync_chain(session, _cfg(settings), BrokenRpc(), BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings), BrokenRpc(), BASE)  # type: ignore[arg-type]
     assert result.status == "failed"
     assert result.error_summary is not None
     assert result.error_summary.startswith("Web3RPCError:")
@@ -352,7 +359,7 @@ def test_http_error_no_retryable_registra_fallo_saneado(
             response.url = SECRET_URL
             raise HTTPError("403 Client Error: Forbidden", response=response)
 
-    result = sync_chain(session, _cfg(settings), ForbiddenRpc(), BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings), ForbiddenRpc(), BASE)  # type: ignore[arg-type]
     assert result.status == "failed"
     assert result.error_summary is not None
     assert result.error_summary.startswith("HTTPError:")
@@ -367,7 +374,7 @@ def test_transferencia_interna_no_cambia_saldo(settings: Settings, session: Sess
         _transfer(WALLET_A, WALLET_B, 2_000_000, block=61),
         _transfer(WALLET_A, EXTERNAL, 1_000_000, block=62),
     ]
-    sync_chain(session, _cfg(settings), FakeRpc(logs), BASE)  # type: ignore[arg-type]
+    _sync(session, _cfg(settings), FakeRpc(logs), BASE)  # type: ignore[arg-type]
 
     rows = _rows(session)
     internal = [r for r in rows if r.to_address == WALLET_B]
@@ -383,12 +390,12 @@ def test_transferencia_interna_no_cambia_saldo(settings: Settings, session: Sess
 def test_fecha_invalida_no_escribe_historial(settings: Settings, session: Session) -> None:
     """Sin fecha, la sincronización se rechaza y no escribe en sync_history."""
     with pytest.raises(ValueError, match="CHAIN_SYNC_START_DATE"):
-        sync_chain(session, _cfg(settings, chain_sync_start_date=None), FakeRpc(), BASE)  # type: ignore[arg-type]
+        _sync(session, _cfg(settings, chain_sync_start_date=None), FakeRpc(), BASE)  # type: ignore[arg-type]
     assert _history(session) == []
 
     future = date(2030, 1, 1)
     with pytest.raises(ValueError, match="posterior al último bloque"):
-        sync_chain(session, _cfg(settings, chain_sync_start_date=future), FakeRpc(), BASE)  # type: ignore[arg-type]
+        _sync(session, _cfg(settings, chain_sync_start_date=future), FakeRpc(), BASE)  # type: ignore[arg-type]
     assert _history(session) == []
 
 
@@ -407,17 +414,17 @@ def test_fecha_en_entorno_vacia_o_mal_formada(
         with pytest.raises(ValueError, match="CHAIN_SYNC_START_DATE"):
             loaded.sync_start_date()
         with pytest.raises(ValueError, match="CHAIN_SYNC_START_DATE"):
-            sync_chain(session, _cfg(settings, chain_sync_start_date=malformed), FakeRpc(), BASE)  # type: ignore[arg-type]
+            _sync(session, _cfg(settings, chain_sync_start_date=malformed), FakeRpc(), BASE)  # type: ignore[arg-type]
         assert _history(session) == []
 
 
 def test_fecha_cambiada_conserva_start_block(settings: Settings, session: Session) -> None:
     """Tras sincronizar, cambiar la fecha no mueve el start_block ya registrado."""
-    sync_chain(session, _cfg(settings), FakeRpc(), BASE)  # type: ignore[arg-type]
+    _sync(session, _cfg(settings), FakeRpc(), BASE)  # type: ignore[arg-type]
     assert _history(session)[-1].start_block == 48
 
     later = _cfg(settings, chain_sync_start_date=date(2026, 1, 5))
-    result = sync_chain(session, later, FakeRpc(), BASE)  # type: ignore[arg-type]
+    result = _sync(session, later, FakeRpc(), BASE)  # type: ignore[arg-type]
 
     assert result.start_block == 48
     assert _history(session)[-1].start_block == 48
@@ -427,7 +434,7 @@ def test_fecha_cambiada_conserva_start_block(settings: Settings, session: Sessio
 def test_red_sin_carteras_no_consulta_logs(settings: Settings, session: Session) -> None:
     """Sin carteras propias para la red, no hay consultas de logs y la ejecución completa a cero."""
     rpc = FakeRpc()
-    result = sync_chain(session, _cfg(settings, own_wallet_addresses=""), rpc, BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings, own_wallet_addresses=""), rpc, BASE)  # type: ignore[arg-type]
 
     assert result.status == "completed"
     assert result.records_inserted == 0
@@ -446,7 +453,7 @@ def test_chain_id_distinto_deja_ejecucion_fallida(settings: Settings, session: S
 
     rpc = RpcClient(network=get_network(BASE), rpc_url=SECRET_URL)
     rpc._w3 = _Web3()
-    result = sync_chain(session, _cfg(settings), rpc, BASE)
+    result = _sync(session, _cfg(settings), rpc, BASE)
 
     assert result.status == "failed"
     assert result.error_summary is not None
@@ -461,7 +468,7 @@ def test_log_no_transfer_cuenta_como_omitido(settings: Settings, session: Sessio
     erc721["topics"].append("0x" + "1" * 64)
     logs = [erc721, _transfer(EXTERNAL, WALLET_A, 1_000_000, block=61)]
 
-    result = sync_chain(session, _cfg(settings), FakeRpc(logs), BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings), FakeRpc(logs), BASE)  # type: ignore[arg-type]
 
     assert result.records_inserted == 1
     assert result.records_skipped == 1
@@ -470,7 +477,7 @@ def test_log_no_transfer_cuenta_como_omitido(settings: Settings, session: Sessio
 def test_evento_repetido_en_el_lote_no_se_duplica(settings: Settings, session: Session) -> None:
     """RF-06: el mismo log devuelto dos veces en un lote se inserta una vez y cuenta como omitido."""
     log = _transfer(EXTERNAL, WALLET_A, 1_000_000, block=60)
-    result = sync_chain(session, _cfg(settings), FakeRpc([log, dict(log)]), BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings), FakeRpc([log, dict(log)]), BASE)  # type: ignore[arg-type]
 
     assert result.records_inserted == 1
     assert result.records_skipped == 1
@@ -532,7 +539,7 @@ def test_wallet_service_overview_vacio(settings: Settings, session: Session) -> 
 
 def test_wallet_service_overview_sin_datos_internos(settings: Settings, session: Session) -> None:
     """La vista lista movimientos con contraparte y sin raw_payload."""
-    sync_chain(
+    _sync(
         session,
         _cfg(settings),
         FakeRpc([_transfer(EXTERNAL, WALLET_A, 1_500_000, block=60)]),
@@ -591,7 +598,7 @@ def test_error_de_base_de_datos_no_se_captura_en_el_lote(
 
     monkeypatch.setattr(sync_module, "_write_batch", failing_write)
     with pytest.raises(OperationalError):
-        sync_chain(
+        _sync(
             session,
             _cfg(settings),
             FakeRpc([_transfer(EXTERNAL, WALLET_A, 1, block=50)]),
@@ -651,7 +658,7 @@ def test_lote_confirmado_es_visible_desde_otra_sesion(
         observaciones.append((_progreso(engine), _eventos_visibles(engine)))
 
     # Con max_block_range=10 y latest=100 hay seis lotes: 48-57, 58-67, 68-77, 78-87, 88-97, 98-100.
-    result = sync_chain(
+    result = _sync(
         session,
         _cfg(settings),
         FakeRpc(BATCH_LOGS),
@@ -680,7 +687,7 @@ def test_corte_entre_lotes_reanuda_sin_duplicar(
     cfg = _cfg(settings)
     rpc_corto = _CortaAlLeer(BATCH_LOGS, cut_from=68)
     with pytest.raises(_Corte):
-        sync_chain(session, cfg, rpc_corto, BASE, on_batch_committed=session.commit)  # type: ignore[arg-type]
+        _sync(session, cfg, rpc_corto, BASE, on_batch_committed=session.commit)  # type: ignore[arg-type]
     session.rollback()
 
     assert _progreso(engine) == [
@@ -690,7 +697,7 @@ def test_corte_entre_lotes_reanuda_sin_duplicar(
 
     rpc = FakeRpc(BATCH_LOGS)
     with Session(engine) as nueva:
-        result = sync_chain(nueva, cfg, rpc, BASE, on_batch_committed=nueva.commit)  # type: ignore[arg-type]
+        result = _sync(nueva, cfg, rpc, BASE, on_batch_committed=nueva.commit)  # type: ignore[arg-type]
 
     assert min(rpc.get_logs_calls) == 68
     assert 48 not in rpc.get_logs_calls
@@ -714,7 +721,7 @@ def test_sin_callback_no_confirma_lotes(settings: Settings, engine: Any, session
                 visto_durante.append((_progreso(engine), _eventos_visibles(engine)))
             return super().get_logs(**kwargs)
 
-    result = sync_chain(session, _cfg(settings), _Observa(BATCH_LOGS), BASE)  # type: ignore[arg-type]
+    result = _sync(session, _cfg(settings), _Observa(BATCH_LOGS), BASE)  # type: ignore[arg-type]
 
     assert result.status == "completed"
     # Cada lote lanza dos consultas de logs; todas ven la base vacía.
@@ -729,7 +736,7 @@ def test_sin_callback_la_ejecucion_es_una_sola_transaccion(
     settings: Settings, engine: Any, session: Session
 ) -> None:
     """CB-08: sin callback, el llamador confirma y se ve el resultado completo."""
-    sync_chain(session, _cfg(settings), FakeRpc(BATCH_LOGS), BASE)  # type: ignore[arg-type]
+    _sync(session, _cfg(settings), FakeRpc(BATCH_LOGS), BASE)  # type: ignore[arg-type]
     assert _progreso(engine) == []
     session.commit()
     estados = [estado for estado, _ in _progreso(engine)]
@@ -740,7 +747,7 @@ def test_sin_callback_la_ejecucion_es_una_sola_transaccion(
 def test_callback_se_llama_por_lote_y_al_cerrar(settings: Settings, session: Session) -> None:
     """Un callback por lote completado y otro al cerrar la ejecución: seis lotes, siete llamadas."""
     llamadas: list[int] = []
-    sync_chain(
+    _sync(
         session,
         _cfg(settings),
         FakeRpc(BATCH_LOGS),  # type: ignore[arg-type]
@@ -760,7 +767,7 @@ def test_fallo_de_lote_se_confirma_con_callback(
         session.commit()
         llamadas.append(1)
 
-    result = sync_chain(
+    result = _sync(
         session,
         _cfg(settings),
         FakeRpc(BATCH_LOGS, fail_from=58),  # type: ignore[arg-type]
@@ -794,7 +801,7 @@ def test_fallo_al_leer_el_bloque_inicial_se_confirma_con_callback(
         session.commit()
         llamadas.append(1)
 
-    result = sync_chain(
+    result = _sync(
         session,
         _cfg(settings),
         _SinBloque([]),  # type: ignore[arg-type]

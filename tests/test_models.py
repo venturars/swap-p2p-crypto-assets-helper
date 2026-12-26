@@ -32,6 +32,8 @@ from crypto_manager.operations.service import OperationService
 EXPECTED_TABLES = {
     "assets",
     "tokens",
+    "wallet_networks",
+    "wallet_tokens",
     "bank_accounts",
     "counterparties",
     "operations",
@@ -60,10 +62,10 @@ ABSTRACT_METHODS = {
 }
 
 
-def test_metadatos_tienen_17_tablas_con_fk_indices_y_unicidades() -> None:
+def test_metadatos_tienen_19_tablas_con_fk_indices_y_unicidades() -> None:
     tables = Base.metadata.tables
     assert set(tables) == EXPECTED_TABLES
-    assert len(tables) == 17
+    assert len(tables) == 19
 
     foreign_keys = [
         fk for table in tables.values() for col in table.columns for fk in col.foreign_keys
@@ -85,7 +87,7 @@ def test_metadatos_tienen_17_tablas_con_fk_indices_y_unicidades() -> None:
         for uc in table.constraints
         if isinstance(uc, UniqueConstraint)
     ]
-    assert {"uq_wallets_chain_address", "uq_bctx_chain_hash_log"} <= {
+    assert {"uq_wallets_address", "uq_bctx_chain_hash_log"} <= {
         uc.name for uc in unique_constraints if uc.name
     }
     assert sa_inspect(tables["operations"]).indexes
@@ -189,10 +191,10 @@ def _seed_wallet_and_token(session: Session) -> tuple[Asset, Token, Wallet]:
         is_native_issuance=True,
     )
     wallet = Wallet(
+        alias="Cartera",
         address="0x1111111111111111111111111111111111111111",
         display_address="0x1111...1111",
-        chain_id=8453,
-        network="base",
+        is_active=True,
     )
     session.add_all([asset, token, wallet])
     session.flush()
@@ -204,10 +206,10 @@ def _seed_wallet_and_token(session: Session) -> tuple[Asset, Token, Wallet]:
 def test_constraint_unica_wallet_chain_address(session: Session) -> None:
     _seed_wallet_and_token(session)
     duplicate = Wallet(
+        alias="Cartera",
         address="0x1111111111111111111111111111111111111111",
         display_address="otra",
-        chain_id=8453,
-        network="base",
+        is_active=True,
     )
     session.add(duplicate)
     with pytest.raises(IntegrityError):

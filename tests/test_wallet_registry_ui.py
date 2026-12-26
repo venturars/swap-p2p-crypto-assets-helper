@@ -1,0 +1,337 @@
+"""Cuaderno de registro de carteras: composición, presentación, acciones y fronteras de capas.
+
+Las acciones se prueban con los widgets reales de ipywidgets sobre la base SQLite temporal y
+sin RPC. Las funciones de render son puras y no necesitan Jupyter.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import ipywidgets as widgets
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+
+from crypto_manager.blockchain import rpc as rpc_module
+from crypto_manager.blockchain.networks import contracts_for_chain
+from crypto_manager.config.settings import Settings
+from crypto_manager.database.session import ensure_schema
+from crypto_manager.models import AuditLog, Wallet
+from crypto_manager.operations.errors import DomainError
+from crypto_manager.operations.schemas import WalletCreate
+from crypto_manager.operations.wallets import WalletRegistryService
+from crypto_manager.ui import wallet_registry
+from crypto_manager.ui.wallet_registry import (
+    build_wallet_registry,
+    render_error,
+    render_result,
+    render_wallet_table,
+    show_wallet_registry,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+CUADERNO = ROOT / "src/crypto_manager/ui/wallet_registry.ipynb"
+BASE = 8453
+WALLET_A = "0x1111111111111111111111111111111111111111"
+CONTRACT_BASE = next(iter(contracts_for_chain(BASE)))
+PROHIBIDOS = ("crypto_manager.models", "crypto_manager.blockchain", "crypto_manager.banking")
+
+
+def _walk(widget: Any) -> Iterator[Any]:
+    yield widget
+    for child in getattr(widget, "children", ()) or ():
+        yield from _walk(child)
+
+
+def _por_descripcion(box: widgets.VBox, texto: str) -> Any:
+    return next(w for w in _walk(box) if getattr(w, "description", None) == texto)
+
+
+def _boton(box: widgets.VBox, texto: str) -> widgets.Button:
+    return next(w for w in _walk(box) if isinstance(w, widgets.Button) and w.description == texto)
+
+
+def _salida(box: widgets.VBox) -> str:
+    return str(box.children[-1].value)
+
+
+def _imports_de(fuente: str) -> list[str]:
+    arbol = ast.parse(fuente)
+    modulos: list[str] = []
+    for nodo in ast.walk(arbol):
+        if isinstance(nodo, ast.Import):
+            modulos.extend(alias.name for alias in nodo.names)
+        elif isinstance(nodo, ast.ImportFrom) and nodo.module:
+            modulos.append(nodo.module)
+    return modulos
+
+
+def _engine(settings: Settings) -> Any:
+    return create_engine(settings.database_url)
+
+
+def _cartera_en_base(settings: Settings, direccion: str = WALLET_A, alias: str = "Base") -> int:
+    """Da de alta una cartera directamente con el servicio, para preparar el cuaderno."""
+    engine = ensure_schema(settings.database_url)
+    with Session(engine) as session:
+        creada = WalletRegistryService(session).register_wallet(
+            WalletCreate(
+                alias=alias,
+                address=direccion,
+                chain_ids=[BASE],
+                tokens=[{"chain_id": BASE, "contract_address": CONTRACT_BASE}],
+            )
+        )
+        session.commit()
+    engine.dispose()
+    return int(creada["id"])
+
+
+# --- Composición y fronteras (RF-17, Escenario 9) --------------------------------------------
+
+
+def test_cuaderno_solo_importa_y_llama_a_show_wallet_registry() -> None:
+    """RF-17: el cuaderno solo importa ``show_wallet_registry`` y lo llama una vez."""
+    cuaderno = json.loads(CUADERNO.read_text(encoding="utf-8"))
+    codigo = [
+        "".join(celda["source"]) for celda in cuaderno["cells"] if celda["cell_type"] == "code"
+    ]
+    fuentes = [f for f in codigo if f.strip()]
+
+    assert len(fuentes) == 1
+    arbol = ast.parse(fuentes[0])
+    importaciones = [n for n in arbol.body if isinstance(n, ast.ImportFrom)]
+    assert [(n.module, [a.name for a in n.names]) for n in importaciones] == [
+        ("crypto_manager.ui", ["show_wallet_registry"])
+    ]
+    llamadas = [
+        n.func.id
+        for n in ast.walk(arbol)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+    ]
+    assert llamadas == ["show_wallet_registry"]
+
+
+def test_presentacion_no_importa_modelos_blockchain_banking_ni_web3() -> None:
+    """Escenario 9 y RF-17: la parte de presentación no importa el núcleo ni Web3."""
+    modulos = _imports_de(Path(wallet_registry.__file__).read_text(encoding="utf-8"))
+
+    for modulo in modulos:
+        assert not modulo.startswith(PROHIBIDOS), f"importa {modulo}"
+        assert modulo.split(".")[0] != "web3", "importa web3"
+
+
+def test_contratos_de_import_linter_se_cumplen() -> None:
+    """RNF-04 y Escenario 9: ``lint-imports`` mantiene sus contratos en verde."""
+    ejecutable = Path(sys.executable).parent / "lint-imports"
+    resultado = subprocess.run(
+        [str(ejecutable)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert resultado.returncode == 0, resultado.stdout + resultado.stderr
+    assert "0 broken" in resultado.stdout
+
+
+# --- Presentación pura (RNF-03) ---------------------------------------------------------------
+
+
+def test_render_wallet_table_escapa_y_abrevia() -> None:
+    """Los valores de la base se escapan y la dirección sale abreviada, no completa."""
+    tabla = render_wallet_table(
+        [
+            {
+                "id": 1,
+                "alias": "<img src=x>",
+                "display_address": "0x1111111111111111111111111111111111111111",
+                "networks": [{"chain_id": BASE, "name": "base"}],
+                "tokens": [{"asset_code": "USDC_BASE"}],
+            }
+        ]
+    )
+
+    assert "<img" not in tabla
+    assert "&lt;img src=x&gt;" in tabla
+    assert "0x1111…1111" in tabla
+    assert "0x1111111111111111111111111111111111111111" not in tabla
+    assert "USDC_BASE" in tabla
+
+
+def test_render_wallet_table_sin_carteras_muestra_aviso() -> None:
+    """Sin carteras activas la tabla es un aviso, no un error."""
+    assert "No hay carteras activas" in render_wallet_table([])
+
+
+def test_render_result_escapa_el_mensaje() -> None:
+    """El mensaje de resultado se escapa antes de pintarlo."""
+    texto = render_result("<b>hola</b>", ok=True)
+
+    assert "<b>hola</b>" not in texto
+    assert "&lt;b&gt;hola&lt;/b&gt;" in texto
+
+
+def test_render_error_abrevia_la_direccion_y_sanea() -> None:
+    """RNF-03: el error muestra la dirección abreviada (6 y 4 caracteres) y sin secretos."""
+    texto = render_error(
+        DomainError(f"La dirección {WALLET_A} ya está registrada en token=clave-123")
+    )
+
+    assert "0x1111…1111" in texto
+    assert WALLET_A not in texto
+    assert "clave-123" not in texto
+
+
+# --- Construcción y acciones con widgets reales -----------------------------------------------
+
+
+def test_show_wallet_registry_devuelve_el_cuaderno(settings: Settings) -> None:
+    """RF-17: ``show_wallet_registry`` devuelve un contenedor con el formulario y las acciones."""
+    cuaderno = show_wallet_registry(settings)
+
+    assert isinstance(cuaderno, widgets.VBox)
+    selector = _por_descripcion(cuaderno, "Cartera")
+    assert selector.options[0][0] == "Nueva cartera"
+    assert _boton(cuaderno, "Guardar")
+    assert _boton(cuaderno, "Dar de baja")
+    assert _salida(cuaderno) == ""
+
+
+def test_alta_desde_el_cuaderno_guarda_la_cartera_sin_rpc(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 1 y RNF-01: el alta desde el cuaderno guarda la cartera y no abre el RPC."""
+
+    class RpcProhibido:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            raise AssertionError("El cuaderno no puede abrir el RPC")
+
+    monkeypatch.setattr(rpc_module, "RpcClient", RpcProhibido)
+    cuaderno = build_wallet_registry(settings)
+
+    _por_descripcion(cuaderno, "Alias").value = "Desde el cuaderno"
+    _por_descripcion(cuaderno, "Dirección").value = WALLET_A
+    _por_descripcion(cuaderno, "Redes").value = (BASE,)
+    _por_descripcion(cuaderno, "Tokens").value = (f"{BASE}:{CONTRACT_BASE}",)
+    _boton(cuaderno, "Guardar").click()
+
+    assert "dada de alta" in _salida(cuaderno)
+    with Session(_engine(settings)) as session:
+        fila = session.scalars(select(Wallet)).one()
+        assert fila.alias == "Desde el cuaderno"
+        assert fila.address == WALLET_A
+        (alta,) = session.scalars(select(AuditLog).where(AuditLog.action == "create")).all()
+        assert alta.entity_type == "wallet"
+
+
+def test_edicion_desde_el_cuaderno_cambia_el_alias(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RF-07 y RF-09: editar en el cuaderno cambia datos locales y no llama al RPC."""
+
+    class RpcProhibido:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            raise AssertionError("La edición no puede abrir el RPC")
+
+    monkeypatch.setattr(rpc_module, "RpcClient", RpcProhibido)
+    cartera_id = _cartera_en_base(settings)
+    cuaderno = build_wallet_registry(settings)
+    _por_descripcion(cuaderno, "Cartera").value = cartera_id
+
+    _por_descripcion(cuaderno, "Alias").value = "Renombrada"
+    _boton(cuaderno, "Guardar").click()
+
+    assert "actualizada" in _salida(cuaderno)
+    with Session(_engine(settings)) as session:
+        assert session.get(Wallet, cartera_id).alias == "Renombrada"  # type: ignore[union-attr]
+        assert len(session.scalars(select(AuditLog).where(AuditLog.action == "update")).all()) == 1
+
+
+def test_baja_pide_segundo_clic_y_luego_confirma(settings: Settings) -> None:
+    """Escenario 5 y RF-10: «Dar de baja» solo muestra la confirmación; el segundo clic da de baja."""
+    cartera_id = _cartera_en_base(settings)
+    cuaderno = build_wallet_registry(settings)
+    _por_descripcion(cuaderno, "Cartera").value = cartera_id
+    confirmar = _boton(cuaderno, "Confirmar baja")
+    assert confirmar.layout.display == "none"
+
+    _boton(cuaderno, "Dar de baja").click()
+
+    assert confirmar.layout.display == ""
+    with Session(_engine(settings)) as session:
+        assert session.get(Wallet, cartera_id).is_active is True  # type: ignore[union-attr]
+
+    confirmar.click()
+
+    assert "dada de baja" in _salida(cuaderno)
+    assert confirmar.layout.display == "none"
+    with Session(_engine(settings)) as session:
+        fila = session.get(Wallet, cartera_id)
+        assert fila is not None and fila.is_active is False
+
+
+def test_error_del_cuaderno_muestra_la_direccion_abreviada(settings: Settings) -> None:
+    """RNF-03: una dirección duplicada se rechaza en el cuaderno con la forma abreviada."""
+    _cartera_en_base(settings)
+    cuaderno = build_wallet_registry(settings)
+    _por_descripcion(cuaderno, "Cartera").value = "nueva"
+    _por_descripcion(cuaderno, "Alias").value = "Repetida"
+    _por_descripcion(cuaderno, "Dirección").value = WALLET_A
+    _por_descripcion(cuaderno, "Redes").value = (BASE,)
+    _boton(cuaderno, "Guardar").click()
+
+    salida = _salida(cuaderno)
+    assert "Error" in salida
+    assert "0x1111…1111" in salida
+    assert WALLET_A not in salida
+    with Session(_engine(settings)) as session:
+        assert len(session.scalars(select(Wallet)).all()) == 1
+
+
+def test_ui_exporta_show_wallet_registry() -> None:
+    """La raíz de composición exporta ``show_wallet_registry`` desde ``crypto_manager.ui``."""
+    from crypto_manager import ui
+
+    assert ui.show_wallet_registry is show_wallet_registry
+
+
+def test_sin_carteras_el_selector_solo_ofrece_alta(settings: Settings) -> None:
+    """Sin carteras, el selector muestra solo «Nueva cartera» y el formulario queda vacío."""
+    cuaderno = build_wallet_registry(settings)
+
+    selector = _por_descripcion(cuaderno, "Cartera")
+    assert [valor for _, valor in selector.options] == ["nueva"]
+    assert _por_descripcion(cuaderno, "Alias").value == ""
+    assert _por_descripcion(cuaderno, "Dirección").disabled is False
+
+
+def test_alta_sin_redes_muestra_error_y_no_crea_cartera(settings: Settings) -> None:
+    """El cuaderno delega la validación en el servicio: sin redes, la alta se rechaza allí."""
+    cuaderno = build_wallet_registry(settings)
+    _por_descripcion(cuaderno, "Alias").value = "Sin redes"
+    _por_descripcion(cuaderno, "Dirección").value = WALLET_A
+    _boton(cuaderno, "Guardar").click()
+
+    assert "Error" in _salida(cuaderno)
+    with Session(_engine(settings)) as session:
+        assert session.scalars(select(Wallet)).all() == []
+
+
+def test_los_widgets_son_del_tipo_esperado(settings: Settings) -> None:
+    """Dropdown de cartera, Text de alias y dirección, y SelectMultiple de redes y tokens."""
+    cuaderno = build_wallet_registry(settings)
+
+    assert isinstance(_por_descripcion(cuaderno, "Cartera"), widgets.Dropdown)
+    assert isinstance(_por_descripcion(cuaderno, "Alias"), widgets.Text)
+    assert isinstance(_por_descripcion(cuaderno, "Dirección"), widgets.Text)
+    assert isinstance(_por_descripcion(cuaderno, "Redes"), widgets.SelectMultiple)
+    assert isinstance(_por_descripcion(cuaderno, "Tokens"), widgets.SelectMultiple)
