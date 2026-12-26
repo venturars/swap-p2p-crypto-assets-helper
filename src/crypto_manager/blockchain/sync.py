@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
@@ -163,6 +163,12 @@ def _error_summary(exc: BaseException, endpoint: str) -> str:
     """Tipo y mensaje del error con el endpoint sustituido, sin credenciales, recortado."""
     message = str(exc).replace(endpoint, "<endpoint>") if endpoint else str(exc)
     return redact_text(f"{type(exc).__name__}: {message}")[:ERROR_SUMMARY_LIMIT]
+
+
+def _notify_committed(callback: Callable[[], None] | None) -> None:
+    """Llama al callback de confirmación si existe (uso del llamador; ver CB-08)."""
+    if callback is not None:
+        callback()
 
 
 def _batch_ranges(start: int, end: int, size: int) -> Iterator[tuple[int, int]]:
@@ -382,8 +388,9 @@ def _record_failure(
     start_block: int | None,
     exc: BaseException,
     date_label: str,
+    on_batch_committed: Callable[[], None] | None = None,
 ) -> SyncResult:
-    """Registra una ejecución fallida sin lotes escritos."""
+    """Registra una ejecución fallida sin lotes escritos y la notifica para confirmarla."""
     row = SyncHistory(
         source_type="blockchain",
         provider="json-rpc",
@@ -397,6 +404,7 @@ def _record_failure(
     )
     session.add(row)
     session.flush()
+    _notify_committed(on_batch_committed)
     return SyncResult(
         status="failed",
         start_block=start_block,
@@ -422,7 +430,13 @@ def _resume_block(session: Session, network_name: str) -> int | None:
     return None
 
 
-def sync_chain(session: Session, settings: Settings, rpc: RpcClient, chain_id: int) -> SyncResult:
+def sync_chain(
+    session: Session,
+    settings: Settings,
+    rpc: RpcClient,
+    chain_id: int,
+    on_batch_committed: Callable[[], None] | None = None,
+) -> SyncResult:
     """Sincroniza los eventos Transfer del USDC verificado de la red con las carteras propias.
 
     Reanuda desde el punto de control de la red (``last_completed_block`` + 1) o, si no hay,
@@ -430,6 +444,10 @@ def sync_chain(session: Session, settings: Settings, rpc: RpcClient, chain_id: i
     sesión. Un fallo del RPC deja la ejecución como ``failed`` con ``error_summary``
     saneado y conserva los lotes ya completados. Un error de base de datos no se captura:
     revierte la transacción del llamador.
+
+    ``on_batch_committed`` (opcional) se llama tras cada punto de control, tras un fallo y al
+    completar la ejecución, para que el llamador confirme la sesión. Sin callback, el llamador
+    decide cuándo confirma y la ejecución es una sola transacción (CB-08).
     """
     network = get_network(chain_id)
     start_date = settings.sync_start_date()
@@ -454,17 +472,22 @@ def sync_chain(session: Session, settings: Settings, rpc: RpcClient, chain_id: i
         )
         session.add(row)
         session.flush()
+        _notify_committed(on_batch_committed)
         return SyncResult(status="completed", start_block=None, end_block=None)
 
     try:
         latest = rpc.block_number()
     except (RuntimeError, ValueError, HTTPError) as exc:
-        return _record_failure(session, rpc, network.name, None, exc, date_label)
+        return _record_failure(
+            session, rpc, network.name, None, exc, date_label, on_batch_committed
+        )
 
     try:
         start_block = resolve_start_block(session, rpc, chain_id, start_date)
     except (RuntimeError, HTTPError) as exc:
-        return _record_failure(session, rpc, network.name, None, exc, date_label)
+        return _record_failure(
+            session, rpc, network.name, None, exc, date_label, on_batch_committed
+        )
 
     resume = _resume_block(session, network.name)
     first_block = max(start_block, resume + 1) if resume is not None else start_block
@@ -502,6 +525,7 @@ def sync_chain(session: Session, settings: Settings, rpc: RpcClient, chain_id: i
                 "last_completed_block": high,
             }
             session.flush()
+            _notify_committed(on_batch_committed)
     except (RuntimeError, ValueError, HTTPError) as exc:
         row.status = "failed"
         row.end_block = last_completed
@@ -510,6 +534,7 @@ def sync_chain(session: Session, settings: Settings, rpc: RpcClient, chain_id: i
         row.error_summary = _error_summary(exc, rpc.url)
         row.finished_at = utcnow()
         session.flush()
+        _notify_committed(on_batch_committed)
         return SyncResult(
             status="failed",
             start_block=start_block,
@@ -525,6 +550,7 @@ def sync_chain(session: Session, settings: Settings, rpc: RpcClient, chain_id: i
     row.records_skipped = skipped_total
     row.finished_at = utcnow()
     session.flush()
+    _notify_committed(on_batch_committed)
     return SyncResult(
         status="completed",
         start_block=start_block,

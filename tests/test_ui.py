@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import ipywidgets as widgets
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -216,3 +217,72 @@ def test_pestana_wallets_muestra_movimientos_sincronizados(
     assert "Sin movimientos sincronizados" not in html
     assert "1.500000" in html
     assert "0x9999999999999999999999999999999999999999" in html
+
+
+def test_sincronizar_continua_con_la_red_siguiente_tras_un_error(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """RF-15 y escenario 9: el error de la primera red se muestra y la segunda se sincroniza."""
+    from crypto_manager.operations import errors
+    from crypto_manager.operations.service import WalletService
+    from crypto_manager.ui import dashboard
+
+    cadenas = settings.chain_ids()
+    primera, segunda = cadenas[0], cadenas[1]
+    sincronizadas: list[int] = []
+
+    class _Falla(WalletService):
+        def sync_chain(self, chain_id: int) -> dict[str, Any]:
+            sincronizadas.append(chain_id)
+            if chain_id == primera:
+                raise errors.DomainError("CHAIN_SYNC_START_DATE no es válida")
+            return {
+                "chain_id": chain_id,
+                "network": "red-b",
+                "status": "completed",
+                "records_inserted": 3,
+                "records_skipped": 1,
+            }
+
+    monkeypatch.setattr(dashboard, "WalletService", _Falla)
+    tab = build_dashboard(settings)
+    _button(tab, "Sincronizar ahora").click()
+
+    assert sincronizadas == [primera, segunda]
+    salida = capsys.readouterr().out
+    assert "CHAIN_SYNC_START_DATE no es válida" in salida
+    assert "red-b: completed (insertados 3, omitidos 1)" in salida
+
+
+def test_sincronizar_refresca_la_pestana_wallets(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 9 y RF-15: la pestaña Wallets se reconstruye tras cada red, también tras un error."""
+    from crypto_manager.operations import errors
+    from crypto_manager.operations.service import WalletService
+    from crypto_manager.ui import dashboard
+
+    cadenas = settings.chain_ids()
+    primera = cadenas[0]
+    eventos: list[tuple[str, int | None]] = []
+
+    class _Registra(WalletService):
+        def sync_chain(self, chain_id: int) -> dict[str, Any]:
+            eventos.append(("sync", chain_id))
+            if chain_id == primera:
+                raise errors.DomainError("configuración no válida")
+            return {"chain_id": chain_id, "status": "completed"}
+
+        def overview(self, limit: int = 200) -> dict[str, Any]:
+            eventos.append(("overview", None))
+            return super().overview(limit)
+
+    monkeypatch.setattr(dashboard, "WalletService", _Registra)
+    tab = build_dashboard(settings)
+    eventos.clear()
+    _button(tab, "Sincronizar ahora").click()
+
+    esperado: list[tuple[str, int | None]] = []
+    for chain_id in cadenas:
+        esperado += [("sync", chain_id), ("overview", None)]
+    assert eventos == esperado

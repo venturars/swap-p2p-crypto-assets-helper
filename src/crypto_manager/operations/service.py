@@ -394,7 +394,13 @@ class WalletService:
                 rpc_url=rpc_url,
                 max_block_range=settings.max_block_range_for(chain_id),
             )
-            result = run_sync(self.session, settings, rpc, chain_id)
+            result = run_sync(
+                self.session,
+                settings,
+                rpc,
+                chain_id,
+                on_batch_committed=self.session.commit,
+            )
         except ValueError as exc:
             raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
         return {

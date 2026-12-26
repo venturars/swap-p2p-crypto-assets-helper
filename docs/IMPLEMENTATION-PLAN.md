@@ -18,7 +18,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 **Verificación realizada**
 
 - `uv run alembic upgrade head` crea el esquema sobre una base limpia sin `-c`.
-- `uv run pytest`: 99 tests en verde al cerrar la fase; la suite actual tiene 210 tests (configuración, 17 tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
+- `uv run pytest`: 99 tests en verde al cerrar la fase; la suite actual tiene 228 tests (configuración, 17 tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
 - `uv run lint-imports`: 2 contratos kept, 0 broken.
 - `src/crypto_manager/ui/dashboard.ipynb` ejecutable en `127.0.0.1` con token.
 
@@ -45,13 +45,13 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 **Límites declarados**
 
-- Sin savepoint por lote (CB-06): un error de base de datos revierte la transacción del llamador, no solo el lote. El punto de control se persiste al confirmar la sesión.
+- Confirmación por lote (CB-06): cada lote completado queda confirmado y visible desde otro proceso en `sync_history`. Un fallo o un corte solo pierde el lote en curso, y la reanudación parte de `last_completed_block + 1` sin duplicar filas. `sync_chain` confirma mediante un callback inyectado por `WalletService`.
 - Sin detección de reorganizaciones: los eventos se guardan con `confirmation_status` `confirmed` y `reorged_at` vacío.
 - `SYNC_ON_STARTUP` sigue reservada y no activa ninguna tarea.
 
 **Verificación realizada**
 
-- `uv run pytest`: 210 tests en verde, con los de decodificación de `Transfer`, reanudación, errores del RPC y saldos internos con dobles del cliente RPC, sin red pública.
+- `uv run pytest`: 228 tests en verde, con los de decodificación de `Transfer`, reanudación, errores del RPC y saldos internos con dobles del cliente RPC, sin red pública.
 - `uv run lint-imports`, `uv run ruff check .`, `uv run ruff format --check .` y `uv run alembic check` en verde.
 
 ## Fase 3 — Banca (pendiente)

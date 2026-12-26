@@ -52,10 +52,10 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 - **Operaciones y efectivo**: alta, filtros, corrección auditada (`before`/`after`), importes `Decimal`, saldo de caja.
 - **Documentos**: subida validada (extensión, tamaño, cabecera mágica), SHA-256, nombre interno único, vista previa/descarga, baja con confirmación explícita.
 - **Banca**: `EnableBankingProvider` de solo lectura con JWT RS256, paginación, idempotencia por huella y `audit_log`; contrato `BankProvider` preparado para otros proveedores.
-- **Carteras**: dos direcciones propias registradas en Base y Polygon PoS, configurables en `.env`. La sincronización lee en solo lectura los eventos `Transfer` de USDC desde `CHAIN_SYNC_START_DATE`, de forma histórica e incremental, con puntos de control por lote y la pestaña Wallets con datos reales. Un envío entre carteras propias se guarda una sola vez y no altera los saldos. No firma ni envía transacciones.
+- **Carteras**: dos direcciones propias registradas en Base y Polygon PoS, configurables en `.env`. La sincronización lee en solo lectura los eventos `Transfer` de USDC desde `CHAIN_SYNC_START_DATE`, de forma histórica e incremental, con puntos de control confirmados por lote y por red, y la pestaña Wallets con datos reales. Un envío entre carteras propias se guarda una sola vez y no altera los saldos. No firma ni envía transacciones.
 - **Valoración**: tipo EUR/USD de Frankfurter (BCE) cacheado con fecha y fuente, comisión global 2,5 % o individual por operación, cálculo exacto en `Decimal`.
 - **Respaldos y exportación**: copia ZIP verificada por manifiesto SHA-256 de BD y documentos, restauración con confirmación, exportación CSV/XLSX.
-- **Calidad**: 210 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
+- **Calidad**: 228 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
 
 El estado detallado por fase está en [docs/status.md](docs/status.md).
 
@@ -65,7 +65,7 @@ El estado detallado por fase está en [docs/status.md](docs/status.md).
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 210 tests
+uv run pytest                  # 228 tests
 uv run alembic upgrade head    # 4 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```

@@ -557,22 +557,28 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     def on_wallet_refresh(_: Any) -> None:
         _run(refresh_wallets, wallet_out)
 
+    def _print_wallet_outcome(outcome: dict[str, Any]) -> None:
+        label = outcome.get("network", outcome.get("chain_id"))
+        line = f"{label}: {outcome['status']}"
+        if outcome.get("records_inserted") is not None:
+            inserted, skipped = outcome["records_inserted"], outcome["records_skipped"]
+            line += f" (insertados {inserted}, omitidos {skipped})"
+        if outcome.get("error_summary"):
+            line += f" · {outcome['error_summary']}"
+        print(line)
+
     def on_wallet_sync(_: Any) -> None:
         def action() -> None:
-            with session_scope() as session:
-                outcomes = WalletService(session, settings).sync_all()
-            for outcome in outcomes:
-                label = outcome.get("network", outcome.get("chain_id"))
-                line = f"{label}: {outcome['status']}"
-                if outcome.get("records_inserted") is not None:
-                    line += (
-                        f" (insertados {outcome['records_inserted']}, "
-                        f"omitidos {outcome['records_skipped']})"
-                    )
-                if outcome.get("error_summary"):
-                    line += f" · {outcome['error_summary']}"
-                print(line)
-            refresh_wallets()
+            # Una sesión por red: cada lote y cada fallo se confirman dentro de WalletService.
+            # Un error de una red se muestra y no detiene las demás (RF-15).
+            for chain_id in settings.chain_ids():
+                try:
+                    with session_scope() as session:
+                        outcome = WalletService(session, settings).sync_chain(chain_id)
+                    _print_wallet_outcome(outcome)
+                except Exception as exc:
+                    print(f"{chain_id}: error · {redact_text(str(exc))}")
+                refresh_wallets()
 
         _run(action, wallet_out)
 

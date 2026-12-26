@@ -551,3 +551,209 @@ def test_error_de_base_de_datos_no_se_captura_en_el_lote(
     session.rollback()
     assert _rows(session) == []
     assert _history(session) == []
+
+
+class _Corte(BaseException):
+    """Simula la muerte del proceso: no es Exception, así que no lo captura el lote."""
+
+
+class _CortaAlLeer(FakeRpc):
+    """Igual que FakeRpc, pero el proceso muere al pedir logs desde ``cut_from``."""
+
+    def __init__(self, logs: list[dict[str, Any]], *, cut_from: int) -> None:
+        super().__init__(logs)
+        self.cut_from = cut_from
+
+    def get_logs(self, **kwargs: Any) -> list[dict[str, Any]]:
+        if kwargs["from_block"] == self.cut_from:
+            self.get_logs_calls.append(kwargs["from_block"])
+            raise _Corte()
+        return super().get_logs(**kwargs)
+
+
+def _progreso(engine: Any) -> list[tuple[str, dict[str, Any] | None]]:
+    """Filas de sync_history leídas desde otra sesión, como las vería otro proceso."""
+    with Session(engine) as other:
+        rows = other.scalars(select(SyncHistory).order_by(SyncHistory.id)).all()
+        return [(row.status, row.checkpoint) for row in rows]
+
+
+def _eventos_visibles(engine: Any) -> int:
+    with Session(engine) as other:
+        return len(other.scalars(select(BlockchainTransaction)).all())
+
+
+BATCH_LOGS = [
+    _transfer(EXTERNAL, WALLET_A, 1_000_000, block=50),
+    _transfer(EXTERNAL, WALLET_B, 2_000_000, block=60),
+    _transfer(EXTERNAL, WALLET_A, 3_000_000, block=70),
+    _transfer(EXTERNAL, WALLET_B, 4_000_000, block=95),
+]
+
+
+def test_lote_confirmado_es_visible_desde_otra_sesion(
+    settings: Settings, engine: Any, session: Session
+) -> None:
+    """RF-14: cada lote confirmado aparece desde otra sesión mientras la ejecución sigue running."""
+    observaciones: list[tuple[list[Any], int]] = []
+
+    def confirmar() -> None:
+        session.commit()
+        observaciones.append((_progreso(engine), _eventos_visibles(engine)))
+
+    # Con max_block_range=10 y latest=100 hay seis lotes: 48-57, 58-67, 68-77, 78-87, 88-97, 98-100.
+    result = sync_chain(
+        session,
+        _cfg(settings),
+        FakeRpc(BATCH_LOGS),
+        BASE,
+        on_batch_committed=confirmar,  # type: ignore[arg-type]
+    )
+
+    tras_segundo_lote = observaciones[1]
+    assert tras_segundo_lote[0] == [
+        ("running", {"start_date": START.isoformat(), "last_completed_block": 67})
+    ]
+    assert tras_segundo_lote[1] == 2  # eventos de los bloques 50 y 60
+    tras_primer_lote = observaciones[0]
+    assert tras_primer_lote[0][0][0] == "running"
+    assert tras_primer_lote[0][0][1]["last_completed_block"] == 57
+    assert observaciones[-1][0][-1][0] == "completed"
+    assert result.status == "completed"
+    assert result.records_inserted == 4
+
+
+def test_corte_entre_lotes_reanuda_sin_duplicar(
+    settings: Settings, engine: Any, session: Session
+) -> None:
+    """Escenario 8 y RF-07: el proceso muere en el tercer lote; la ejecución siguiente parte de
+    68 y no vuelve a insertar los eventos ya confirmados."""
+    cfg = _cfg(settings)
+    rpc_corto = _CortaAlLeer(BATCH_LOGS, cut_from=68)
+    with pytest.raises(_Corte):
+        sync_chain(session, cfg, rpc_corto, BASE, on_batch_committed=session.commit)  # type: ignore[arg-type]
+    session.rollback()
+
+    assert _progreso(engine) == [
+        ("running", {"start_date": START.isoformat(), "last_completed_block": 67})
+    ]
+    assert _eventos_visibles(engine) == 2
+
+    rpc = FakeRpc(BATCH_LOGS)
+    with Session(engine) as nueva:
+        result = sync_chain(nueva, cfg, rpc, BASE, on_batch_committed=nueva.commit)  # type: ignore[arg-type]
+
+    assert min(rpc.get_logs_calls) == 68
+    assert 48 not in rpc.get_logs_calls
+    assert result.status == "completed"
+    assert result.records_inserted == 2  # bloques 70 y 95; 50 y 60 ya estaban
+    assert result.records_skipped == 0
+    with Session(engine) as final:
+        rows = final.scalars(select(BlockchainTransaction)).all()
+        claves = {(row.tx_hash, row.log_index) for row in rows}
+    assert len(rows) == 4
+    assert len(claves) == 4
+
+
+def test_sin_callback_no_confirma_lotes(settings: Settings, engine: Any, session: Session) -> None:
+    """CB-08: sin callback, nada se ve desde otra sesión hasta que el llamador confirma."""
+    visto_durante: list[tuple[list[Any], int]] = []
+
+    class _Observa(FakeRpc):
+        def get_logs(self, **kwargs: Any) -> list[dict[str, Any]]:
+            if kwargs["from_block"] == 68:  # ya han pasado dos lotes completos
+                visto_durante.append((_progreso(engine), _eventos_visibles(engine)))
+            return super().get_logs(**kwargs)
+
+    result = sync_chain(session, _cfg(settings), _Observa(BATCH_LOGS), BASE)  # type: ignore[arg-type]
+
+    assert result.status == "completed"
+    # Cada lote lanza dos consultas de logs; todas ven la base vacía.
+    assert visto_durante
+    assert all(visto == ([], 0) for visto in visto_durante)
+    session.rollback()
+    assert _progreso(engine) == []
+    assert _eventos_visibles(engine) == 0
+
+
+def test_sin_callback_la_ejecucion_es_una_sola_transaccion(
+    settings: Settings, engine: Any, session: Session
+) -> None:
+    """CB-08: sin callback, el llamador confirma y se ve el resultado completo."""
+    sync_chain(session, _cfg(settings), FakeRpc(BATCH_LOGS), BASE)  # type: ignore[arg-type]
+    assert _progreso(engine) == []
+    session.commit()
+    estados = [estado for estado, _ in _progreso(engine)]
+    assert estados == ["completed"]
+    assert _eventos_visibles(engine) == 4
+
+
+def test_callback_se_llama_por_lote_y_al_cerrar(settings: Settings, session: Session) -> None:
+    """Un callback por lote completado y otro al cerrar la ejecución: seis lotes, siete llamadas."""
+    llamadas: list[int] = []
+    sync_chain(
+        session,
+        _cfg(settings),
+        FakeRpc(BATCH_LOGS),  # type: ignore[arg-type]
+        BASE,
+        on_batch_committed=lambda: llamadas.append(1),
+    )
+    assert len(llamadas) == 7
+
+
+def test_fallo_de_lote_se_confirma_con_callback(
+    settings: Settings, engine: Any, session: Session
+) -> None:
+    """RF-08 y RF-14: el fallo del segundo lote se confirma y se ve desde otra sesión, saneado."""
+    llamadas: list[int] = []
+
+    def confirmar() -> None:
+        session.commit()
+        llamadas.append(1)
+
+    result = sync_chain(
+        session,
+        _cfg(settings),
+        FakeRpc(BATCH_LOGS, fail_from=58),  # type: ignore[arg-type]
+        BASE,
+        on_batch_committed=confirmar,
+    )
+
+    assert result.status == "failed"
+    assert len(llamadas) == 2  # un lote completado y el fallo
+    with Session(engine) as other:
+        fila = other.scalars(select(SyncHistory)).one()
+        assert fila.status == "failed"
+        assert fila.checkpoint["last_completed_block"] == 57
+        assert fila.error_summary is not None
+        assert SECRET_URL not in fila.error_summary
+        assert "SECRETKEY" not in fila.error_summary
+
+
+def test_fallo_al_leer_el_bloque_inicial_se_confirma_con_callback(
+    settings: Settings, engine: Any, session: Session
+) -> None:
+    """Un fallo antes del primer lote también se confirma; el callback se llama una vez."""
+
+    class _SinBloque(FakeRpc):
+        def block_number(self) -> int:
+            raise RuntimeError(f"Fallo RPC en {self.url}")
+
+    llamadas: list[int] = []
+
+    def confirmar() -> None:
+        session.commit()
+        llamadas.append(1)
+
+    result = sync_chain(
+        session,
+        _cfg(settings),
+        _SinBloque([]),  # type: ignore[arg-type]
+        BASE,
+        on_batch_committed=confirmar,
+    )
+
+    assert result.status == "failed"
+    assert len(llamadas) == 1
+    estados = [estado for estado, _ in _progreso(engine)]
+    assert estados == ["failed"]

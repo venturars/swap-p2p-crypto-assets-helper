@@ -52,7 +52,8 @@ def test_env_example_existe_y_no_contiene_secretos() -> None:
 def test_rpc_max_block_range_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RPC_MAX_BLOCK_RANGE", "50")
     monkeypatch.setenv("POLYGON_RPC_MAX_BLOCK_RANGE", "100")
-    cfg = Settings()
+    monkeypatch.delenv("BASE_RPC_MAX_BLOCK_RANGE", raising=False)
+    cfg = Settings(_env_file=None)
     assert cfg.rpc_max_block_range == 50
     assert cfg.max_block_range_for(CHAIN_BASE) == 50
     assert cfg.max_block_range_for(CHAIN_POLYGON) == 100
