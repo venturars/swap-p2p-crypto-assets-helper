@@ -22,8 +22,8 @@ VERSION_TABLE = "alembic_version"
 CODE_NO_VERSION = "BASE_SIN_VERSION"
 CODE_NOT_MIGRATED = "BASE_SIN_MIGRAR"
 PREVIOUS_STEP_HINT = (
-    "Siga el paso previo de README.md: copia de seguridad, "
-    "«alembic stamp d4e7b91c3a20» y después «alembic upgrade head»."
+    "Siga la sección «Migración de una base anterior a las migraciones» de docs/status.md: "
+    "copia de seguridad, «alembic stamp d4e7b91c3a20» y después «alembic upgrade head»."
 )
 
 

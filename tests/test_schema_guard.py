@@ -121,7 +121,7 @@ def test_base_con_tablas_sin_version_falla_sin_escribir(settings: Settings) -> N
         ensure_schema(url)
 
     assert error.value.code == CODE_NO_VERSION == "BASE_SIN_VERSION"
-    assert "README.md" in str(error.value)
+    assert "docs/status.md" in str(error.value)
     assert _snapshot(url) == antes
     assert "alembic_version" not in _tablas(url)
     assert _tablas(url) == {"legado"}
@@ -193,7 +193,7 @@ def test_paso_previo_sobre_base_temporal_deja_la_base_migrada(settings: Settings
         ensure_schema(url)
     assert sin_version.value.code == CODE_NO_VERSION
 
-    # Paso previo de README.md: stamp de la revisión anterior y después upgrade head.
+    # Paso previo de docs/status.md: stamp de la revisión anterior y después upgrade head.
     command.stamp(cfg, PREVIA)
     with pytest.raises(SchemaError) as sin_migrar:
         ensure_schema(url)
