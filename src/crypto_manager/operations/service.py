@@ -8,7 +8,7 @@ from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from crypto_manager.config.constants import DISPLAY_TZ
@@ -320,8 +320,17 @@ class AccountingService:
             ).all()
         )
 
+        # Las ejecuciones de una cartera (target "wallet:<id>") no cambian el estado de la red.
         last_sync = self.session.scalar(
-            select(SyncHistory.status).order_by(SyncHistory.started_at.desc()).limit(1)
+            select(SyncHistory.status)
+            .where(
+                or_(
+                    SyncHistory.target.is_(None),
+                    SyncHistory.target.not_like("wallet:%"),
+                )
+            )
+            .order_by(SyncHistory.started_at.desc())
+            .limit(1)
         )
 
         return {
@@ -414,6 +423,58 @@ class WalletService:
             "error_summary": result.error_summary,
         }
 
+    def sync_wallet(self, wallet_id: int) -> dict[str, Any]:
+        """Sincroniza los movimientos de una cartera propia desde el bloque 0 y devuelve el
+        resultado saneado.
+
+        Lanza ``NotFoundError`` si la cartera no existe o no es propia. Los errores de
+        configuración (red sin contrato verificado o sin URL RPC) salen como ``DomainError``
+        sin valores de la URL. Un fallo del RPC queda en ``sync_history`` con ``status = failed``.
+        """
+        from crypto_manager.blockchain.networks import get_network
+        from crypto_manager.blockchain.rpc import RpcClient
+        from crypto_manager.blockchain.sync import sync_wallet as run_wallet_sync
+        from crypto_manager.config.logging import redact_text
+        from crypto_manager.config.settings import get_settings
+
+        wallet = self.session.get(Wallet, wallet_id)
+        if wallet is None or not wallet.is_own_wallet:
+            raise NotFoundError(f"Cartera {wallet_id} no encontrada")
+
+        settings = self.settings or get_settings()
+        try:
+            network = get_network(wallet.chain_id)
+        except ValueError as exc:
+            raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
+        rpc_url = getattr(settings, network.rpc_env_var.lower())
+        if not rpc_url:
+            raise DomainError("RPC no configurado para la red", code="SINCRONIZACION_NO_VALIDA")
+        rpc = RpcClient(
+            network=network,
+            rpc_url=rpc_url,
+            max_block_range=settings.max_block_range_for(wallet.chain_id),
+        )
+        try:
+            result = run_wallet_sync(
+                self.session,
+                rpc,
+                wallet,
+                on_batch_committed=self.session.commit,
+            )
+        except ValueError as exc:
+            raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
+        return {
+            "wallet_id": wallet.id,
+            "chain_id": wallet.chain_id,
+            "network": network.name,
+            "status": result.status,
+            "start_block": result.start_block,
+            "end_block": result.end_block,
+            "records_inserted": result.records_inserted,
+            "records_skipped": result.records_skipped,
+            "error_summary": result.error_summary,
+        }
+
     def sync_all(self) -> list[dict[str, Any]]:
         """Sincroniza las redes configuradas; un error de configuración no detiene las demás."""
         from crypto_manager.config.settings import get_settings
@@ -463,12 +524,7 @@ class WalletService:
             if chain_id not in NETWORKS:
                 continue
             name = network_name(chain_id)
-            last = self.session.scalars(
-                select(SyncHistory)
-                .where(SyncHistory.source_type == "blockchain", SyncHistory.target == name)
-                .order_by(SyncHistory.id.desc())
-                .limit(1)
-            ).first()
+            last = self._last_sync_row(name)
             checkpoint = (
                 last.checkpoint if last is not None and isinstance(last.checkpoint, dict) else {}
             )
@@ -528,3 +584,209 @@ class WalletService:
             "balances": balance_rows,
             "movements": movement_rows,
         }
+
+    def _last_sync_row(self, network: str) -> SyncHistory | None:
+        """Última ejecución de sincronización de una red, por el nombre que guarda sync_history."""
+        return self.session.scalars(
+            select(SyncHistory)
+            .where(SyncHistory.source_type == "blockchain", SyncHistory.target == network)
+            .order_by(SyncHistory.id.desc())
+            .limit(1)
+        ).first()
+
+    def own_wallets(self) -> list[dict[str, Any]]:
+        """Carteras propias guardadas, ordenadas por chain_id e id. Solo lee la base local."""
+        wallets = self.session.scalars(
+            select(Wallet)
+            .where(Wallet.is_own_wallet.is_(True))
+            .order_by(Wallet.chain_id, Wallet.id)
+        ).all()
+        return [
+            {
+                "id": wallet.id,
+                "label": wallet.label or "",
+                "network": wallet.network,
+                "chain_id": wallet.chain_id,
+                "display_address": wallet.display_address,
+            }
+            for wallet in wallets
+        ]
+
+    def wallet_report(self, wallet_id: int) -> dict[str, Any]:
+        """Informe de una cartera propia: saldos, estadísticas, contrapartes y sincronización.
+
+        Saldo por activo = entradas menos salidas, con filas confirmadas y no revertidas.
+        Un envío entre carteras propias es una sola fila ``outgoing`` de origen: resta en el
+        origen y abona en el destino, porque ese destino se identifica por ``to_address``.
+        Lanza ``NotFoundError`` si la cartera no existe o no es propia. No llama al RPC.
+        """
+        from crypto_manager.config.settings import get_settings
+
+        settings = self.settings or get_settings()
+        wallet = self.session.get(Wallet, wallet_id)
+        if wallet is None or not wallet.is_own_wallet:
+            raise NotFoundError(f"Cartera {wallet_id} no encontrada")
+        address = wallet.address.lower()
+
+        own_rows = self.session.execute(
+            select(Wallet.chain_id, Wallet.address).where(Wallet.is_own_wallet.is_(True))
+        ).all()
+        own_all = {addr.lower() for _, addr in own_rows}
+        own_chain = {addr.lower() for chain, addr in own_rows if chain == wallet.chain_id}
+
+        # Movimientos de la cartera: sus propias filas más las salidas de otras carteras propias
+        # de la misma red que apuntan a su dirección. Cada fila aparece una sola vez.
+        rows = self.session.execute(
+            select(BlockchainTransaction, Asset.code)
+            .join(Asset, BlockchainTransaction.asset_id == Asset.id)
+            .join(Wallet, BlockchainTransaction.wallet_id == Wallet.id)
+            .where(
+                BlockchainTransaction.confirmation_status == "confirmed",
+                BlockchainTransaction.reorged_at.is_(None),
+                Wallet.is_own_wallet.is_(True),
+                or_(
+                    BlockchainTransaction.wallet_id == wallet.id,
+                    and_(
+                        BlockchainTransaction.chain_id == wallet.chain_id,
+                        BlockchainTransaction.direction == "outgoing",
+                        func.lower(BlockchainTransaction.to_address) == address,
+                    ),
+                ),
+            )
+            .order_by(BlockchainTransaction.id)
+        ).all()
+
+        per_asset: dict[str, dict[str, Any]] = {}
+        times: list[datetime] = []
+        unlinked = 0
+        for tx, code in rows:
+            item = per_asset.setdefault(code, _asset_bucket())
+            own_row = tx.wallet_id == wallet.id
+            outgoing = tx.direction == "outgoing"
+            to_addr = tx.to_address.lower() if tx.to_address else None
+            amount = Decimal(tx.amount)
+            times.append(tx.block_timestamp)
+            item["movimientos"] += 1
+            if tx.operation_id is None:
+                unlinked += 1
+
+            # Una salida hacia la propia dirección es entrada y salida a la vez (autotransfer).
+            if not outgoing or to_addr == address:
+                item["entradas"] += amount
+            if outgoing and own_row:
+                item["salidas"] += amount
+
+            if outgoing and to_addr in own_chain:
+                item["internal_amount"] += amount
+                if own_row:
+                    item["sent"] += 1
+                else:
+                    item["received"] += 1
+
+            # Contraparte externa: solo filas propias; las direcciones de carteras propias se excluyen.
+            if own_row:
+                counterparty = tx.to_address if outgoing else tx.from_address
+                if counterparty and counterparty.lower() not in own_all:
+                    key = counterparty.lower()
+                    slot = item["cp"].setdefault(key, [Decimal(0), 0])
+                    slot[0] += amount
+                    slot[1] += 1
+
+            direction = "outgoing" if own_row and outgoing else "incoming"
+            key_largest = (amount, tx.id)
+            if item["largest_key"] is None or key_largest > item["largest_key"]:
+                item["largest_key"] = key_largest
+                item["largest"] = {
+                    "asset": code,
+                    "direction": direction,
+                    "amount": amount,
+                    "occurred_at": settings.display_dt(tx.block_timestamp),
+                    "counterparty": (tx.to_address if direction == "outgoing" else tx.from_address),
+                    "tx_hash": tx.tx_hash,
+                }
+
+        balances: list[dict[str, Any]] = []
+        counterparties: list[dict[str, Any]] = []
+        largest_movements: list[dict[str, Any]] = []
+        internal_transfers: list[dict[str, Any]] = []
+        for code in sorted(per_asset):
+            item = per_asset[code]
+            balances.append(
+                {
+                    "asset": code,
+                    "entradas": item["entradas"],
+                    "salidas": item["salidas"],
+                    "saldo": item["entradas"] - item["salidas"],
+                    "movimientos": item["movimientos"],
+                }
+            )
+            pairs = [(addr, amt, n) for addr, (amt, n) in item["cp"].items()]
+            counterparties.append(
+                {
+                    "asset": code,
+                    "by_amount": [
+                        {"address": addr, "amount": amt, "count": n}
+                        for addr, amt, n in sorted(pairs, key=lambda p: (-p[1], p[0]))[:5]
+                    ],
+                    "by_count": [
+                        {"address": addr, "count": n, "amount": amt}
+                        for addr, amt, n in sorted(pairs, key=lambda p: (-p[2], p[0]))[:5]
+                    ],
+                }
+            )
+            largest_movements.append(item["largest"])
+            internal_transfers.append(
+                {
+                    "asset": code,
+                    "count": item["sent"] + item["received"],
+                    "amount": item["internal_amount"],
+                    "sent": item["sent"],
+                    "received": item["received"],
+                }
+            )
+
+        last = self._last_sync_row(wallet.network)
+        return {
+            "wallet": {
+                "id": wallet.id,
+                "label": wallet.label or "",
+                "network": wallet.network,
+                "chain_id": wallet.chain_id,
+                "display_address": wallet.display_address,
+            },
+            "has_movements": bool(rows),
+            "balances": balances,
+            "activity": {
+                "first": settings.display_dt(min(times)) if times else None,
+                "last": settings.display_dt(max(times)) if times else None,
+            },
+            "counterparties": counterparties,
+            "largest_movements": largest_movements,
+            "internal_transfers": internal_transfers,
+            "unlinked_count": unlinked,
+            "last_sync": {
+                "network": wallet.network,
+                "status": last.status if last is not None else "not_run",
+                "finished_at": (
+                    settings.display_dt(last.finished_at)
+                    if last is not None and last.finished_at is not None
+                    else None
+                ),
+                "error_summary": last.error_summary if last is not None else None,
+            },
+        }
+
+
+def _asset_bucket() -> dict[str, Any]:
+    """Acumuladores por activo del informe de cartera."""
+    return {
+        "entradas": Decimal(0),
+        "salidas": Decimal(0),
+        "movimientos": 0,
+        "cp": {},
+        "largest_key": None,
+        "largest": None,
+        "sent": 0,
+        "received": 0,
+        "internal_amount": Decimal(0),
+    }

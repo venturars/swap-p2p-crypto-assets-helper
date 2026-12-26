@@ -23,7 +23,7 @@ Ofrecer al titular una herramienta local para trabajar con sus activos fiat euro
 
 ## Principios
 
-- Todo dato y ejecución permanece en el equipo del titular; las dependencias y los RPC previstos son de código abierto o públicos y no generan suscripción (ver `pyproject.toml` y `requirements.txt`).
+- Todo dato y ejecución permanece en el equipo del titular, salvo las consultas de lectura a los RPC configurados, que reciben la dirección de la cartera consultada, los rangos de bloques, la IP de origen y las cabeceras HTTP; las dependencias y los RPC previstos son de código abierto o públicos y no generan suscripción (ver `pyproject.toml` y `requirements.txt`).
 - Los importes y cantidades se representan con `Decimal`; está prohibido `float` en datos financieros, esquemas de entrada y exportación.
 - Las correcciones se registran con `UPDATE` sobre la fila, `updated_at` y un asiento `audit_log` con `before_json` y `after_json`; se conservan `raw_payload`, las importaciones originales y los ficheros cargados. El borrado de documentos exige confirmación explícita.
 - La UI no importa modelos ORM ni Web3; las integraciones externas quedan aisladas y son de solo lectura, y las fronteras se verifican con `import-linter`.
