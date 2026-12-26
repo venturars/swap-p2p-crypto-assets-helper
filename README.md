@@ -2,8 +2,6 @@
 
 Aplicación local-first para gestionar activos fiat en euros y criptoactivos personales, justificantes y fiscalidad orientativa del IRPF español. **Coste recurrente: €0/mes.** Sin credenciales bancarias, sin claves privadas, sin envío de transacciones, sin servicios de pago y sin envío de datos a IA externa.
 
-Interfaz principal: JupyterLab con ipywidgets. Stack: Python 3.12+, SQLAlchemy 2.x, SQLite, Alembic, Pydantic, python-dotenv, requests, Web3.py, pycryptodome, openpyxl, Pandas (reservada para informes), Ruff, Pytest e import-linter. Todas las dependencias son open source y están fijadas con versiones exactas en `pyproject.toml`, `requirements.txt` y `uv.lock`.
-
 ## Requisitos
 
 - Python 3.12 o superior.
@@ -58,18 +56,6 @@ La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` 
 4. Desde los cuadernos de `src/crypto_manager/ui/`, lanza el flujo de autorización: se abre la URL SCA; tras autorizar, se introduce el `code` que devuelve la redirección y se completa la sincronización.
 
 Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo plano por cuenta y endpoint cada 24 h y, pasada la ventana inicial de consentimiento, Revolut limita el historial a 90 días. Para años anteriores, sincroniza justo tras renovar el consentimiento o conserva los extractos exportados como respaldo.
-
-## Capacidades implementadas
-
-- **Operaciones y efectivo**: alta, filtros, corrección auditada (`before`/`after`), importes `Decimal`, saldo de caja.
-- **Documentos**: subida validada (extensión, tamaño, cabecera mágica), SHA-256, nombre interno único, vista previa/descarga, baja con confirmación explícita.
-- **Banca**: `EnableBankingProvider` de solo lectura con JWT RS256, paginación, idempotencia por huella y `audit_log`; contrato `BankProvider` preparado para otros proveedores.
-- **Carteras**: se dan de alta, se editan y se dan de baja en `wallet_registry.ipynb` (alias, redes y tokens seguidos; baja con bloqueo hasta el sexto año natural posterior, criterio prudencial de cuatro años legales y dos de margen, sin invocar RGPD 6.1.c ni 17.3.b como obligación, y purga explícita). La sincronización lee en solo lectura los eventos `Transfer` de USDC desde `CHAIN_SYNC_START_DATE`, de forma histórica e incremental, con puntos de control confirmados por lote y por red, y los cuadernos muestran los datos reales. Una cartera puede sincronizarse por separado desde el bloque 0, con su propio punto de control. Un envío entre carteras propias se guarda una sola vez y no altera los saldos. No firma ni envía transacciones. Las redes que se sincronizan son las de las carteras activas; sin carteras activas no hay redes que sincronizar.
-- **Valoración**: tipo EUR/USD de Frankfurter (BCE) cacheado con fecha y fuente, comisión global 2,5 % o individual por operación, cálculo exacto en `Decimal`.
-- **Respaldos y exportación**: copia ZIP verificada por manifiesto SHA-256 de BD y documentos, restauración con confirmación, exportación CSV/XLSX.
-- **Calidad**: 359 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
-
-El estado detallado por fase está en [docs/status.md](docs/status.md).
 
 ## Comprobaciones
 
