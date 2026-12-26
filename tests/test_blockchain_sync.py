@@ -88,7 +88,10 @@ def _topics_match(log_topics: list[str], filter_topics: list[Any]) -> bool:
     for position, expected in enumerate(filter_topics):
         if expected is None:
             continue
-        if position >= len(log_topics) or log_topics[position].lower() != expected.lower():
+        if position >= len(log_topics):
+            return False
+        options = expected if isinstance(expected, list) else [expected]
+        if not any(log_topics[position].lower() == option.lower() for option in options):
             return False
     return True
 
@@ -172,6 +175,16 @@ def test_decodifica_transfer_con_importe_exacto(settings: Settings, session: Ses
         "transactionHash",
         "logIndex",
     }
+
+
+def test_un_lote_usa_dos_consultas_de_logs_para_todas_las_carteras(
+    settings: Settings, session: Session
+) -> None:
+    """Los topics OR agrupan las dos carteras propias en una consulta por dirección."""
+    rpc = FakeRpc(latest=50, max_block_range=100)
+    result = sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
+    assert result.status == "completed"
+    assert len(rpc.get_logs_calls) == 2
 
 
 def test_repetir_sincronizacion_no_duplica_eventos(settings: Settings, session: Session) -> None:

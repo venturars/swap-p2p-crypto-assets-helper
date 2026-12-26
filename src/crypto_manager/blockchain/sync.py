@@ -185,35 +185,40 @@ def _read_batch(
     """
     candidates: list[tuple[Wallet, str, TransferLog]] = []
     unrecognized = 0
-    for wallet in wallets:
-        topic = _wallet_topic(wallet.address)
-        outgoing_logs = rpc.get_logs(
-            from_block=low,
-            to_block=high,
-            address=contract,
-            topics=[TRANSFER_TOPIC, topic],
-        )
-        for log in outgoing_logs:
-            decoded = decode_transfer_log(log)
-            if decoded is None:
-                unrecognized += 1
-                continue
+    by_topic = {_wallet_topic(wallet.address): wallet for wallet in wallets}
+    own_topics = list(by_topic)
+
+    outgoing_logs = rpc.get_logs(
+        from_block=low,
+        to_block=high,
+        address=contract,
+        topics=[TRANSFER_TOPIC, own_topics],
+    )
+    for log in outgoing_logs:
+        decoded = decode_transfer_log(log)
+        if decoded is None:
+            unrecognized += 1
+            continue
+        wallet = by_topic.get(_wallet_topic(decoded.from_address))
+        if wallet is not None:
             candidates.append((wallet, DIRECTION_OUTGOING, decoded))
 
-        incoming_logs = rpc.get_logs(
-            from_block=low,
-            to_block=high,
-            address=contract,
-            topics=[TRANSFER_TOPIC, None, topic],
-        )
-        for log in incoming_logs:
-            decoded = decode_transfer_log(log)
-            if decoded is None:
-                unrecognized += 1
-                continue
-            # Un envío entre carteras propias ya lo registró la consulta de salientes.
-            if decoded.from_address in own_addresses:
-                continue
+    incoming_logs = rpc.get_logs(
+        from_block=low,
+        to_block=high,
+        address=contract,
+        topics=[TRANSFER_TOPIC, None, own_topics],
+    )
+    for log in incoming_logs:
+        decoded = decode_transfer_log(log)
+        if decoded is None:
+            unrecognized += 1
+            continue
+        # Un envío entre carteras propias ya lo registró la consulta de salientes.
+        if decoded.from_address in own_addresses:
+            continue
+        wallet = by_topic.get(_wallet_topic(decoded.to_address))
+        if wallet is not None:
             candidates.append((wallet, DIRECTION_INCOMING, decoded))
 
     for _, _, decoded in candidates:
