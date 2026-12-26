@@ -50,7 +50,7 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 389 tests
+uv run pytest                  # 397 tests
 uv run alembic upgrade head    # 5 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```

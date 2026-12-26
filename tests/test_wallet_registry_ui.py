@@ -95,11 +95,11 @@ def _cartera_en_base(settings: Settings, direccion: str = WALLET_A, alias: str =
     return int(creada["id"])
 
 
-# --- Composición y fronteras (RF-17, Escenario 9) --------------------------------------------
+# --- Composición y fronteras --------------------------------------------
 
 
 def test_cuaderno_solo_importa_y_llama_a_show_wallet_registry() -> None:
-    """RF-17: el cuaderno solo importa ``show_wallet_registry`` y lo llama una vez."""
+    """El cuaderno solo importa ``show_wallet_registry`` y lo llama una vez."""
     cuaderno = json.loads(CUADERNO.read_text(encoding="utf-8"))
     codigo = [
         "".join(celda["source"]) for celda in cuaderno["cells"] if celda["cell_type"] == "code"
@@ -121,7 +121,7 @@ def test_cuaderno_solo_importa_y_llama_a_show_wallet_registry() -> None:
 
 
 def test_presentacion_no_importa_modelos_blockchain_banking_ni_web3() -> None:
-    """Escenario 9 y RF-17: la parte de presentación no importa el núcleo ni Web3."""
+    """La parte de presentación no importa el núcleo ni Web3."""
     modulos = _imports_de(Path(wallet_registry.__file__).read_text(encoding="utf-8"))
 
     for modulo in modulos:
@@ -130,7 +130,7 @@ def test_presentacion_no_importa_modelos_blockchain_banking_ni_web3() -> None:
 
 
 def test_contratos_de_import_linter_se_cumplen() -> None:
-    """RNF-04 y Escenario 9: ``lint-imports`` mantiene sus contratos en verde."""
+    """``lint-imports`` mantiene sus contratos en verde."""
     ejecutable = Path(sys.executable).parent / "lint-imports"
     resultado = subprocess.run(
         [str(ejecutable)],
@@ -144,7 +144,7 @@ def test_contratos_de_import_linter_se_cumplen() -> None:
     assert "0 broken" in resultado.stdout
 
 
-# --- Presentación pura (RNF-03) ---------------------------------------------------------------
+# --- Presentación pura ---------------------------------------------------------------
 
 
 def test_render_wallet_table_escapa_y_abrevia() -> None:
@@ -182,7 +182,7 @@ def test_render_result_escapa_el_mensaje() -> None:
 
 
 def test_render_error_abrevia_la_direccion_y_sanea() -> None:
-    """RNF-03: el error muestra la dirección abreviada (6 y 4 caracteres) y sin secretos."""
+    """El error muestra la dirección abreviada (6 y 4 caracteres) y sin secretos."""
     texto = render_error(
         DomainError(f"La dirección {WALLET_A} ya está registrada en token=clave-123")
     )
@@ -196,7 +196,7 @@ def test_render_error_abrevia_la_direccion_y_sanea() -> None:
 
 
 def test_show_wallet_registry_devuelve_el_cuaderno(settings: Settings) -> None:
-    """RF-17: ``show_wallet_registry`` devuelve un contenedor con el formulario y las acciones."""
+    """``show_wallet_registry`` devuelve un contenedor con el formulario y las acciones."""
     cuaderno = show_wallet_registry(settings)
 
     assert isinstance(cuaderno, widgets.VBox)
@@ -210,7 +210,7 @@ def test_show_wallet_registry_devuelve_el_cuaderno(settings: Settings) -> None:
 def test_alta_desde_el_cuaderno_guarda_la_cartera_sin_rpc(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 1 y RNF-01: el alta desde el cuaderno guarda la cartera y no abre el RPC."""
+    """El alta desde el cuaderno guarda la cartera y no abre el RPC."""
 
     class RpcProhibido:
         def __init__(self, *_args: Any, **_kwargs: Any) -> None:
@@ -221,8 +221,8 @@ def test_alta_desde_el_cuaderno_guarda_la_cartera_sin_rpc(
 
     _por_descripcion(cuaderno, "Alias").value = "Desde el cuaderno"
     _por_descripcion(cuaderno, "Dirección").value = WALLET_A
-    _por_descripcion(cuaderno, "Redes").value = (BASE,)
-    _por_descripcion(cuaderno, "Tokens").value = (f"{BASE}:{CONTRACT_BASE}",)
+    _alternancia_red(cuaderno, "base").value = True
+    _alternancia_token(cuaderno, "USDC_BASE").value = True
     _boton(cuaderno, "Guardar").click()
 
     assert "dada de alta" in _salida(cuaderno)
@@ -237,7 +237,7 @@ def test_alta_desde_el_cuaderno_guarda_la_cartera_sin_rpc(
 def test_edicion_desde_el_cuaderno_cambia_el_alias(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """RF-07 y RF-09: editar en el cuaderno cambia datos locales y no llama al RPC."""
+    """Editar en el cuaderno cambia datos locales y no llama al RPC."""
 
     class RpcProhibido:
         def __init__(self, *_args: Any, **_kwargs: Any) -> None:
@@ -258,7 +258,7 @@ def test_edicion_desde_el_cuaderno_cambia_el_alias(
 
 
 def test_baja_pide_segundo_clic_y_luego_confirma(settings: Settings) -> None:
-    """Escenario 5 y RF-10: «Dar de baja» solo muestra la confirmación; el segundo clic da de baja."""
+    """«Dar de baja» solo muestra la confirmación; el segundo clic da de baja."""
     cartera_id = _cartera_en_base(settings)
     cuaderno = build_wallet_registry(settings)
     _por_descripcion(cuaderno, "Cartera").value = cartera_id
@@ -281,13 +281,13 @@ def test_baja_pide_segundo_clic_y_luego_confirma(settings: Settings) -> None:
 
 
 def test_error_del_cuaderno_muestra_la_direccion_abreviada(settings: Settings) -> None:
-    """RNF-03: una dirección duplicada se rechaza en el cuaderno con la forma abreviada."""
+    """Una dirección duplicada se rechaza en el cuaderno con la forma abreviada."""
     _cartera_en_base(settings)
     cuaderno = build_wallet_registry(settings)
     _por_descripcion(cuaderno, "Cartera").value = "nueva"
     _por_descripcion(cuaderno, "Alias").value = "Repetida"
     _por_descripcion(cuaderno, "Dirección").value = WALLET_A
-    _por_descripcion(cuaderno, "Redes").value = (BASE,)
+    _alternancia_red(cuaderno, "base").value = True
     _boton(cuaderno, "Guardar").click()
 
     salida = _salida(cuaderno)
@@ -328,17 +328,19 @@ def test_alta_sin_redes_muestra_error_y_no_crea_cartera(settings: Settings) -> N
 
 
 def test_los_widgets_son_del_tipo_esperado(settings: Settings) -> None:
-    """Dropdown de cartera, Text de alias y dirección, y SelectMultiple de redes y tokens."""
+    """Dropdown de cartera, Text de alias y dirección, y botones de alternancia de redes y tokens."""
     cuaderno = build_wallet_registry(settings)
 
     assert isinstance(_por_descripcion(cuaderno, "Cartera"), widgets.Dropdown)
     assert isinstance(_por_descripcion(cuaderno, "Alias"), widgets.Text)
     assert isinstance(_por_descripcion(cuaderno, "Dirección"), widgets.Text)
-    assert isinstance(_por_descripcion(cuaderno, "Redes"), widgets.SelectMultiple)
-    assert isinstance(_por_descripcion(cuaderno, "Tokens"), widgets.SelectMultiple)
+    assert isinstance(_alternancia_red(cuaderno, "base"), widgets.ToggleButton)
+    assert isinstance(_fila_con_etiqueta(cuaderno, "Redes").children[0], widgets.HTML)
+    assert isinstance(_fila_con_etiqueta(cuaderno, "Tokens").children[0], widgets.HTML)
+    assert not any(isinstance(w, widgets.SelectMultiple) for w in _walk(cuaderno))
 
 
-# --- Presentación con el tema visual (Escenarios 1 a 4 y CB-01) ------------------------------
+# --- Presentación con el tema visual ------------------------------
 
 
 def _cartera_con_nombres_largos(settings: Settings) -> int:
@@ -360,7 +362,7 @@ def _cartera_con_nombres_largos(settings: Settings) -> int:
 
 
 def test_presentacion_en_bloques_con_estilo_y_tabla(settings: Settings) -> None:
-    """Escenario 1: el primer hijo lleva el estilo, aparecen los dos bloques y la tabla es cm-table."""
+    """El primer hijo lleva el estilo, aparecen los dos bloques y la tabla es cm-table."""
     _cartera_en_base(settings)
     cuaderno = build_wallet_registry(settings)
 
@@ -375,24 +377,30 @@ def test_presentacion_en_bloques_con_estilo_y_tabla(settings: Settings) -> None:
 
 
 def test_campos_a_ancho_completo_y_sin_recortes(settings: Settings) -> None:
-    """Escenario 2: selector, alias, dirección, redes y tokens ocupan el 100 % y el CSS no recorta."""
+    """Selector, alias, dirección, redes y tokens ocupan el 100 % y el CSS no recorta."""
     _cartera_con_nombres_largos(settings)
     cuaderno = build_wallet_registry(settings)
 
-    for descripcion in ("Cartera", "Alias", "Dirección", "Redes", "Tokens"):
+    for descripcion in ("Cartera", "Alias", "Dirección"):
         campo = _por_descripcion(cuaderno, descripcion)
         assert campo.layout.width == "calc(100% - 32px)", descripcion
         assert campo.layout.max_width == "calc(100% - 32px)", descripcion
+    for etiqueta in ("Redes", "Tokens"):
+        assert _fila_con_etiqueta(cuaderno, etiqueta).children[0].layout.width == "110px"
     assert "text-overflow" not in theme.CSS
     assert "ellipsis" not in theme.CSS
 
 
 def test_direccion_monoespaciada_en_tabla_y_campo(settings: Settings) -> None:
-    """Escenario 3: la dirección abreviada va en un span cm-mono y el campo lleva la misma clase."""
+    """La dirección abreviada va en un span cm-mono y el campo lleva la misma clase."""
     _cartera_en_base(settings)
     cuaderno = build_wallet_registry(settings)
 
-    assert '<span class="cm-mono">0x1111…1111</span>' in _tabla(cuaderno)
+    enlace = _copiar_de_fila(cuaderno, "Base")
+    assert "cm-address-link" in enlace._dom_classes
+    assert enlace.description == "0x1111…1111"
+    assert '<span class="cm-mono">' not in _tabla(cuaderno)
+    assert WALLET_A not in _tabla(cuaderno)
     assert "cm-mono" in _por_descripcion(cuaderno, "Dirección")._dom_classes
     assert "cm-badge" in _tabla(cuaderno)
     assert "cm-badge-token" in _tabla(cuaderno)
@@ -400,11 +408,11 @@ def test_direccion_monoespaciada_en_tabla_y_campo(settings: Settings) -> None:
 
 
 def test_avisos_por_tipo_conservan_el_texto(settings: Settings) -> None:
-    """Escenario 4: éxito en verde, error en rojo y baja pendiente en ámbar, con el mismo texto."""
+    """Éxito en verde, error en rojo y baja pendiente en ámbar, con el mismo texto."""
     cuaderno = build_wallet_registry(settings)
     _por_descripcion(cuaderno, "Alias").value = "Alta con aviso"
     _por_descripcion(cuaderno, "Dirección").value = WALLET_A
-    _por_descripcion(cuaderno, "Redes").value = (BASE,)
+    _alternancia_red(cuaderno, "base").value = True
     _boton(cuaderno, "Guardar").click()
     assert "cm-banner-ok" in _salida(cuaderno)
     assert "dada de alta" in _salida(cuaderno)
@@ -424,7 +432,7 @@ def test_avisos_por_tipo_conservan_el_texto(settings: Settings) -> None:
 
 
 def test_sin_carteras_la_tabla_muestra_el_estado_vacio(settings: Settings) -> None:
-    """CB-01: sin carteras, la tabla es un estado vacío con el mismo aviso de texto de hoy."""
+    """Sin carteras, la tabla es un estado vacío con el mismo aviso de texto de hoy."""
     cuaderno = build_wallet_registry(settings)
 
     tabla = _tabla(cuaderno)
@@ -473,6 +481,41 @@ def _tabla_de_fila(fila: widgets.HBox) -> str:
     return " ".join(str(w.value) for w in _walk(fila) if isinstance(w, widgets.HTML))
 
 
+def _alternancia_red(cuaderno: widgets.VBox, nombre: str) -> widgets.ToggleButton:
+    """Botón de alternancia de una red, por su nombre del catálogo."""
+    return next(
+        w
+        for w in _walk(cuaderno)
+        if isinstance(w, widgets.ToggleButton) and w.description == nombre
+    )
+
+
+def _alternancia_token(cuaderno: widgets.VBox, asset: str) -> widgets.ToggleButton:
+    """Botón de alternancia de un token, por su código de activo (``USDC_BASE``)."""
+    return next(
+        w
+        for w in _walk(cuaderno)
+        if isinstance(w, widgets.ToggleButton) and str(w.description).startswith(asset)
+    )
+
+
+def _fila_con_etiqueta(cuaderno: widgets.VBox, texto: str) -> widgets.HBox:
+    """Fila del formulario cuya etiqueta HTML es ``texto`` («Redes» o «Tokens»)."""
+    return next(
+        w
+        for w in _walk(cuaderno)
+        if isinstance(w, widgets.HBox)
+        and w.children
+        and isinstance(w.children[0], widgets.HTML)
+        and w.children[0].value == texto
+    )
+
+
+def _tokens_visibles(cuaderno: widgets.VBox) -> list[widgets.ToggleButton]:
+    """Botones de token que la fila «Tokens» muestra ahora."""
+    return list(_fila_con_etiqueta(cuaderno, "Tokens").children[1].children)
+
+
 # --- Traducción visual y copia de dirección ---------------------------------------------------
 
 
@@ -486,7 +529,7 @@ def test_formulario_sin_desbordamiento_y_etiquetas_alineadas(settings: Settings)
     assert form.layout.width == "100%"
     assert form.layout.padding == "0"
     assert "cm-card" in form._dom_classes
-    for descripcion in ("Cartera", "Alias", "Dirección", "Redes", "Tokens"):
+    for descripcion in ("Cartera", "Alias", "Dirección"):
         campo = _por_descripcion(cuaderno, descripcion)
         assert campo.style.description_width == "110px", descripcion
         assert campo.layout.width == "calc(100% - 32px)", descripcion
@@ -553,7 +596,7 @@ def test_copiar_bajo_los_campos_en_fila_propia(settings: Settings) -> None:
     posicion = list(formulario.children).index
 
     assert not any(hijo is _por_descripcion(cuaderno, "Dirección") for hijo in fila.children)
-    assert posicion(fila) == posicion(_por_descripcion(cuaderno, "Tokens")) + 1
+    assert posicion(fila) == posicion(_fila_con_etiqueta(cuaderno, "Tokens")) + 1
     assert posicion(fila) + 1 == len(formulario.children) - 1
     assert "Copiar dirección" not in _tabla(cuaderno)
     assert WALLET_A not in _tabla(cuaderno)
@@ -562,7 +605,7 @@ def test_copiar_bajo_los_campos_en_fila_propia(settings: Settings) -> None:
 def test_copia_por_fila_copia_la_direccion_completa_sin_exponerla(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 3: «Copiar» de la fila copia la dirección completa y no la deja en el HTML."""
+    """El enlace de la fila copia la dirección completa y no la deja en el HTML."""
     copiados: list[str] = []
     monkeypatch.setattr(wallet_registry, "_copy_text", copiados.append)
     _cartera_en_base(settings, alias="Fila")
@@ -576,13 +619,13 @@ def test_copia_por_fila_copia_la_direccion_completa_sin_exponerla(
     assert "Dirección copiada." in salida
     assert WALLET_A not in salida
     assert WALLET_A not in _tabla(cuaderno)
-    assert "0x1111…1111" in _tabla(cuaderno)
+    assert _copiar_de_fila(cuaderno, "Fila").description == "Copiado ✓"
 
 
 def test_copia_por_fila_con_error_muestra_aviso_saneado(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 5: un fallo en la copia de fila se sanea con ``render_error``."""
+    """Un fallo en la copia de fila se sanea con ``render_error``."""
 
     def falla(_texto: str) -> None:
         raise RuntimeError(f"No se pudo copiar {WALLET_A} con token=secreto-456")
@@ -603,7 +646,7 @@ def test_copia_por_fila_con_error_muestra_aviso_saneado(
 def test_cada_fila_copia_su_propia_direccion_tras_el_alta(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CB-02: tras dar de alta, la tabla se reconstruye y cada «Copiar» apunta a su dirección."""
+    """Tras dar de alta, la tabla se reconstruye y cada enlace apunta a su dirección."""
     copiados: list[str] = []
     monkeypatch.setattr(wallet_registry, "_copy_text", copiados.append)
     otra = "0x2222222222222222222222222222222222222222"
@@ -612,7 +655,7 @@ def test_cada_fila_copia_su_propia_direccion_tras_el_alta(
     _por_descripcion(cuaderno, "Cartera").value = "nueva"
     _por_descripcion(cuaderno, "Alias").value = "Segunda"
     _por_descripcion(cuaderno, "Dirección").value = otra
-    _por_descripcion(cuaderno, "Redes").value = (BASE,)
+    _alternancia_red(cuaderno, "base").value = True
     _boton(cuaderno, "Guardar").click()
 
     assert len(_filas_de_cartera(cuaderno)) == 2
@@ -624,7 +667,7 @@ def test_cada_fila_copia_su_propia_direccion_tras_el_alta(
 
 
 def test_sin_carteras_no_hay_botones_copiar_por_fila(settings: Settings) -> None:
-    """CB-01: sin carteras, el bloque no tiene filas ni botones «Copiar»."""
+    """Sin carteras, el bloque no tiene filas ni enlaces de dirección."""
     cuaderno = build_wallet_registry(settings)
 
     assert _filas_de_cartera(cuaderno) == []
@@ -757,3 +800,167 @@ def test_salida_sigue_siendo_el_ultimo_hijo_y_vacia_al_inicio(settings: Settings
 
     assert isinstance(cuaderno.children[-1], widgets.HTML)
     assert cuaderno.children[-1].value == ""
+
+
+# --- Botones de alternancia de redes y tokens (Escenarios 1 a 4) -----------------------------
+
+
+def test_boton_de_red_alterna_y_se_resalta(settings: Settings) -> None:
+    """Pulsar activa la red y resalta el botón; otra pulsación lo vuelve neutro."""
+    cuaderno = build_wallet_registry(settings)
+    boton = _alternancia_red(cuaderno, "base")
+
+    boton.value = True
+    assert boton.value is True
+    assert theme.TOGGLE_ON_CLASS in boton._dom_classes
+    assert theme.TOGGLE_CLASS in boton._dom_classes
+
+    boton.value = False
+    assert boton.value is False
+    assert theme.TOGGLE_ON_CLASS not in boton._dom_classes
+
+
+def test_tokens_solo_de_redes_activas_y_se_desmarcan(settings: Settings) -> None:
+    """Solo aparecen los tokens de la red activa; al desactivarla dejan de marcarse."""
+    cuaderno = build_wallet_registry(settings)
+    assert _tokens_visibles(cuaderno) == []
+
+    _alternancia_red(cuaderno, "base").value = True
+    visibles = _tokens_visibles(cuaderno)
+    assert visibles, "la red base debe mostrar sus tokens"
+    assert all(" · base · " in str(b.description) for b in visibles)
+    token = _alternancia_token(cuaderno, "USDC_BASE")
+    token.value = True
+
+    _alternancia_red(cuaderno, "base").value = False
+
+    assert _tokens_visibles(cuaderno) == []
+    assert token.value is False
+
+
+def test_carga_marca_redes_y_token_y_guardado_los_envia(settings: Settings) -> None:
+    """Al cargar una cartera sus redes y tokens aparecen activados; guardar sin cambios los conserva."""
+    cartera_id = _cartera_en_base(settings)
+    cuaderno = build_wallet_registry(settings)
+
+    _por_descripcion(cuaderno, "Cartera").value = cartera_id
+
+    assert _alternancia_red(cuaderno, "base").value is True
+    assert _alternancia_token(cuaderno, "USDC_BASE").value is True
+    assert theme.TOGGLE_ON_CLASS in _alternancia_token(cuaderno, "USDC_BASE")._dom_classes
+
+    _boton(cuaderno, "Guardar").click()
+
+    assert "actualizada" in _salida(cuaderno)
+    engine = _engine(settings)
+    with Session(engine) as session:
+        guardada = WalletRegistryService(session).get_wallet(cartera_id)
+    engine.dispose()
+    assert [n["chain_id"] for n in guardada["networks"]] == [BASE]
+    assert [t["contract_address"] for t in guardada["tokens"]] == [CONTRACT_BASE]
+
+
+def test_fila_de_redes_y_tokens_ajusta_en_filas(settings: Settings) -> None:
+    """Las etiquetas «Redes» y «Tokens» ocupan 110 px y sus botones ajustan en fila."""
+    cuaderno = build_wallet_registry(settings)
+
+    for etiqueta in ("Redes", "Tokens"):
+        fila = _fila_con_etiqueta(cuaderno, etiqueta)
+        assert fila.children[0].layout.width == "110px"
+        assert fila.children[1].layout.flex_flow == "row wrap"
+
+
+def test_red_sin_tokens_guarda_sin_tokens(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Una red sin tokens en el catálogo no muestra botones de tokens y la cartera se guarda sin tokens."""
+    catalogo_original = WalletRegistryService.list_catalog
+
+    def catalogo_con_red_vacia(self: WalletRegistryService) -> dict[str, Any]:
+        catalogo = catalogo_original(self)
+        catalogo["networks"] = [*catalogo["networks"], {"chain_id": 999, "name": "vacia"}]
+        return catalogo
+
+    monkeypatch.setattr(WalletRegistryService, "list_catalog", catalogo_con_red_vacia)
+    cuaderno = build_wallet_registry(settings)
+    _alternancia_red(cuaderno, "vacia").value = True
+    assert _tokens_visibles(cuaderno) == []
+
+    _por_descripcion(cuaderno, "Alias").value = "Sin tokens"
+    _por_descripcion(cuaderno, "Dirección").value = WALLET_A
+    _alternancia_red(cuaderno, "vacia").value = False
+    _alternancia_red(cuaderno, "base").value = True
+    _boton(cuaderno, "Guardar").click()
+
+    assert "dada de alta" in _salida(cuaderno)
+    with Session(_engine(settings)) as session:
+        guardada = WalletRegistryService(session).list_wallets()[-1]
+    assert guardada["tokens"] == []
+
+
+def test_copiado_vuelve_a_la_direccion_al_reiniciar(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A los 2 segundos vuelve la forma abreviada, sin esperar de verdad."""
+    temporizadores: list[dict[str, Any]] = []
+
+    class TemporizadorFalso:
+        def __init__(self, intervalo: float, funcion: Any) -> None:
+            self.intervalo = intervalo
+            self.funcion = funcion
+            self.daemon = False
+            temporizadores.append({"intervalo": intervalo, "funcion": funcion, "obj": self})
+
+        def start(self) -> None:
+            self.iniciado = True
+
+    monkeypatch.setattr(wallet_registry, "_copy_text", lambda _texto: None)
+    monkeypatch.setattr(wallet_registry.threading, "Timer", TemporizadorFalso)
+    _cartera_en_base(settings, alias="Reinicio")
+    cuaderno = build_wallet_registry(settings)
+    enlace = _copiar_de_fila(cuaderno, "Reinicio")
+
+    enlace.click()
+
+    assert enlace.description == "Copiado ✓"
+    (temporizador,) = temporizadores
+    assert temporizador["intervalo"] == 2.0
+    assert temporizador["obj"].daemon is True
+    assert temporizador["obj"].iniciado is True
+
+    temporizador["funcion"]()
+
+    assert enlace.description == "0x1111…1111"
+
+
+def test_reinicio_no_cambia_un_texto_que_ya_no_es_copiado(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Si el enlace ya no muestra «Copiado ✓» al vencer el plazo, no se toca."""
+    pendientes: list[Any] = []
+    monkeypatch.setattr(
+        wallet_registry, "_schedule_copy_reset", lambda b, o: pendientes.append((b, o))
+    )
+    monkeypatch.setattr(wallet_registry, "_copy_text", lambda _texto: None)
+    _cartera_en_base(settings, alias="Otro")
+    cuaderno = build_wallet_registry(settings)
+    enlace = _copiar_de_fila(cuaderno, "Otro")
+    enlace.click()
+    enlace.description = "texto nuevo"
+
+    (boton, original) = pendientes[0]
+    monkeypatch.setattr(wallet_registry.threading, "Timer", _TimerInmediato)
+    wallet_registry._schedule_copy_reset(boton, original)
+
+    assert enlace.description == "texto nuevo"
+
+
+class _TimerInmediato:
+    """Sustituto de ``threading.Timer`` que ejecuta el callback al instante, sin esperas."""
+
+    def __init__(self, _intervalo: float, funcion: Any) -> None:
+        self.funcion = funcion
+        self.daemon = False
+
+    def start(self) -> None:
+        self.funcion()

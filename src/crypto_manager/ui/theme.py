@@ -32,6 +32,7 @@ PALETTE: dict[str, str] = {
     "badge_token": "#fbefff",
     "deactivate_bg": "#fff1f0",
     "deactivate_border": "#f5c2bd",
+    "selected_bg": "#cfe6ff",
 }
 
 _MONO_FAMILY = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
@@ -178,6 +179,28 @@ CSS = f"""
   border: 1px solid var(--cm-deactivate-border);
   font-weight: 600;
 }}
+.cm-address-link, .cm-address-link button {{
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--cm-accent);
+  cursor: pointer;
+  font-family: {_MONO_FAMILY};
+  font-size: 0.92em;
+  padding: 0;
+  text-align: left;
+  text-decoration: underline;
+}}
+.cm-toggle.cm-toggle {{
+  background: {PALETTE["neutral_bg"]};
+  border: 1px solid var(--cm-border);
+  color: {PALETTE["muted"]};
+  font-weight: 600;
+}}
+.cm-toggle.cm-toggle-on {{
+  background: {PALETTE["selected_bg"]};
+  color: {PALETTE["primary_text"]};
+}}
 """
 
 _BANNER_CLASSES = {"ok": "cm-banner-ok", "error": "cm-banner-error", "warning": "cm-banner-warning"}
@@ -187,15 +210,20 @@ _BUTTON_COLORS = {
     "neutral": PALETTE["neutral_bg"],
     "deactivate": PALETTE["deactivate_bg"],
     "danger": PALETTE["error"],
+    "selected": PALETTE["selected_bg"],
 }
 _BUTTON_TEXT_COLORS = {
     "primary": PALETTE["primary_text"],
     "neutral": PALETTE["muted"],
     "deactivate": PALETTE["error"],
     "danger": "#ffffff",
+    "selected": PALETTE["primary_text"],
 }
 
 BUTTON_CLASS_DEACTIVATE = "cm-btn-deactivate"
+# Clases de los botones de alternancia: ``ToggleButton`` no admite fondo propio en su estilo.
+TOGGLE_CLASS = "cm-toggle"
+TOGGLE_ON_CLASS = "cm-toggle-on"
 # El relleno de la tarjeta suma 16 px a cada lado: el campo deja ese margen para no desbordar.
 FIELD_WIDTH = "calc(100% - 32px)"
 FIELD_LAYOUT = widgets.Layout(width=FIELD_WIDTH, max_width=FIELD_WIDTH)
@@ -211,6 +239,12 @@ ACTION_LAYOUT = widgets.Layout(
     padding="8px 0 0 0",
 )
 CELL_LAYOUT = widgets.Layout(flex="1 1 0", min_width="0")
+# Botones de alternancia de redes y tokens: ajustan en filas y dejan la etiqueta a 110 px.
+TOGGLE_LAYOUT = widgets.Layout(width="auto", min_width="90px", margin="0 8px 8px 0")
+LABEL_LAYOUT = widgets.Layout(width="110px", min_width="110px", padding="6px 0")
+TOGGLE_ROW_LAYOUT = widgets.Layout(
+    width="calc(100% - 110px)", flex_flow="row wrap", align_items="center"
+)
 
 
 def field_style() -> dict[str, str]:
@@ -272,7 +306,7 @@ def empty_state(message: str) -> str:
 
 
 def button_style(kind: str = "neutral") -> widgets.ButtonStyle:
-    """Estilo de botón por intención: ``primary``, ``danger``, ``neutral`` o ``deactivate``."""
+    """Estilo de botón: ``primary``, ``danger``, ``neutral``, ``deactivate`` o ``selected``."""
     if kind not in _BUTTON_COLORS:
         raise ValueError(f"Tipo de botón no soportado: {kind}")
     return widgets.ButtonStyle(
@@ -291,6 +325,11 @@ __all__ = [
     "CSS",
     "FIELD_LAYOUT",
     "FIELD_WIDTH",
+    "LABEL_LAYOUT",
+    "TOGGLE_LAYOUT",
+    "TOGGLE_CLASS",
+    "TOGGLE_ON_CLASS",
+    "TOGGLE_ROW_LAYOUT",
     "PALETTE",
     "badge",
     "button_style",

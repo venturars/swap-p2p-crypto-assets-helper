@@ -11,7 +11,7 @@ from crypto_manager.ui import theme
 
 
 def test_paleta_define_los_colores_una_vez() -> None:
-    """Escenario 5: los colores base están en PALETTE y el CSS los usa como variables."""
+    """Los colores base están en PALETTE y el CSS los usa como variables."""
     esperados = {
         "background": "#ffffff",
         "border": "#d0d7de",
@@ -27,7 +27,7 @@ def test_paleta_define_los_colores_una_vez() -> None:
 
 
 def test_helpers_funcionan_sin_wallet_registry() -> None:
-    """Escenario 6: los helpers se importan desde theme y funcionan sin usar el cuaderno."""
+    """Los helpers se importan desde theme y funcionan sin usar el cuaderno."""
     codigo = (
         "from crypto_manager.ui.theme import style_tag, header, section_card, "
         "table_html, badge, status_banner\n"
@@ -45,7 +45,7 @@ def test_helpers_funcionan_sin_wallet_registry() -> None:
 
 
 def test_helpers_escapan_valores() -> None:
-    """CB-02: alias o mensaje con HTML se escapan en tabla, banner, tarjeta y distintivos."""
+    """Alias o mensaje con HTML se escapan en tabla, banner, tarjeta y distintivos."""
     malo = "<script>x</script>"
     assert "<script>" not in theme.header(malo, malo)
     assert "<script>" not in theme.section_card(malo, malo.replace("<", "&lt;"))
@@ -108,3 +108,25 @@ def test_estilo_de_baja_y_layouts_compartidos() -> None:
     assert theme.field_style() is not theme.field_style()
     with pytest.raises(ValueError, match="Tipo de botón no soportado"):
         theme.button_style("inexistente")
+
+
+def test_seleccion_de_alternancia_y_enlace_de_direccion() -> None:
+    """Los botones seleccionados usan el azul claro; el enlace de dirección es texto copiable."""
+    seleccionado = theme.button_style("selected")
+    assert seleccionado.button_color == theme.PALETTE["selected_bg"] == "#cfe6ff"
+    assert seleccionado.font_weight == "600"
+    with pytest.raises(ValueError, match="Tipo de botón no soportado"):
+        theme.button_style("inexistente-del-todo")
+
+    assert theme.LABEL_LAYOUT.width == "110px"
+    assert theme.TOGGLE_ROW_LAYOUT.flex_flow == "row wrap"
+    assert theme.TOGGLE_LAYOUT.min_width == "90px"
+    assert theme.TOGGLE_LAYOUT.margin == "0 8px 8px 0"
+
+    enlace = theme.CSS.split(".cm-address-link, .cm-address-link button {", 1)[1].split("}", 1)[0]
+    assert "background: transparent;" in enlace
+    assert "border: none;" in enlace
+    assert "cursor: pointer;" in enlace
+    assert "color: var(--cm-accent);" in enlace
+    assert "text-decoration: underline;" in enlace
+    assert "ui-monospace" in enlace
