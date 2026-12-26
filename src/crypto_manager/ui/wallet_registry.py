@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import ipywidgets as widgets
@@ -23,8 +24,10 @@ from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.schemas import WalletCreate, WalletEdit, WalletToken
 from crypto_manager.operations.wallets import WalletRegistryService
 from crypto_manager.ui.theme import (
+    ACTION_LAYOUT,
     BUTTON_CLASS_DEACTIVATE,
     BUTTON_LAYOUT,
+    CELL_LAYOUT,
     CONFIRM_LAYOUT,
     FIELD_LAYOUT,
     badge,
@@ -33,7 +36,6 @@ from crypto_manager.ui.theme import (
     field_style,
     header,
     mono,
-    section_card,
     status_banner,
     style_tag,
     table_html,
@@ -93,26 +95,72 @@ def _copy_text(text: str) -> None:
     subprocess.run(comando, input=text, text=True, check=True, timeout=5)
 
 
+_COLUMNAS = ("Alias", "Redes", "Dirección", "Tokens")
+_FILA_LAYOUT = widgets.Layout(width="100%", align_items="center")
+
+
+def _celdas_de(wallet: dict[str, Any]) -> tuple[str, str, str, str]:
+    """HTML de las cuatro celdas de una cartera; la dirección sale abreviada."""
+    return (
+        _esc(wallet["alias"]),
+        "".join(badge(n["name"], "network") for n in wallet["networks"]) or "—",
+        mono(_abbrev(wallet["display_address"])),
+        "".join(badge(t["asset_code"] or "—", "token") for t in wallet["tokens"]) or "—",
+    )
+
+
 def render_wallet_table(wallets: list[dict[str, Any]]) -> str:
-    """Tabla de las carteras activas: alias, distintivos de redes, dirección abreviada y tokens.
+    """Tabla HTML de solo lectura de las carteras activas, con la dirección abreviada.
 
     Sin carteras muestra el estado vacío con el mismo aviso de siempre.
     """
     if not wallets:
         return empty_state("No hay carteras activas registradas.")
-    rows = [
-        f"<td>{_esc(w['alias'])}</td>"
-        f"<td>{''.join(badge(n['name'], 'network') for n in w['networks']) or '—'}</td>"
-        f"<td>{mono(_abbrev(w['display_address']))}</td>"
-        f"<td>{''.join(badge(t['asset_code'] or '—', 'token') for t in w['tokens']) or '—'}</td>"
-        for w in wallets
-    ]
-    return table_html(["Alias", "Redes", "Dirección", "Tokens"], rows)
+    rows = ["".join(f"<td>{celda}</td>" for celda in _celdas_de(w)) for w in wallets]
+    return table_html(list(_COLUMNAS), rows)
 
 
-def _registered_card(wallets: list[dict[str, Any]]) -> str:
-    """Bloque «Carteras registradas» con la tabla o el estado vacío."""
-    return section_card(REGISTERED_TITLE, render_wallet_table(wallets))
+def _celda(valor_html: str) -> widgets.HTML:
+    """Celda de una fila de widgets; el valor ya viene escapado o es HTML propio."""
+    celda = widgets.HTML(value=valor_html, layout=CELL_LAYOUT)
+    celda.add_class("cm-cell")
+    return celda
+
+
+def _wallet_rows(
+    wallets: list[dict[str, Any]], on_copy: Callable[[str], None]
+) -> list[widgets.Widget]:
+    """Cabecera y una fila por cartera; cada fila lleva su botón «Copiar».
+
+    La dirección completa solo viaja al manejador ``on_copy``; el HTML visible muestra la
+    forma abreviada.
+    """
+    cabecera = widgets.HBox(
+        [_celda(_esc(c)) for c in _COLUMNAS] + [_celda("")], layout=_FILA_LAYOUT
+    )
+    for clase in ("cm-row", "cm-row-head", "cm-table"):
+        cabecera.add_class(clase)
+    filas: list[widgets.Widget] = [cabecera]
+    for wallet in wallets:
+        direccion = wallet["display_address"]
+        copiar = widgets.Button(
+            description="Copiar", style=button_style("neutral"), layout=BUTTON_LAYOUT
+        )
+        copiar.on_click(lambda _, texto=direccion: on_copy(texto))
+        fila = widgets.HBox([_celda(c) for c in _celdas_de(wallet)] + [copiar], layout=_FILA_LAYOUT)
+        fila.add_class("cm-row")
+        filas.append(fila)
+    return filas
+
+
+def _registered_children(
+    wallets: list[dict[str, Any]], on_copy: Callable[[str], None]
+) -> list[widgets.Widget]:
+    """Título «Carteras registradas», seguido de las filas o del estado vacío."""
+    titulo = widgets.HTML(value=f'<div class="cm-card-title">{_esc(REGISTERED_TITLE)}</div>')
+    if not wallets:
+        return [titulo, widgets.HTML(value=render_wallet_table([]))]
+    return [titulo, *_wallet_rows(wallets, on_copy)]
 
 
 def render_result(message: str, ok: bool) -> str:
@@ -199,12 +247,7 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
     copy_button = widgets.Button(
         description="Copiar dirección", style=button_style("neutral"), layout=BUTTON_LAYOUT
     )
-    address_row = widgets.HBox(
-        [address, copy_button],
-        layout={"width": "100%", "flex_flow": "row wrap", "align_items": "center"},
-    )
     out = widgets.HTML(value="")
-    table = widgets.HTML(value=_registered_card(wallets))
 
     def _current_wallet() -> dict[str, Any] | None:
         for wallet in wallet_list["items"]:
@@ -275,7 +318,7 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
             selector.value = selected
         finally:
             loading["active"] = False
-        table.value = _registered_card(items)
+        table.children = _registered_children(items, _copy_row)
         _fill_form(_current_wallet())
 
     def _on_selector(change: dict[str, Any]) -> None:
@@ -340,12 +383,22 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
         if not texto:
             out.value = status_banner("No hay dirección que copiar.", "warning")
             return
+        _copiar_y_avisar(texto)
+
+    def _copy_row(direccion: str) -> None:
+        """Copia la dirección completa de una fila de la tabla; no la deja en el HTML."""
+        _copiar_y_avisar(direccion)
+
+    def _copiar_y_avisar(texto: str) -> None:
         try:
             _copy_text(texto)
         except Exception as exc:
             out.value = render_error(exc)
             return
         out.value = status_banner("Dirección copiada.", "ok")
+
+    table = widgets.VBox(_registered_children(wallets, _copy_row), layout={"width": "100%"})
+    table.add_class("cm-card")
 
     networks.observe(_on_networks, names="value")
     selector.observe(_on_selector, names="value")
@@ -356,15 +409,18 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
     _fill_form(_current_wallet())
 
     form_title = widgets.HTML(value=f'<div class="cm-card-title">{_esc(FORM_TITLE)}</div>')
+    copy_row = widgets.HBox([copy_button], layout=ACTION_LAYOUT)
+    actions = widgets.HBox([save_button, deactivate_button, confirm_button], layout=ACTION_LAYOUT)
     form = widgets.VBox(
         [
             form_title,
             selector,
             alias,
-            address_row,
+            address,
             networks,
             tokens,
-            widgets.HBox([save_button, deactivate_button, confirm_button]),
+            copy_row,
+            actions,
         ],
         layout={"padding": "0", "width": "100%"},
     )

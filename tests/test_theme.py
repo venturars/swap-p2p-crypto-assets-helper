@@ -93,10 +93,17 @@ def test_estilo_de_baja_y_layouts_compartidos() -> None:
     assert neutral.font_weight == "600"
     assert theme.BUTTON_CLASS_DEACTIVATE == "cm-btn-deactivate"
     assert theme.BUTTON_LAYOUT.width == "auto"
-    assert theme.BUTTON_LAYOUT.min_width == "130px"
-    assert theme.BUTTON_LAYOUT.margin == "0 8px 8px 0"
+    assert theme.BUTTON_LAYOUT.min_width == "140px"
+    assert theme.BUTTON_LAYOUT.margin == "0 12px 8px 0"
     assert theme.CONFIRM_LAYOUT.display == "none"
-    assert theme.CONFIRM_LAYOUT.min_width == "130px"
+    assert theme.CONFIRM_LAYOUT.min_width == "140px"
+    assert theme.CONFIRM_LAYOUT.margin == "0 12px 8px 0"
+    assert theme.FIELD_WIDTH == "calc(100% - 32px)"
+    assert theme.FIELD_LAYOUT.width == theme.FIELD_LAYOUT.max_width == "calc(100% - 32px)"
+    assert theme.ACTION_LAYOUT.flex_flow == "row wrap"
+    assert theme.ACTION_LAYOUT.justify_content == "flex-start"
+    assert theme.ACTION_LAYOUT.padding == "8px 0 0 0"
+    assert theme.CELL_LAYOUT.min_width == "0"
     assert theme.field_style() == {"description_width": "110px"}
     assert theme.field_style() is not theme.field_style()
     with pytest.raises(ValueError, match="Tipo de botón no soportado"):

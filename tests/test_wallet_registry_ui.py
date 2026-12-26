@@ -369,7 +369,9 @@ def test_presentacion_en_bloques_con_estilo_y_tabla(settings: Settings) -> None:
     textos = " ".join(w.value for w in _walk(cuaderno) if isinstance(w, widgets.HTML))
     assert "Carteras registradas" in textos
     assert "Datos de la cartera" in textos
-    assert 'class="cm-table"' in textos
+    cabecera = _bloque_tabla(cuaderno).children[1]
+    assert "cm-table" in cabecera._dom_classes
+    assert "cm-row-head" in cabecera._dom_classes
 
 
 def test_campos_a_ancho_completo_y_sin_recortes(settings: Settings) -> None:
@@ -378,7 +380,9 @@ def test_campos_a_ancho_completo_y_sin_recortes(settings: Settings) -> None:
     cuaderno = build_wallet_registry(settings)
 
     for descripcion in ("Cartera", "Alias", "Dirección", "Redes", "Tokens"):
-        assert _por_descripcion(cuaderno, descripcion).layout.width == "100%", descripcion
+        campo = _por_descripcion(cuaderno, descripcion)
+        assert campo.layout.width == "calc(100% - 32px)", descripcion
+        assert campo.layout.max_width == "calc(100% - 32px)", descripcion
     assert "text-overflow" not in theme.CSS
     assert "ellipsis" not in theme.CSS
 
@@ -429,13 +433,44 @@ def test_sin_carteras_la_tabla_muestra_el_estado_vacio(settings: Settings) -> No
     assert "<table" not in tabla
 
 
-def _tabla(cuaderno: widgets.VBox) -> str:
-    """HTML del bloque «Carteras registradas» del cuaderno."""
+def _bloque_tabla(cuaderno: widgets.VBox) -> widgets.VBox:
+    """Bloque «Carteras registradas»: el VBox cuyo primer hijo es su título."""
     return next(
-        str(w.value)
+        w
         for w in _walk(cuaderno)
-        if isinstance(w, widgets.HTML) and "Carteras registradas" in str(w.value)
+        if isinstance(w, widgets.VBox)
+        and w.children
+        and isinstance(w.children[0], widgets.HTML)
+        and "Carteras registradas" in str(w.children[0].value)
     )
+
+
+def _tabla(cuaderno: widgets.VBox) -> str:
+    """HTML visible del bloque «Carteras registradas», con título, filas y estado vacío."""
+    return " ".join(
+        str(w.value) for w in _walk(_bloque_tabla(cuaderno)) if isinstance(w, widgets.HTML)
+    )
+
+
+def _filas_de_cartera(cuaderno: widgets.VBox) -> list[widgets.HBox]:
+    """Filas de cartera de la tabla, sin la cabecera."""
+    return [
+        w
+        for w in _bloque_tabla(cuaderno).children
+        if isinstance(w, widgets.HBox)
+        and "cm-row" in w._dom_classes
+        and "cm-row-head" not in w._dom_classes
+    ]
+
+
+def _copiar_de_fila(cuaderno: widgets.VBox, alias: str) -> widgets.Button:
+    """Botón «Copiar» de la fila cuyo alias se indica."""
+    fila = next(f for f in _filas_de_cartera(cuaderno) if alias in _tabla_de_fila(f))
+    return next(w for w in fila.children if isinstance(w, widgets.Button))
+
+
+def _tabla_de_fila(fila: widgets.HBox) -> str:
+    return " ".join(str(w.value) for w in _walk(fila) if isinstance(w, widgets.HTML))
 
 
 # --- Traducción visual y copia de dirección ---------------------------------------------------
@@ -454,7 +489,7 @@ def test_formulario_sin_desbordamiento_y_etiquetas_alineadas(settings: Settings)
     for descripcion in ("Cartera", "Alias", "Dirección", "Redes", "Tokens"):
         campo = _por_descripcion(cuaderno, descripcion)
         assert campo.style.description_width == "110px", descripcion
-        assert campo.layout.width == "100%", descripcion
+        assert campo.layout.width == "calc(100% - 32px)", descripcion
     tarjeta = theme.CSS.split(".cm-card {", 1)[1].split("}", 1)[0]
     assert "box-sizing: border-box;" in tarjeta
     assert "max-width: 100%;" in tarjeta
@@ -481,25 +516,121 @@ def test_boton_de_baja_con_estilo_propio(settings: Settings) -> None:
     assert confirmar.style.font_weight == "600"
     assert confirmar.layout.display == "none"
     for boton in (guardar, baja, confirmar, copiar):
-        assert boton.layout.min_width == "130px"
-        assert boton.layout.margin == "0 8px 8px 0"
+        assert boton.layout.min_width == "140px"
+        assert boton.layout.margin == "0 12px 8px 0"
 
 
-def test_copiar_solo_junto_al_campo_direccion_y_no_en_la_tabla(settings: Settings) -> None:
-    """«Copiar dirección» comparte fila con «Dirección» y no aparece en la tabla."""
-    _cartera_en_base(settings)
+def test_fila_de_acciones_alineada_con_los_tres_botones(settings: Settings) -> None:
+    """«Guardar», «Dar de baja» y «Confirmar baja» comparten fila con ``ACTION_LAYOUT``."""
     cuaderno = build_wallet_registry(settings)
-    copiar = _boton(cuaderno, "Copiar dirección")
-    direccion = _por_descripcion(cuaderno, "Dirección")
     fila = next(
         w
         for w in _walk(cuaderno)
-        if isinstance(w, widgets.HBox) and any(hijo is copiar for hijo in w.children)
+        if isinstance(w, widgets.HBox) and _boton(cuaderno, "Guardar") in w.children
     )
 
-    assert any(hijo is direccion for hijo in fila.children)
+    assert list(fila.children) == [
+        _boton(cuaderno, "Guardar"),
+        _boton(cuaderno, "Dar de baja"),
+        _boton(cuaderno, "Confirmar baja"),
+    ]
+    assert fila.layout.flex_flow == "row wrap"
+    assert fila.layout.justify_content == "flex-start"
+    assert fila.layout.padding == "8px 0 0 0"
+
+
+def test_copiar_bajo_los_campos_en_fila_propia(settings: Settings) -> None:
+    """«Copiar dirección» va en su propia fila, sin «Dirección», después de «Tokens» y antes de las acciones."""
+    _cartera_en_base(settings)
+    cuaderno = build_wallet_registry(settings)
+    formulario = cuaderno.children[3]
+    copiar = _boton(cuaderno, "Copiar dirección")
+    fila = next(
+        w
+        for w in formulario.children
+        if isinstance(w, widgets.HBox) and any(hijo is copiar for hijo in w.children)
+    )
+    posicion = list(formulario.children).index
+
+    assert not any(hijo is _por_descripcion(cuaderno, "Dirección") for hijo in fila.children)
+    assert posicion(fila) == posicion(_por_descripcion(cuaderno, "Tokens")) + 1
+    assert posicion(fila) + 1 == len(formulario.children) - 1
     assert "Copiar dirección" not in _tabla(cuaderno)
     assert WALLET_A not in _tabla(cuaderno)
+
+
+def test_copia_por_fila_copia_la_direccion_completa_sin_exponerla(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 3: «Copiar» de la fila copia la dirección completa y no la deja en el HTML."""
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_registry, "_copy_text", copiados.append)
+    _cartera_en_base(settings, alias="Fila")
+    cuaderno = build_wallet_registry(settings)
+
+    _copiar_de_fila(cuaderno, "Fila").click()
+
+    assert copiados == [WALLET_A]
+    salida = _salida(cuaderno)
+    assert "cm-banner-ok" in salida
+    assert "Dirección copiada." in salida
+    assert WALLET_A not in salida
+    assert WALLET_A not in _tabla(cuaderno)
+    assert "0x1111…1111" in _tabla(cuaderno)
+
+
+def test_copia_por_fila_con_error_muestra_aviso_saneado(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 5: un fallo en la copia de fila se sanea con ``render_error``."""
+
+    def falla(_texto: str) -> None:
+        raise RuntimeError(f"No se pudo copiar {WALLET_A} con token=secreto-456")
+
+    monkeypatch.setattr(wallet_registry, "_copy_text", falla)
+    _cartera_en_base(settings, alias="Fila")
+    cuaderno = build_wallet_registry(settings)
+
+    _copiar_de_fila(cuaderno, "Fila").click()
+
+    salida = _salida(cuaderno)
+    assert "cm-banner-error" in salida
+    assert "0x1111…1111" in salida
+    assert WALLET_A not in salida
+    assert "secreto-456" not in salida
+
+
+def test_cada_fila_copia_su_propia_direccion_tras_el_alta(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CB-02: tras dar de alta, la tabla se reconstruye y cada «Copiar» apunta a su dirección."""
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_registry, "_copy_text", copiados.append)
+    otra = "0x2222222222222222222222222222222222222222"
+    _cartera_en_base(settings, alias="Primera")
+    cuaderno = build_wallet_registry(settings)
+    _por_descripcion(cuaderno, "Cartera").value = "nueva"
+    _por_descripcion(cuaderno, "Alias").value = "Segunda"
+    _por_descripcion(cuaderno, "Dirección").value = otra
+    _por_descripcion(cuaderno, "Redes").value = (BASE,)
+    _boton(cuaderno, "Guardar").click()
+
+    assert len(_filas_de_cartera(cuaderno)) == 2
+    _copiar_de_fila(cuaderno, "Segunda").click()
+    _copiar_de_fila(cuaderno, "Primera").click()
+
+    assert copiados == [otra, WALLET_A]
+    assert otra not in _tabla(cuaderno)
+
+
+def test_sin_carteras_no_hay_botones_copiar_por_fila(settings: Settings) -> None:
+    """CB-01: sin carteras, el bloque no tiene filas ni botones «Copiar»."""
+    cuaderno = build_wallet_registry(settings)
+
+    assert _filas_de_cartera(cuaderno) == []
+    assert not any(
+        isinstance(w, widgets.Button) and w.description == "Copiar" for w in _walk(cuaderno)
+    )
 
 
 def test_copiar_direccion_con_un_clic(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:

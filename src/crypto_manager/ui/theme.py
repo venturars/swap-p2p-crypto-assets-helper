@@ -83,6 +83,26 @@ CSS = f"""
   max-width: 100%;
   box-sizing: border-box;
 }}
+.cm-card input, .cm-card select, .cm-card textarea {{
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}}
+.cm-row {{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--cm-border);
+}}
+.cm-row-head {{
+  font-weight: 600;
+  color: var(--cm-muted);
+}}
+.cm-cell {{
+  min-width: 0;
+  overflow-wrap: anywhere;
+}}
 .cm-card-title {{
   font-weight: 600;
   font-size: 1.05em;
@@ -176,11 +196,21 @@ _BUTTON_TEXT_COLORS = {
 }
 
 BUTTON_CLASS_DEACTIVATE = "cm-btn-deactivate"
-FIELD_LAYOUT = widgets.Layout(width="100%")
-BUTTON_LAYOUT = widgets.Layout(width="auto", min_width="130px", margin="0 8px 8px 0")
+# El relleno de la tarjeta suma 16 px a cada lado: el campo deja ese margen para no desbordar.
+FIELD_WIDTH = "calc(100% - 32px)"
+FIELD_LAYOUT = widgets.Layout(width=FIELD_WIDTH, max_width=FIELD_WIDTH)
+BUTTON_LAYOUT = widgets.Layout(width="auto", min_width="140px", margin="0 12px 8px 0")
 CONFIRM_LAYOUT = widgets.Layout(
-    display="none", width="auto", min_width="130px", margin="0 8px 8px 0"
+    display="none", width="auto", min_width="140px", margin="0 12px 8px 0"
 )
+ACTION_LAYOUT = widgets.Layout(
+    width="100%",
+    flex_flow="row wrap",
+    justify_content="flex-start",
+    align_items="center",
+    padding="8px 0 0 0",
+)
+CELL_LAYOUT = widgets.Layout(flex="1 1 0", min_width="0")
 
 
 def field_style() -> dict[str, str]:
@@ -254,10 +284,13 @@ def button_style(kind: str = "neutral") -> widgets.ButtonStyle:
 
 __all__ = [
     "BUTTON_CLASS_DEACTIVATE",
+    "ACTION_LAYOUT",
     "BUTTON_LAYOUT",
+    "CELL_LAYOUT",
     "CONFIRM_LAYOUT",
     "CSS",
     "FIELD_LAYOUT",
+    "FIELD_WIDTH",
     "PALETTE",
     "badge",
     "button_style",
