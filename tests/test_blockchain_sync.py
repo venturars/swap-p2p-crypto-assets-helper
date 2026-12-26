@@ -246,6 +246,27 @@ def test_fallo_rpc_guarda_error_saneado_y_reanuda(settings: Settings, session: S
     assert len(_rows(session)) == 2
 
 
+def test_http_error_no_retryable_registra_fallo_saneado(
+    settings: Settings, session: Session
+) -> None:
+    """Un HTTPError 403 del RPC queda como failed con resumen saneado, sin traceback."""
+    from requests import HTTPError, Response
+
+    class ForbiddenRpc(FakeRpc):
+        def get_logs(self, **kwargs: Any) -> list[dict[str, Any]]:
+            response = Response()
+            response.status_code = 403
+            response.url = SECRET_URL
+            raise HTTPError("403 Client Error: Forbidden", response=response)
+
+    result = sync_chain(session, _cfg(settings), ForbiddenRpc(), BASE)  # type: ignore[arg-type]
+    assert result.status == "failed"
+    assert result.error_summary is not None
+    assert result.error_summary.startswith("HTTPError:")
+    assert "SECRETKEY" not in result.error_summary
+    assert _history(session)[-1].status == "failed"
+
+
 def test_transferencia_interna_no_cambia_saldo(settings: Settings, session: Session) -> None:
     """A→B interno se guarda una vez como outgoing y no altera el saldo; el externo sí."""
     logs = [

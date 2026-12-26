@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
+from requests import HTTPError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -354,12 +355,12 @@ def sync_chain(session: Session, settings: Settings, rpc: RpcClient, chain_id: i
 
     try:
         latest = rpc.block_number()
-    except (RuntimeError, ValueError) as exc:
+    except (RuntimeError, ValueError, HTTPError) as exc:
         return _record_failure(session, rpc, network.name, None, exc, date_label)
 
     try:
         start_block = resolve_start_block(session, rpc, chain_id, start_date)
-    except RuntimeError as exc:
+    except (RuntimeError, HTTPError) as exc:
         return _record_failure(session, rpc, network.name, None, exc, date_label)
 
     resume = _resume_block(session, network.name)
@@ -398,7 +399,7 @@ def sync_chain(session: Session, settings: Settings, rpc: RpcClient, chain_id: i
                 "last_completed_block": high,
             }
             session.flush()
-    except (RuntimeError, ValueError) as exc:
+    except (RuntimeError, ValueError, HTTPError) as exc:
         row.status = "failed"
         row.end_block = last_completed
         row.records_inserted = inserted_total
