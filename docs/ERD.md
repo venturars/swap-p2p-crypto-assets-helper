@@ -430,7 +430,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 - Check: `address_lowercase (address = lower(address))`.
 - Índice: `ix_wallets_blocked_until (blocked_until)`.
 - Las redes y los tokens seguidos viven en `wallet_networks` y `wallet_tokens`; una cartera nueva en una red o con un token nuevo no requiere migración.
-- `is_active` es `false` tras la baja confirmada; `blocked_until` fija el fin del bloqueo (RF-18), calculado como el 31 de diciembre del sexto año natural posterior al año de la baja. La cartera dada de baja no se borra hasta la purga de RF-21.
+- `is_active` es `false` tras la baja confirmada; `blocked_until` fija el fin del bloqueo (RF-18), calculado como el 31 de diciembre del sexto año natural posterior al año de la baja. Es un criterio prudencial de la persona: cuatro años de obligación legal y dos de margen, sin invocar RGPD 6.1.c ni 17.3.b como obligación (CL-05). La cartera dada de baja no se borra hasta la purga de RF-21.
 
 ### 9a. `wallet_networks`
 

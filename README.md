@@ -25,6 +25,8 @@ uv run python -m crypto_manager.ui.launcher
 3. Aplica las migraciones pendientes: `uv run alembic upgrade head`, que ejecuta `f3a8c1d5e902` (fusión de carteras; la migración no lee `.env`).
 4. Solo entonces, arranca el lanzador. Al construir el tablero (`build_dashboard`), `WalletService.register_default_wallets` siembra desde `.env` las carteras que aún no existen; el cuaderno `wallet_registry` no siembra.
 
+Mientras la base no esté sellada y migrada, `ensure_schema` (RF-22) no crea ni altera tablas: si tiene tablas y no tiene `alembic_version`, falla con `SchemaError` de código `BASE_SIN_VERSION`; si su versión no es la cabeza `f3a8c1d5e902`, falla con `BASE_SIN_MIGRAR`. Así el lanzador y los cuadernos no pueden crear `wallet_networks` ni `wallet_tokens` antes de la migración. Una base vacía recibe el esquema y se sella con la cabeza.
+
 Las pruebas usan bases temporales y nunca tocan `data/app.db`.
 
 El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab y abre el cuaderno principal de esa carpeta **solo en `127.0.0.1`**. Lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador.
@@ -63,10 +65,10 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 - **Operaciones y efectivo**: alta, filtros, corrección auditada (`before`/`after`), importes `Decimal`, saldo de caja.
 - **Documentos**: subida validada (extensión, tamaño, cabecera mágica), SHA-256, nombre interno único, vista previa/descarga, baja con confirmación explícita.
 - **Banca**: `EnableBankingProvider` de solo lectura con JWT RS256, paginación, idempotencia por huella y `audit_log`; contrato `BankProvider` preparado para otros proveedores.
-- **Carteras**: dos direcciones propias sembradas desde `.env` en Base y Polygon PoS y gestionables en `wallet_registry.ipynb` (alias, redes y tokens seguidos; baja con bloqueo de seis años y purga explícita). La sincronización lee en solo lectura los eventos `Transfer` de USDC desde `CHAIN_SYNC_START_DATE`, de forma histórica e incremental, con puntos de control confirmados por lote y por red, y los cuadernos muestran los datos reales. Una cartera puede sincronizarse por separado desde el bloque 0, con su propio punto de control. Un envío entre carteras propias se guarda una sola vez y no altera los saldos. No firma ni envía transacciones.
+- **Carteras**: dos direcciones propias sembradas desde `.env` en Base y Polygon PoS y gestionables en `wallet_registry.ipynb` (alias, redes y tokens seguidos; baja con bloqueo hasta el sexto año natural posterior, criterio prudencial de cuatro años legales y dos de margen, sin invocar RGPD 6.1.c ni 17.3.b como obligación, y purga explícita). La sincronización lee en solo lectura los eventos `Transfer` de USDC desde `CHAIN_SYNC_START_DATE`, de forma histórica e incremental, con puntos de control confirmados por lote y por red, y los cuadernos muestran los datos reales. Una cartera puede sincronizarse por separado desde el bloque 0, con su propio punto de control. Un envío entre carteras propias se guarda una sola vez y no altera los saldos. No firma ni envía transacciones.
 - **Valoración**: tipo EUR/USD de Frankfurter (BCE) cacheado con fecha y fuente, comisión global 2,5 % o individual por operación, cálculo exacto en `Decimal`.
 - **Respaldos y exportación**: copia ZIP verificada por manifiesto SHA-256 de BD y documentos, restauración con confirmación, exportación CSV/XLSX.
-- **Calidad**: 352 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
+- **Calidad**: 360 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
 
 El estado detallado por fase está en [docs/status.md](docs/status.md).
 
@@ -76,7 +78,7 @@ El estado detallado por fase está en [docs/status.md](docs/status.md).
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 352 tests
+uv run pytest                  # 360 tests
 uv run alembic upgrade head    # 5 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```
