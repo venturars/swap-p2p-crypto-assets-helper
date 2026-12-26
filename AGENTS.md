@@ -31,7 +31,7 @@ La verificación de fronteras de capas vive en `docs/ARCHITECTURE.md` (`uv run l
 
 ## Cómo se trabaja
 
-Las fases se ejecutan en orden y cada una entrega un resultado verificable antes de pasar a la siguiente. El código se organiza en `src/crypto_manager/` con cadena UI → servicios/repositorios → modelos/base de datos e integraciones aisladas (`banking/`, `blockchain/`), con `src/crypto_manager/ui/dashboard.ipynb` como raíz de composición. Además, `src/crypto_manager/ui/wallet_explorer.ipynb` es un cuaderno de consulta por cartera sobre la base local: su carga solo lee la base, y su botón «Sincronizar cartera» consulta el RPC de la red de la cartera seleccionada y guarda sus movimientos. La raíz de composición de las operaciones sigue siendo el tablero. Los datos reales y `.env` permanecen en local y no se versionan. JupyterLab se arranca solo en `127.0.0.1` con token o contraseña.
+Las fases se ejecutan en orden y cada una entrega un resultado verificable antes de pasar a la siguiente. El código se organiza en `src/crypto_manager/` con cadena UI → servicios/repositorios → modelos/base de datos e integraciones aisladas (`banking/`, `blockchain/`), con los cuadernos de `src/crypto_manager/ui/` como raíz de composición. Los cuadernos son la interfaz interactiva: delegan el cálculo en los servicios, no acceden a modelos ORM ni a Web3, y desde ellos se pueden lanzar sincronizaciones de solo lectura contra los RPC configurados, sin firma ni envío de transacciones. Los datos reales y `.env` permanecen en local y no se versionan. JupyterLab se arranca solo en `127.0.0.1` con token o contraseña.
 
 ## Idioma
 

@@ -18,9 +18,11 @@ uv run alembic upgrade head
 uv run python -m crypto_manager.ui.launcher
 ```
 
-El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab (abre directamente `dashboard.ipynb`) **solo en `127.0.0.1`**, lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador. El tablero de trabajo es `src/crypto_manager/ui/dashboard.ipynb`. El cuaderno de consulta por cartera es `src/crypto_manager/ui/wallet_explorer.ipynb`: muestra una cartera propia cada vez, con saldos y estadísticas calculados solo con datos ya sincronizados en la base local. Su carga no consulta la red. Solo el botón «Sincronizar cartera» consulta el RPC de lectura de la red de la cartera seleccionada: lee los eventos `Transfer` de USDC desde el bloque 0 y guarda solo los que afectan a esa cartera. No pide credenciales, no envía transacciones y no cambia los puntos de control de la red ni el estado que muestra el tablero.
+El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab y abre el cuaderno principal de esa carpeta **solo en `127.0.0.1`**. Lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador.
 
-La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, fuera del control de versiones y con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado y hoy no activa ninguna tarea; la sincronización on-chain se lanza desde la pestaña Wallets.
+Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva, hecha con JupyterLab e ipywidgets sobre ese servidor local con token. Delegan el cálculo en los servicios: no acceden directamente a modelos ORM ni a Web3, no piden credenciales ni claves privadas y presentan datos reales de la base local. Desde ellos se pueden lanzar sincronizaciones de solo lectura contra los RPC configurados, con puntos de control propios y sin envío de transacciones. Esta descripción sigue siendo válida aunque se añada, renombre o divida un cuaderno.
+
+La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, fuera del control de versiones y con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado y hoy no activa ninguna tarea; la sincronización on-chain se lanza desde los cuadernos.
 
 ## Configuración en `.env`
 
@@ -43,7 +45,7 @@ La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` 
 1. Crea cuenta en <https://enablebanking.com/cp> y registra una aplicación `PRODUCTION` subiendo un certificado propio (`openssl genrsa -out private.key 4096` y `openssl req -new -x509 -days 365 -key private.key -out public.crt ...`). Guarda `private.key` fuera del repositorio.
 2. Activa la aplicación en modo restringido con *Activate by linking accounts* vinculando tu cuenta Revolut ES.
 3. Añade a `.env`: `ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY_PATH=/ruta/absoluta/private.key` y `ENABLEBANKING_REDIRECT_URL=http://127.0.0.1:8888/`.
-4. En la pestaña **Banca** del cuaderno: *Iniciar autorización* abre la URL SCA; tras autorizar, pega el `code` del retorno y pulsa *Completar y sincronizar*.
+4. Desde los cuadernos de `src/crypto_manager/ui/`, lanza el flujo de autorización: se abre la URL SCA; tras autorizar, se introduce el `code` que devuelve la redirección y se completa la sincronización.
 
 Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo plano por cuenta y endpoint cada 24 h y, pasada la ventana inicial de consentimiento, Revolut limita el historial a 90 días. Para años anteriores, sincroniza justo tras renovar el consentimiento o conserva los extractos exportados como respaldo.
 
@@ -52,7 +54,7 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 - **Operaciones y efectivo**: alta, filtros, corrección auditada (`before`/`after`), importes `Decimal`, saldo de caja.
 - **Documentos**: subida validada (extensión, tamaño, cabecera mágica), SHA-256, nombre interno único, vista previa/descarga, baja con confirmación explícita.
 - **Banca**: `EnableBankingProvider` de solo lectura con JWT RS256, paginación, idempotencia por huella y `audit_log`; contrato `BankProvider` preparado para otros proveedores.
-- **Carteras**: dos direcciones propias registradas en Base y Polygon PoS, configurables en `.env`. La sincronización lee en solo lectura los eventos `Transfer` de USDC desde `CHAIN_SYNC_START_DATE`, de forma histórica e incremental, con puntos de control confirmados por lote y por red, y la pestaña Wallets con datos reales. El explorador de carteras sincroniza una cartera sola desde el bloque 0, con su propio punto de control. Un envío entre carteras propias se guarda una sola vez y no altera los saldos. No firma ni envía transacciones.
+- **Carteras**: dos direcciones propias registradas en Base y Polygon PoS, configurables en `.env`. La sincronización lee en solo lectura los eventos `Transfer` de USDC desde `CHAIN_SYNC_START_DATE`, de forma histórica e incremental, con puntos de control confirmados por lote y por red, y los cuadernos muestran los datos reales. Una cartera puede sincronizarse por separado desde el bloque 0, con su propio punto de control. Un envío entre carteras propias se guarda una sola vez y no altera los saldos. No firma ni envía transacciones.
 - **Valoración**: tipo EUR/USD de Frankfurter (BCE) cacheado con fecha y fuente, comisión global 2,5 % o individual por operación, cálculo exacto en `Decimal`.
 - **Respaldos y exportación**: copia ZIP verificada por manifiesto SHA-256 de BD y documentos, restauración con confirmación, exportación CSV/XLSX.
 - **Calidad**: 271 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
