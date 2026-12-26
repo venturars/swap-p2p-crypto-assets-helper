@@ -14,6 +14,7 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from crypto_manager.config.constants import DISPLAY_TZ
+from crypto_manager.config.plan_lifecycle import project_root
 from crypto_manager.models.types import as_utc
 
 
@@ -21,7 +22,7 @@ class Settings(BaseSettings):
     """Configuración del entorno local; no imprime ni registra valores sensibles."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=project_root() / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )

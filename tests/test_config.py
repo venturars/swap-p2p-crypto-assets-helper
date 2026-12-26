@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -47,6 +47,18 @@ def test_env_example_existe_y_no_contiene_secretos() -> None:
         r"\b(ghp_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{10,})", content
     )
     assert not re.search(r"\b0x[a-fA-F0-9]{64}\b", content)
+
+
+def test_env_file_absoluto_no_depende_del_cwd_del_tablero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env_file = Path(Settings.model_config["env_file"])
+    assert env_file.is_absolute()
+    assert env_file == REPO_ROOT / ".env"
+    custom_env = tmp_path / ".env"
+    custom_env.write_text("CHAIN_SYNC_START_DATE=2026-02-01\n", encoding="utf-8")
+    monkeypatch.chdir(REPO_ROOT / "src" / "crypto_manager" / "ui")
+    assert Settings(_env_file=custom_env).sync_start_date() == date(2026, 2, 1)
 
 
 def test_allowed_extensions_normaliza(settings: Settings) -> None:
