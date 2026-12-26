@@ -27,7 +27,7 @@ from crypto_manager.models import AuditLog, Wallet
 from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.schemas import WalletCreate
 from crypto_manager.operations.wallets import WalletRegistryService
-from crypto_manager.ui import wallet_registry
+from crypto_manager.ui import theme, wallet_registry
 from crypto_manager.ui.wallet_registry import (
     build_wallet_registry,
     render_error,
@@ -335,3 +335,103 @@ def test_los_widgets_son_del_tipo_esperado(settings: Settings) -> None:
     assert isinstance(_por_descripcion(cuaderno, "Dirección"), widgets.Text)
     assert isinstance(_por_descripcion(cuaderno, "Redes"), widgets.SelectMultiple)
     assert isinstance(_por_descripcion(cuaderno, "Tokens"), widgets.SelectMultiple)
+
+
+# --- Presentación con el tema visual (Escenarios 1 a 4 y CB-01) ------------------------------
+
+
+def _cartera_con_nombres_largos(settings: Settings) -> int:
+    """Cartera con alias y redes del catálogo, para comprobar el ancho y los distintivos."""
+    alias = "Cartera con un nombre bastante largo para la tabla y el selector"
+    engine = ensure_schema(settings.database_url)
+    with Session(engine) as session:
+        creada = WalletRegistryService(session).register_wallet(
+            WalletCreate(
+                alias=alias,
+                address=WALLET_A,
+                chain_ids=[BASE],
+                tokens=[{"chain_id": BASE, "contract_address": CONTRACT_BASE}],
+            )
+        )
+        session.commit()
+    engine.dispose()
+    return int(creada["id"])
+
+
+def test_presentacion_en_bloques_con_estilo_y_tabla(settings: Settings) -> None:
+    """Escenario 1: el primer hijo lleva el estilo, aparecen los dos bloques y la tabla es cm-table."""
+    _cartera_en_base(settings)
+    cuaderno = build_wallet_registry(settings)
+
+    assert isinstance(cuaderno.children[0], widgets.HTML)
+    assert cuaderno.children[0].value.startswith("<style>")
+    textos = " ".join(w.value for w in _walk(cuaderno) if isinstance(w, widgets.HTML))
+    assert "Carteras registradas" in textos
+    assert "Datos de la cartera" in textos
+    assert 'class="cm-table"' in textos
+
+
+def test_campos_a_ancho_completo_y_sin_recortes(settings: Settings) -> None:
+    """Escenario 2: selector, alias, dirección, redes y tokens ocupan el 100 % y el CSS no recorta."""
+    _cartera_con_nombres_largos(settings)
+    cuaderno = build_wallet_registry(settings)
+
+    for descripcion in ("Cartera", "Alias", "Dirección", "Redes", "Tokens"):
+        assert _por_descripcion(cuaderno, descripcion).layout.width == "100%", descripcion
+    assert "text-overflow" not in theme.CSS
+    assert "ellipsis" not in theme.CSS
+
+
+def test_direccion_monoespaciada_en_tabla_y_campo(settings: Settings) -> None:
+    """Escenario 3: la dirección abreviada va en un span cm-mono y el campo lleva la misma clase."""
+    _cartera_en_base(settings)
+    cuaderno = build_wallet_registry(settings)
+
+    assert '<span class="cm-mono">0x1111…1111</span>' in _tabla(cuaderno)
+    assert "cm-mono" in _por_descripcion(cuaderno, "Dirección")._dom_classes
+    assert "cm-badge" in _tabla(cuaderno)
+    assert "cm-badge-token" in _tabla(cuaderno)
+    assert "USDC_BASE" in _tabla(cuaderno)
+
+
+def test_avisos_por_tipo_conservan_el_texto(settings: Settings) -> None:
+    """Escenario 4: éxito en verde, error en rojo y baja pendiente en ámbar, con el mismo texto."""
+    cuaderno = build_wallet_registry(settings)
+    _por_descripcion(cuaderno, "Alias").value = "Alta con aviso"
+    _por_descripcion(cuaderno, "Dirección").value = WALLET_A
+    _por_descripcion(cuaderno, "Redes").value = (BASE,)
+    _boton(cuaderno, "Guardar").click()
+    assert "cm-banner-ok" in _salida(cuaderno)
+    assert "dada de alta" in _salida(cuaderno)
+
+    _por_descripcion(cuaderno, "Cartera").value = "nueva"
+    _por_descripcion(cuaderno, "Alias").value = "Repetida"
+    _boton(cuaderno, "Guardar").click()
+    assert "cm-banner-error" in _salida(cuaderno)
+    assert "Error" in _salida(cuaderno)
+
+    _por_descripcion(cuaderno, "Cartera").value = _por_descripcion(cuaderno, "Cartera").options[1][
+        1
+    ]
+    _boton(cuaderno, "Dar de baja").click()
+    assert "cm-banner-warning" in _salida(cuaderno)
+    assert "Pulse «Confirmar baja» para dar de baja la cartera." in _salida(cuaderno)
+
+
+def test_sin_carteras_la_tabla_muestra_el_estado_vacio(settings: Settings) -> None:
+    """CB-01: sin carteras, la tabla es un estado vacío con el mismo aviso de texto de hoy."""
+    cuaderno = build_wallet_registry(settings)
+
+    tabla = _tabla(cuaderno)
+    assert 'class="cm-empty"' in tabla
+    assert "No hay carteras activas registradas." in tabla
+    assert "<table" not in tabla
+
+
+def _tabla(cuaderno: widgets.VBox) -> str:
+    """HTML del bloque «Carteras registradas» del cuaderno."""
+    return next(
+        str(w.value)
+        for w in _walk(cuaderno)
+        if isinstance(w, widgets.HTML) and "Carteras registradas" in str(w.value)
+    )

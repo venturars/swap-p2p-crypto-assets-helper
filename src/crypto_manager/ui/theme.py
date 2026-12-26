@@ -1,0 +1,230 @@
+"""Sistema visual compartido de los cuadernos: paleta, estilos CSS y helpers de presentación.
+
+Estilo claro con tarjetas: fondo blanco, bordes gris claro, acento azul sobrio, avisos verde,
+ámbar y rojo, y monoespaciada para direcciones y contratos. El CSS se inyecta desde Python con
+``style_tag``, porque ``ipywidgets.Layout`` no expone fondo ni radio de borde, y así cada
+cuaderno conserva una única celda de arranque.
+
+Este módulo no tiene lógica de negocio ni importa modelos, RPC, banca ni Web3. Todo valor que
+recibe pasa por ``html.escape``, salvo ``table_html``, que espera celdas ya escapadas.
+"""
+
+from __future__ import annotations
+
+import html
+
+import ipywidgets as widgets
+
+PALETTE: dict[str, str] = {
+    "background": "#ffffff",
+    "border": "#d0d7de",
+    "accent": "#1f6feb",
+    "ok": "#1a7f37",
+    "warning": "#9a6700",
+    "error": "#b42318",
+    "text": "#1f2328",
+    "muted": "#57606a",
+    "row_alt": "#f6f8fa",
+    "badge_network": "#ddf4ff",
+    "badge_token": "#fbefff",
+}
+
+_MONO_FAMILY = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+_SANS_FAMILY = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+
+CSS = f"""
+:root {{
+  --cm-background: {PALETTE["background"]};
+  --cm-border: {PALETTE["border"]};
+  --cm-accent: {PALETTE["accent"]};
+  --cm-ok: {PALETTE["ok"]};
+  --cm-warning: {PALETTE["warning"]};
+  --cm-error: {PALETTE["error"]};
+  --cm-text: {PALETTE["text"]};
+  --cm-muted: {PALETTE["muted"]};
+  --cm-row-alt: {PALETTE["row_alt"]};
+}}
+.cm-root {{
+  font-family: {_SANS_FAMILY};
+  color: var(--cm-text);
+  background: var(--cm-background);
+}}
+.cm-header {{
+  border-bottom: 2px solid var(--cm-accent);
+  padding: 8px 0 6px 0;
+  margin-bottom: 12px;
+}}
+.cm-header h3 {{
+  margin: 0;
+  color: var(--cm-text);
+}}
+.cm-header p {{
+  margin: 4px 0 0 0;
+  color: var(--cm-muted);
+}}
+.cm-card {{
+  background: var(--cm-background);
+  border: 1px solid var(--cm-border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 0 0 12px 0;
+}}
+.cm-card-title {{
+  font-weight: 600;
+  font-size: 1.05em;
+  margin-bottom: 8px;
+  color: var(--cm-text);
+}}
+.cm-table {{
+  border-collapse: collapse;
+  width: 100%;
+}}
+.cm-table th {{
+  text-align: left;
+  color: var(--cm-muted);
+  font-weight: 600;
+  border-bottom: 1px solid var(--cm-border);
+  padding: 6px 8px;
+}}
+.cm-table td {{
+  border-bottom: 1px solid var(--cm-border);
+  padding: 6px 8px;
+  vertical-align: top;
+}}
+.cm-row-alt {{
+  background: var(--cm-row-alt);
+}}
+.cm-badge, .cm-badge-token {{
+  display: inline-block;
+  border-radius: 12px;
+  padding: 1px 8px;
+  margin-right: 4px;
+  font-size: 0.9em;
+  color: var(--cm-text);
+  border: 1px solid var(--cm-border);
+}}
+.cm-badge {{
+  background: {PALETTE["badge_network"]};
+}}
+.cm-badge-token {{
+  background: {PALETTE["badge_token"]};
+}}
+.cm-banner-ok, .cm-banner-error, .cm-banner-warning {{
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 8px 0;
+  border-left: 4px solid;
+}}
+.cm-banner-ok {{
+  border-color: var(--cm-ok);
+  color: var(--cm-ok);
+  background: #f0fff4;
+}}
+.cm-banner-error {{
+  border-color: var(--cm-error);
+  color: var(--cm-error);
+  background: #fff5f5;
+}}
+.cm-banner-warning {{
+  border-color: var(--cm-warning);
+  color: var(--cm-warning);
+  background: #fffbea;
+}}
+.cm-empty {{
+  color: var(--cm-muted);
+  font-style: italic;
+  padding: 8px 0;
+}}
+.cm-mono {{
+  font-family: {_MONO_FAMILY};
+  font-size: 0.92em;
+}}
+"""
+
+_BANNER_CLASSES = {"ok": "cm-banner-ok", "error": "cm-banner-error", "warning": "cm-banner-warning"}
+_BADGE_CLASSES = {"network": "cm-badge", "token": "cm-badge-token"}
+_BUTTON_COLORS = {
+    "primary": PALETTE["accent"],
+    "danger": PALETTE["error"],
+    "neutral": PALETTE["muted"],
+}
+
+FIELD_LAYOUT = widgets.Layout(width="100%")
+BUTTON_LAYOUT = widgets.Layout(width="auto", margin="0 8px 8px 0")
+
+
+def style_tag() -> widgets.HTML:
+    """Bloque ``<style>`` con el CSS del tema; debe ser el primer hijo del cuaderno."""
+    return widgets.HTML(value=f"<style>{CSS}</style>")
+
+
+def header(title: str, subtitle: str = "") -> str:
+    """Cabecera de sección con título y subtítulo opcional, ambos escapados."""
+    sub = f"<p>{html.escape(subtitle)}</p>" if subtitle else ""
+    return f'<div class="cm-header"><h3>{html.escape(title)}</h3>{sub}</div>'
+
+
+def section_card(title: str, body_html: str) -> str:
+    """Tarjeta con título escapado y contenido HTML que ya viene escapado por el llamador."""
+    return (
+        f'<div class="cm-card"><div class="cm-card-title">{html.escape(title)}</div>'
+        f"{body_html}</div>"
+    )
+
+
+def table_html(headers: list[str], rows_html: list[str]) -> str:
+    """Tabla con cabeceras escapadas y filas alternas; cada fila ya viene escapada."""
+    head = "".join(f"<th>{html.escape(h)}</th>" for h in headers)
+    body = "".join(
+        f'<tr class="cm-row-alt">{row}</tr>' if index % 2 else f"<tr>{row}</tr>"
+        for index, row in enumerate(rows_html)
+    )
+    return f'<table class="cm-table"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
+
+
+def badge(text: str, kind: str = "network") -> str:
+    """Distintivo de red o de token; el texto se escapa."""
+    if kind not in _BADGE_CLASSES:
+        raise ValueError(f"Tipo de distintivo no soportado: {kind}")
+    return f'<span class="{_BADGE_CLASSES[kind]}">{html.escape(text)}</span>'
+
+
+def mono(text: str) -> str:
+    """Texto monoespaciado para direcciones y contratos; se escapa."""
+    return f'<span class="cm-mono">{html.escape(text)}</span>'
+
+
+def status_banner(message: str, kind: str) -> str:
+    """Banner de estado: ``ok``, ``error`` o ``warning``; el mensaje se escapa."""
+    if kind not in _BANNER_CLASSES:
+        raise ValueError(f"Tipo de aviso no soportado: {kind}")
+    return f'<div class="{_BANNER_CLASSES[kind]}">{html.escape(message)}</div>'
+
+
+def empty_state(message: str) -> str:
+    """Estado vacío con un mensaje escapado."""
+    return f'<div class="cm-empty">{html.escape(message)}</div>'
+
+
+def button_style(kind: str = "neutral") -> widgets.ButtonStyle:
+    """Estilo de botón por intención: ``primary``, ``danger`` o ``neutral``."""
+    if kind not in _BUTTON_COLORS:
+        raise ValueError(f"Tipo de botón no soportado: {kind}")
+    return widgets.ButtonStyle(button_color=_BUTTON_COLORS[kind])
+
+
+__all__ = [
+    "BUTTON_LAYOUT",
+    "CSS",
+    "FIELD_LAYOUT",
+    "PALETTE",
+    "badge",
+    "button_style",
+    "empty_state",
+    "header",
+    "mono",
+    "section_card",
+    "status_banner",
+    "style_tag",
+    "table_html",
+]

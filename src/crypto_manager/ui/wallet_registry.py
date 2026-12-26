@@ -19,8 +19,27 @@ from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.schemas import WalletCreate, WalletEdit, WalletToken
 from crypto_manager.operations.wallets import WalletRegistryService
+from crypto_manager.ui.theme import (
+    BUTTON_LAYOUT,
+    FIELD_LAYOUT,
+    badge,
+    button_style,
+    empty_state,
+    header,
+    mono,
+    section_card,
+    status_banner,
+    style_tag,
+    table_html,
+)
 
 NEW_WALLET = "nueva"
+REGISTERED_TITLE = "Carteras registradas"
+FORM_TITLE = "Datos de la cartera"
+PENDING_DEACTIVATION = (
+    "Pulse «Confirmar baja» para dar de baja la cartera. "
+    "Sus datos quedan bloqueados por el plazo legal."
+)
 _ADDRESS_PATTERN = re.compile(r"0x[0-9a-fA-F]{40}")
 
 
@@ -48,28 +67,30 @@ def _token_key(chain_id: int, contract_address: str) -> str:
 
 
 def render_wallet_table(wallets: list[dict[str, Any]]) -> str:
-    """Tabla HTML de las carteras activas: alias, redes, dirección abreviada y tokens."""
+    """Tabla de las carteras activas: alias, distintivos de redes, dirección abreviada y tokens.
+
+    Sin carteras muestra el estado vacío con el mismo aviso de siempre.
+    """
     if not wallets:
-        return "<p>No hay carteras activas registradas.</p>"
-    rows = "".join(
-        "<tr>"
+        return empty_state("No hay carteras activas registradas.")
+    rows = [
         f"<td>{_esc(w['alias'])}</td>"
-        f"<td>{_esc(', '.join(n['name'] for n in w['networks']) or '—')}</td>"
-        f"<td>{_esc(_abbrev(w['display_address']))}</td>"
-        f"<td>{_esc(', '.join(t['asset_code'] or '—' for t in w['tokens']) or '—')}</td>"
-        "</tr>"
+        f"<td>{''.join(badge(n['name'], 'network') for n in w['networks']) or '—'}</td>"
+        f"<td>{mono(_abbrev(w['display_address']))}</td>"
+        f"<td>{''.join(badge(t['asset_code'] or '—', 'token') for t in w['tokens']) or '—'}</td>"
         for w in wallets
-    )
-    return (
-        "<table><thead><tr><th>Alias</th><th>Redes</th><th>Dirección</th>"
-        f"<th>Tokens</th></tr></thead><tbody>{rows}</tbody></table>"
-    )
+    ]
+    return table_html(["Alias", "Redes", "Dirección", "Tokens"], rows)
+
+
+def _registered_card(wallets: list[dict[str, Any]]) -> str:
+    """Bloque «Carteras registradas» con la tabla o el estado vacío."""
+    return section_card(REGISTERED_TITLE, render_wallet_table(wallets))
 
 
 def render_result(message: str, ok: bool) -> str:
-    """Mensaje de resultado de una acción, escapado."""
-    style = "color:#1a7f37" if ok else "color:#b42318"
-    return f"<p style='{style}'><strong>{_esc(message)}</strong></p>"
+    """Resultado de una acción en un banner verde o rojo, con el mensaje escapado."""
+    return status_banner(message, "ok" if ok else "error")
 
 
 def render_error(exc: Exception) -> str:
@@ -115,22 +136,33 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
         options=_selector_options(wallets),
         value=wallets[0]["id"] if wallets else NEW_WALLET,
         description="Cartera",
+        layout=FIELD_LAYOUT,
     )
-    alias = widgets.Text(description="Alias", placeholder="Nombre de la cartera")
-    address = widgets.Text(description="Dirección", placeholder="0x…")
+    alias = widgets.Text(
+        description="Alias", placeholder="Nombre de la cartera", layout=FIELD_LAYOUT
+    )
+    address = widgets.Text(description="Dirección", placeholder="0x…", layout=FIELD_LAYOUT)
+    address.add_class("cm-mono")
     networks = widgets.SelectMultiple(
         options=[(n["name"], n["chain_id"]) for n in catalog["networks"]],
         description="Redes",
         rows=len(catalog["networks"]) or 1,
+        layout=FIELD_LAYOUT,
     )
-    tokens = widgets.SelectMultiple(options=[], description="Tokens", rows=4)
-    save_button = widgets.Button(description="Guardar", button_style="primary")
-    deactivate_button = widgets.Button(description="Dar de baja", button_style="warning")
+    tokens = widgets.SelectMultiple(options=[], description="Tokens", rows=4, layout=FIELD_LAYOUT)
+    save_button = widgets.Button(
+        description="Guardar", style=button_style("primary"), layout=BUTTON_LAYOUT
+    )
+    deactivate_button = widgets.Button(
+        description="Dar de baja", style=button_style("neutral"), layout=BUTTON_LAYOUT
+    )
     confirm_button = widgets.Button(
-        description="Confirmar baja", button_style="danger", layout={"display": "none"}
+        description="Confirmar baja",
+        style=button_style("danger"),
+        layout=widgets.Layout(display="none", width="auto", margin="0 8px 8px 0"),
     )
     out = widgets.HTML(value="")
-    table = widgets.HTML(value=render_wallet_table(wallets))
+    table = widgets.HTML(value=_registered_card(wallets))
 
     def _current_wallet() -> dict[str, Any] | None:
         for wallet in wallet_list["items"]:
@@ -201,7 +233,7 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
             selector.value = selected
         finally:
             loading["active"] = False
-        table.value = render_wallet_table(items)
+        table.value = _registered_card(items)
         _fill_form(_current_wallet())
 
     def _on_selector(change: dict[str, Any]) -> None:
@@ -244,11 +276,7 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
 
     def _on_deactivate(_: Any) -> None:
         confirm_button.layout.display = ""
-        out.value = render_result(
-            "Pulse «Confirmar baja» para dar de baja la cartera. "
-            "Sus datos quedan bloqueados por el plazo legal.",
-            ok=False,
-        )
+        out.value = status_banner(PENDING_DEACTIVATION, "warning")
 
     def _on_confirm(_: Any) -> None:
         wallet_id = selector.value
@@ -272,16 +300,32 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
     confirm_button.on_click(_on_confirm)
     _fill_form(_current_wallet())
 
-    return widgets.VBox(
+    form_title = widgets.HTML(value=f'<div class="cm-card-title">{_esc(FORM_TITLE)}</div>')
+    form = widgets.VBox(
         [
-            widgets.HTML(value="<h3>Registro de carteras</h3>"),
-            table,
+            form_title,
             selector,
             alias,
             address,
             networks,
             tokens,
             widgets.HBox([save_button, deactivate_button, confirm_button]),
+        ],
+        layout={"padding": "0"},
+    )
+    form.add_class("cm-card")
+
+    return widgets.VBox(
+        [
+            style_tag(),
+            widgets.HTML(
+                value=header(
+                    "Registro de carteras",
+                    "Alta, edición y baja de carteras propias. Solo lee y escribe la base local.",
+                )
+            ),
+            table,
+            form,
             out,
         ],
         layout={"padding": "8px"},
