@@ -225,3 +225,74 @@ def test_restore_rechaza_zip_manipulado_sin_destruir_datos(
     assert session.get(Operation, op.id) is not None
     assert session.get(Document, doc.id) is not None
     assert (settings.documents_dir / doc.internal_filename).read_bytes() == PDF_BYTES
+
+
+def test_exportaciones_no_incluyen_contrapartes_onchain(
+    services: SimpleNamespace, session: Session, tmp_path: Path
+) -> None:
+    """RNF-08: direcciones de contraparte y raw_payload on-chain quedan fuera de CSV y XLSX."""
+    from datetime import datetime
+
+    from crypto_manager.models import Asset, BlockchainTransaction, Token, Wallet
+
+    _seed_data(services, session)
+    counterparty = "0x9999999999999999999999999999999999999999"
+    asset = Asset(code="USDC_BASE", name="USDC Base", asset_type="crypto", decimals=6)
+    token = Token(
+        chain_id=8453,
+        contract_address="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        original_address="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        symbol="USDC",
+        decimals=6,
+        is_native_issuance=True,
+    )
+    wallet = Wallet(
+        address="0x1111111111111111111111111111111111111111",
+        display_address="0x1111...1111",
+        chain_id=8453,
+        network="base",
+        is_own_wallet=True,
+    )
+    session.add_all([asset, token, wallet])
+    session.flush()
+    token.asset_id = asset.id
+    session.add(
+        BlockchainTransaction(
+            chain_id=8453,
+            tx_hash="0x" + "c" * 64,
+            log_index=0,
+            block_number=42,
+            block_timestamp=datetime(2026, 6, 10, 9, 0, tzinfo=UTC),
+            token_id=token.id,
+            asset_id=asset.id,
+            wallet_id=wallet.id,
+            direction="incoming",
+            from_address=counterparty,
+            to_address=wallet.address,
+            amount=Decimal("1.5"),
+            raw_payload={"address": counterparty, "data": "0x16e360"},
+        )
+    )
+    session.commit()
+
+    exporters = [export_operations, export_cash_movements, export_documents_inventory]
+    for fmt in ("csv", "xlsx"):
+        for index, exporter in enumerate(exporters):
+            path = tmp_path / f"salida-{index}.{fmt}"
+            exporter(session, path, fmt)
+            if fmt == "csv":
+                content = path.read_text(encoding="utf-8-sig")
+            else:
+                book = load_workbook(path, read_only=True, data_only=True)
+                try:
+                    content = " ".join(
+                        str(cell)
+                        for row in book.active.iter_rows(values_only=True)
+                        for cell in row
+                        if cell is not None
+                    )
+                finally:
+                    book.close()
+            assert counterparty not in content
+            assert "raw_payload" not in content
+            assert "0x16e360" not in content

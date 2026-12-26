@@ -10,7 +10,7 @@ Aplicación local-first de gestión de activos fiat euro y criptoactivos persona
 
 Fuente: README.md; docs/CONSTITUTION.md, secciones «Objetivo», «Alcance» y «Principios»; docs/ARCHITECTURE.md; docs/SECURITY.md; docs/status.md; entrevista (2026-12-25)
 
-> **Hueco:** la Fase 5 (cálculo fiscal) y parte de las fases 2, 3, 4 y 6 están pendientes; la descripción refleja el estado actual documentado en `docs/status.md`.
+> **Hueco:** la Fase 5 (cálculo fiscal) y parte de las fases 3, 4 y 6 están pendientes; la descripción refleja el estado actual documentado en `docs/status.md`.
 
 ## Uso previsto y fuera de uso
 
@@ -20,19 +20,19 @@ Fuente: README.md; docs/CONSTITUTION.md, secciones «Objetivo», «Alcance» y �
 
 Fuente: docs/CONSTITUTION.md, secciones «Objetivo», «Alcance» y «Datos personales»; docs/SECURITY.md; entrevista (2026-12-25)
 
-> **Hueco:** la documentación de seguridad aún dice que no se usa Open Banking, frente a `README.md` y `docs/status.md`, que documentan `EnableBankingProvider` en Fase 3; conviene alinear `docs/SECURITY.md` antes de cerrar esa fase.
-
 ## Modelos y datos
 
 No hay modelos propios ni de terceros, pesos de modelo ni datos de entrenamiento; por eso no se generan `model-card.md` ni `data-card.md`. Los datos proceden de registros manuales del titular, justificantes locales, contrapartes como alias sin NIF, direcciones públicas propias en Base y Polygon PoS, tipos EUR/USD de Frankfurter/BCE cacheados y lectura AIS de solo lectura de Revolut mediante Enable Banking. Todo permanece en el equipo salvo las consultas de solo lectura a RPC y a la API de tipos de cambio, sin envío de datos personales a IA externa ni a la nube.
 
 Fuente: README.md; docs/CONSTITUTION.md, sección «Alcance» y «Principios»; docs/SECURITY.md; detect de setup-compliance (2026-12-25), `aiSignals: []`, `datasetFiles: []`; entrevista (2026-12-25)
 
-> **Hueco:** no se han documentado todavía los extremos RPC concretos ni la política de retención de las respuestas de Enable Banking y de Frankfurter más allá del caché local en `exchange_rates`.
+Los extremos RPC de la Fase 2 son configurables: `BASE_RPC_URL` (por defecto `https://mainnet.base.org`) y `POLYGON_RPC_URL` (por defecto `https://polygon.drpc.org`).
+
+> **Hueco:** la política de retención de las respuestas de Enable Banking y de Frankfurter más allá del caché local en `exchange_rates` no está documentada.
 
 ## Evaluación
 
-La verificación actual se apoya en 99 tests con Pytest, Ruff (linter y formateador), `import-linter` con dos contratos de fronteras en verde y `alembic check`, además de la comprobación de hashes SHA-256 en documentos y respaldos y la validación de permisos y rutas. La supervisión humana se ejerce en la confirmación manual de borrados, restauraciones y conciliaciones, y en la revisión profesional de la información fiscal. El proyecto declara y activa un registro local de trazas del ciclo de entrega con Phoenix: `PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006` en `.env`, plugin `.opencode/plugins/delivery-workflow-phoenix`, trazas y cola en `.phoenix/` y retención documentada de 30 días sin purga automática. Phoenix no arranca con `apply` y corre sin autenticación y solo desde `127.0.0.1`; entre sus límites conocidos están la licencia Elastic 2.0 y la descarga de `arize-phoenix==23.0.0` desde PyPI en la primera ejecución de `/start-phoenix`. Esta descripción es un dato a revisar, no una afirmación de conformidad.
+La verificación actual se apoya en 210 tests con Pytest, Ruff (linter y formateador), `import-linter` con dos contratos de fronteras en verde y `alembic check`, además de la comprobación de hashes SHA-256 en documentos y respaldos y la validación de permisos y rutas. La supervisión humana se ejerce en la confirmación manual de borrados, restauraciones y conciliaciones, y en la revisión profesional de la información fiscal. El proyecto declara y activa un registro local de trazas del ciclo de entrega con Phoenix: `PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006` en `.env`, plugin `.opencode/plugins/delivery-workflow-phoenix`, trazas y cola en `.phoenix/` y retención documentada de 30 días sin purga automática. Phoenix no arranca con `apply` y corre sin autenticación y solo desde `127.0.0.1`; entre sus límites conocidos están la licencia Elastic 2.0 y la descarga de `arize-phoenix==23.0.0` desde PyPI en la primera ejecución de `/start-phoenix`. Esta descripción es un dato a revisar, no una afirmación de conformidad.
 
 Fuente: README.md, «Comprobaciones» y «Capacidades implementadas»; docs/status.md; docs/SECURITY.md; .env; .opencode/plugins/delivery-workflow-phoenix; detect de setup-compliance (2026-12-25), `traceMonitoring.declared: true`, `active: true`, `source: .env`, `retentionDays: 30`; entrevista (2026-12-25)
 

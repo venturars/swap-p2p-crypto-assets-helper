@@ -139,3 +139,65 @@ def test_show_dashboard_devuelve_tab(settings: Settings) -> None:
     tab = show_dashboard(settings)
     assert isinstance(tab, widgets.Tab)
     assert len(tab.children) == 8
+
+
+class _FakeRpc:
+    """RPC en memoria con un único Transfer entrante de 1,5 USDC en el bloque 60."""
+
+    url = "https://rpc.example.test"
+    max_block_range = 10000
+
+    def block_number(self) -> int:
+        return 100
+
+    def block_timestamp(self, number: int) -> int:
+        return int(datetime(2026, 1, 1, tzinfo=UTC).timestamp()) + number * 1800
+
+    def get_logs(self, *, topics: list[Any], **_: Any) -> list[dict[str, Any]]:
+        if topics[1] is not None:  # solo la consulta de entrantes devuelve el Transfer
+            return []
+        return [
+            {
+                "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x" + "0" * 24 + "9999999999999999999999999999999999999999",
+                    "0x" + "0" * 24 + "1111111111111111111111111111111111111111",
+                ],
+                "data": "0x" + format(1_500_000, "064x"),
+                "blockNumber": 60,
+                "transactionHash": "0x" + "cd" * 32,
+                "logIndex": 0,
+            }
+        ]
+
+
+def test_pestana_wallets_muestra_movimientos_sincronizados(
+    settings: Settings, session: Session
+) -> None:
+    """Sin movimientos, la pestaña Wallets muestra su estado vacío; con ellos, los lista."""
+    from datetime import date
+
+    from crypto_manager.blockchain.sync import sync_chain
+
+    cfg = settings.model_copy(
+        update={
+            "chain_sync_start_date": date(2026, 1, 2),
+            "own_wallet_addresses": "0x1111111111111111111111111111111111111111",
+        }
+    )
+    tab = build_dashboard(cfg)
+    tab.refresh()
+    html_vacio = " ".join(w.value for w in _walk(tab) if isinstance(w, widgets.HTML))
+    assert "Sin movimientos sincronizados" in html_vacio
+    assert "0x1111111111111111111111111111111111111111" in html_vacio.lower()
+
+    sync_chain(session, cfg, _FakeRpc(), 8453)  # type: ignore[arg-type]
+    session.commit()
+
+    tab.refresh()
+    html = " ".join(w.value for w in _walk(tab) if isinstance(w, widgets.HTML))
+    assert "Movimientos recientes" in html
+    assert "Sin movimientos sincronizados" not in html
+    assert "1.500000" in html
+    assert "0x9999999999999999999999999999999999999999" in html

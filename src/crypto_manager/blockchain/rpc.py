@@ -123,6 +123,23 @@ class RpcClient:
         self.chain_id(verify=True)
         return int(self._read(lambda: self.w3.eth.block_number))
 
+    def block_timestamp(self, number: int) -> int:
+        """Devuelve el timestamp UTC (segundos) del bloque ``number`` con eth_getBlockByNumber."""
+        self.chain_id(verify=True)
+
+        def _fetch_block() -> Any:
+            from web3.exceptions import BlockNotFound
+
+            try:
+                return self.w3.eth.get_block(number)
+            except BlockNotFound:
+                return None
+
+        block = self._read(_fetch_block)
+        if block is None:
+            raise ValueError(f"Bloque {number} no existe en chain_id={self.network.chain_id}")
+        return int(block["timestamp"])
+
     def get_logs(
         self,
         *,

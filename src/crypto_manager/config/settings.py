@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import re
+from datetime import date, datetime
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from crypto_manager.config.constants import DISPLAY_TZ
@@ -57,6 +60,37 @@ class Settings(BaseSettings):
         "0x99786fb0c8A42562F339A0675db82edD3415Ab56,0x3efBd6A1dAbEB972920119b8411492D8Bee765FE"
     )
     initial_chain_ids: str = "8453,137"
+
+    # Fecha de inicio de la sincronización on-chain (AAAA-MM-DD, 00:00 UTC). Texto tal cual:
+    # se valida con sync_start_date() al sincronizar, para que el arranque no dependa de ella.
+    chain_sync_start_date: str | None = None
+
+    @field_validator("chain_sync_start_date", mode="before")
+    @classmethod
+    def _start_date_as_text(cls, value: Any) -> Any:
+        """Acepta un date de Python, guarda texto AAAA-MM-DD y trata la cadena vacía como ausente."""
+        if isinstance(value, date):
+            return value.isoformat()
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    def sync_start_date(self) -> date:
+        """Devuelve la fecha de inicio validada. Lanza ValueError si falta o no es válida."""
+        raw = self.chain_sync_start_date
+        if isinstance(raw, date):
+            return raw
+        text = (raw or "").strip()
+        if not text:
+            raise ValueError(
+                "CHAIN_SYNC_START_DATE no está definida; la sincronización no se ejecuta"
+            )
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            raise ValueError("CHAIN_SYNC_START_DATE debe tener el formato AAAA-MM-DD")
+        try:
+            return date.fromisoformat(text)
+        except ValueError as exc:
+            raise ValueError("CHAIN_SYNC_START_DATE no es una fecha válida") from exc
 
     def wallet_addresses(self) -> tuple[str, ...]:
         return tuple(a.strip() for a in self.own_wallet_addresses.split(",") if a.strip())
