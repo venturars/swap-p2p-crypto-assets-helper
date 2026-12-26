@@ -36,3 +36,15 @@ CL-05 resuelta en la issue 10 (orientativo, no certificación): el ámbito es el
 
 CL-06 resuelta en la issue 10 (orientativo, no certificación): la consulta de lectura al RPC configurado transmite la dirección de la cartera, los rangos de bloques, la IP y las cabeceras al proveedor, que trata por su cuenta (RGPD 4.9) sin contrato de encargo (RGPD 28.3). Se mantiene la base 2.2.c para carteras con esa excepción, interpretada de forma estricta (TJUE C-25/17, apartado 37, y C-212/13). Titulares verificados el 2026-12-26 (RF-23): Coinbase Technologies, Inc. (EE. UU.) para Base, con SCC y DPF; P2P.org y P2PStaking (Islas Caimán) para dRPC en Polygon. La ubicación física exacta de cada petición no es verificable públicamente; la valoración de RGPD cap. V (arts. 44 a 49) queda pendiente según el RPC configurado. DP-10 en `docs/SECURITY.md`.
 
+## Migración de una base anterior a las migraciones
+
+**Base existente sin tabla `alembic_version`** (`data/app.db` anterior a las migraciones). Haz estos pasos en este orden y no abras el lanzador ni ningún cuaderno antes de terminar: `ensure_schema` ejecuta `create_all` y crearía `wallet_networks` y `wallet_tokens` sin migrar, lo que hace fallar la migración `f3a8c1d5e902`.
+
+1. Copia la base con `BackupService.create_backup`.
+2. Marca la base como la revisión anterior a la unificación de carteras: `uv run alembic stamp d4e7b91c3a20`.
+3. Aplica las migraciones pendientes: `uv run alembic upgrade head`, que ejecuta `f3a8c1d5e902` (fusión de carteras; la migración no lee `.env`).
+4. Solo entonces, arranca el lanzador. El arranque no crea carteras: las que hay se leen de la base, y las nuevas se dan de alta en `wallet_registry`.
+
+Mientras la base no esté sellada y migrada, `ensure_schema` no crea ni altera tablas: si tiene tablas y no tiene `alembic_version`, falla con `SchemaError` de código `BASE_SIN_VERSION`; si su versión no es la cabeza `f3a8c1d5e902`, falla con `BASE_SIN_MIGRAR`. Así el lanzador y los cuadernos no pueden crear `wallet_networks` ni `wallet_tokens` antes de la migración. Una base vacía recibe el esquema y se sella con la cabeza.
+
+Las pruebas usan bases temporales y nunca tocan `data/app.db`.

@@ -12,24 +12,13 @@ Aplicación local-first para gestionar activos fiat en euros y criptoactivos per
 ```bash
 cp .env.example .env          # ajusta solo las variables que necesites; .env no se versiona
 uv sync --extra dev
-uv run alembic upgrade head   # base nueva; para una base existente, ver el paso previo
+uv run alembic upgrade head   # base nueva; una base anterior a las migraciones, ver docs/status.md
 uv run python -m crypto_manager.ui.launcher
 ```
 
-**Base existente sin tabla `alembic_version`** (`data/app.db` anterior a las migraciones). Haz estos pasos en este orden y no abras el lanzador ni ningún cuaderno antes de terminar: `ensure_schema` ejecuta `create_all` y crearía `wallet_networks` y `wallet_tokens` sin migrar, lo que hace fallar la migración `f3a8c1d5e902`.
-
-1. Copia la base con `BackupService.create_backup`.
-2. Marca la base como la revisión anterior a la unificación de carteras: `uv run alembic stamp d4e7b91c3a20`.
-3. Aplica las migraciones pendientes: `uv run alembic upgrade head`, que ejecuta `f3a8c1d5e902` (fusión de carteras; la migración no lee `.env`).
-4. Solo entonces, arranca el lanzador. El arranque no crea carteras: las que hay se leen de la base, y las nuevas se dan de alta en `wallet_registry`.
-
-Mientras la base no esté sellada y migrada, `ensure_schema` no crea ni altera tablas: si tiene tablas y no tiene `alembic_version`, falla con `SchemaError` de código `BASE_SIN_VERSION`; si su versión no es la cabeza `f3a8c1d5e902`, falla con `BASE_SIN_MIGRAR`. Así el lanzador y los cuadernos no pueden crear `wallet_networks` ni `wallet_tokens` antes de la migración. Una base vacía recibe el esquema y se sella con la cabeza.
-
-Las pruebas usan bases temporales y nunca tocan `data/app.db`.
-
 El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab y abre el cuaderno principal de esa carpeta **solo en `127.0.0.1`**. Lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador.
 
-Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva, hecha con JupyterLab e ipywidgets sobre ese servidor local con token. Las carteras se dan de alta, se editan y se dan de baja en `wallet_registry.ipynb`, sin consultar la red; la sincronización es una acción aparte del explorador de carteras. Delegan el cálculo en los servicios: no acceden directamente a modelos ORM ni a Web3, no piden credenciales ni claves privadas y presentan datos reales de la base local. Desde ellos se pueden lanzar sincronizaciones de solo lectura contra los RPC configurados, con puntos de control propios y sin envío de transacciones.
+Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. Las carteras se dan de alta, se editan y se dan de baja en `wallet_registry.ipynb`, sin consultar la red; la sincronización se lanza aparte, desde el explorador de carteras.
 
 La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, fuera del control de versiones y con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado y hoy no activa ninguna tarea; la sincronización on-chain se lanza desde los cuadernos.
 
@@ -77,6 +66,6 @@ uv run alembic check           # esquema igual a los modelos
 - [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) — fases 1 a 6, criterios de aceptación y tests.
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.
-- [docs/status.md](docs/status.md) — estado de las fases y decisiones cerradas.
+- [docs/status.md](docs/status.md) — estado de las fases, decisiones cerradas y procedimiento para migrar una base anterior a las migraciones.
 
 La aplicación **no genera ni presenta declaraciones fiscales** ni modelos 172, 173 o 721. Prepara información trazable para revisión de un profesional cualificado.
