@@ -23,6 +23,7 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 - `redact_text` y `RedactingFilter` (`src/crypto_manager/config/logging.py`) redactan patrones de credenciales: nombres de clave con `=` o `:`, `Bearer`, claves hexadecimales `0x` de 64 caracteres, `sk-`, `gh[pousr]_` y JWT. `configure_logging` instala el filtro sin registrar los ajustes. La UI muestra `redact_text(str(exc))`.
 - **Límite actual:** el filtro no redacta importes ni rutas absolutas; esa mejora queda prevista para la Fase 6.
 - Los cuadernos no contienen literales de token ni claves; `.env` y `data/` están excluidos del control de versiones en `.gitignore`.
+- El cuaderno `wallet_explorer.ipynb` es de solo lectura: consulta la base local, no consulta el RPC ni pide credenciales. Las direcciones de contraparte solo se muestran en la aplicación local, abreviadas en avisos y errores, y no entran en exportaciones ni en `raw_payload`.
 
 ## Blockchain y cuentas bancarias
 
