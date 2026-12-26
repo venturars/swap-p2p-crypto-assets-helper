@@ -28,11 +28,8 @@ El contrato `layers` de `import-linter` en `pyproject.toml` define cuatro nivele
 
 | Ruta impuesta                               | Rol                                    | Restricción                                                                                                                                                                               |
 | ------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/crypto_manager/ui/dashboard.py`        | Tablero ipywidgets (`build_dashboard`) | 8 pestañas: Dashboard, Operaciones, Banca, Wallets, Efectivo, Conciliación, Fiscalidad y Documentos. Las pestañas de fases pendientes muestran paneles informativos, sin datos simulados. |
+| `src/crypto_manager/ui/` | Presentación: JupyterLab e ipywidgets como punto de entrada interactivo | Arranque en `127.0.0.1` con token; sin credenciales ni secretos en celdas. |
 | `src/crypto_manager/models/`, `src/crypto_manager/migrations/` | SQLAlchemy 2.x y Alembic               | `alembic.ini` en la raíz; `uv run alembic upgrade head` sin `-c`. `PRAGMA foreign_keys=ON` y `journal_mode=WAL` en cada conexión SQLite.                                                  |
-| `src/crypto_manager/ui/dashboard.ipynb`                 | Punto de entrada interactivo           | Arranque en `127.0.0.1` con token; sin credenciales ni secretos en celdas.                                                                                                                |
-| `src/crypto_manager/ui/wallet_registry.ipynb`           | Punto de entrada interactivo (alta, edición y baja de carteras) | Carga solo la base local; llama a `show_wallet_registry()`, sin RPC ni credenciales. |
-| `src/crypto_manager/ui/wallet_explorer.ipynb`           | Punto de entrada interactivo (consulta por cartera) | Carga solo lectura de la base local; el botón «Sincronizar cartera» llama a `WalletService.sync_wallet` (única llamada RPC del cuaderno), sin credenciales; presenta los diccionarios de `WalletService.wallet_report`. |
 
 JupyterLab, SQLAlchemy, Pydantic y Web3.py se tratan como capas exteriores: el núcleo de reglas no depende de la UI ni del protocolo.
 
