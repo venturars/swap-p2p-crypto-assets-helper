@@ -130,6 +130,19 @@ def test_rpc_client_no_reintenta_errores_deterministas(monkeypatch: pytest.Monke
     with pytest.raises(HTTPError):
         client._read(lambda: http_error(403))
 
+    from web3.exceptions import Web3RPCError
+
+    for payload in (
+        {"code": -32602, "message": "invalid params"},
+        "{'code': -32602, 'message': 'invalid params'}",
+    ):
+
+        def invalid_params(value: object = payload) -> None:
+            raise Web3RPCError(value)  # type: ignore[arg-type]
+
+        with pytest.raises(Web3RPCError):
+            client._read(invalid_params)
+
     monkeypatch.setattr(
         client,
         "retry_policy",

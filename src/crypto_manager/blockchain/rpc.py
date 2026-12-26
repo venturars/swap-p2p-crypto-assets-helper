@@ -58,12 +58,27 @@ class RateLimiter:
             time.sleep(max(wait, 0.001))
 
 
+def is_invalid_params(exc: Exception) -> bool:
+    """Indica si el proveedor rechazó los parámetros de forma determinista (-32602 o HTTP 400)."""
+    from requests import HTTPError
+    from web3.exceptions import Web3RPCError
+
+    if isinstance(exc, HTTPError):
+        return exc.response is not None and exc.response.status_code == 400
+    if isinstance(exc, Web3RPCError) and exc.args:
+        payload = str(exc.args[0])
+        return "-32602" in payload or "invalid params" in payload.lower()
+    return False
+
+
 def _is_retryable(exc: Exception) -> bool:
     """Separa fallos de red o limitación temporal de errores deterministas de RPC."""
     from requests import HTTPError
     from web3.exceptions import ExtraDataLengthError, Web3ValidationError
 
-    if isinstance(exc, (ExtraDataLengthError, Web3ValidationError, ValueError)):
+    if isinstance(
+        exc, (ExtraDataLengthError, Web3ValidationError, ValueError)
+    ) or is_invalid_params(exc):
         return False
     if isinstance(exc, HTTPError):
         response = exc.response

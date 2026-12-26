@@ -187,6 +187,37 @@ def test_un_lote_usa_dos_consultas_de_logs_para_todas_las_carteras(
     assert len(rpc.get_logs_calls) == 2
 
 
+def test_fallback_a_consultas_por_cartera_cuando_el_rpc_rechaza_or_topics(
+    settings: Settings, session: Session
+) -> None:
+    """Un RPC que rechaza topics OR cae a consultas individuales sin perder eventos."""
+    from web3.exceptions import Web3RPCError
+
+    logs = [_transfer(EXTERNAL, WALLET_A, 1_000_000, block=50)]
+
+    class NoOrRpc(FakeRpc):
+        def get_logs(
+            self,
+            *,
+            from_block: int,
+            to_block: int,
+            address: str | None = None,
+            topics: list[Any] | None = None,
+        ) -> list[dict[str, Any]]:
+            if topics is not None and isinstance(topics[1], list):
+                raise Web3RPCError({"code": -32602, "message": "invalid params"})
+            return super().get_logs(
+                from_block=from_block, to_block=to_block, address=address, topics=topics
+            )
+
+    rpc = NoOrRpc(logs, latest=50, max_block_range=100)
+    result = sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
+    assert result.status == "completed"
+    assert result.records_inserted == 1
+    assert rpc.supports_or_topics is False
+    assert len(rpc.get_logs_calls) == 4
+
+
 def test_repetir_sincronizacion_no_duplica_eventos(settings: Settings, session: Session) -> None:
     """Repetir el mismo rango no inserta filas nuevas y cuenta los eventos ya existentes."""
     logs = [

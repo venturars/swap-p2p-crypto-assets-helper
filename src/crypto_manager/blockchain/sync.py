@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from typing import Any
 
 from requests import HTTPError
 from sqlalchemy import select
@@ -15,7 +16,7 @@ from crypto_manager.blockchain.networks import (
     get_network,
     validate_contract,
 )
-from crypto_manager.blockchain.rpc import RpcClient
+from crypto_manager.blockchain.rpc import RpcClient, is_invalid_params
 from crypto_manager.blockchain.transfers import (
     TRANSFER_TOPIC,
     TransferLog,
@@ -170,25 +171,47 @@ def _batch_ranges(start: int, end: int, size: int) -> Iterator[tuple[int, int]]:
         yield low, min(low + size - 1, end)
 
 
-def _read_batch(
+class _OrTopicsUnsupported(Exception):
+    """El proveedor rechaza las listas OR en los topics de eth_getLogs."""
+
+
+def _query_logs(
+    rpc: RpcClient,
+    *,
+    from_block: int,
+    to_block: int,
+    address: str,
+    topics: list[Any],
+) -> list[dict[str, Any]]:
+    try:
+        return rpc.get_logs(
+            from_block=from_block,
+            to_block=to_block,
+            address=address,
+            topics=topics,
+        )
+    except Exception as exc:
+        if is_invalid_params(exc):
+            raise _OrTopicsUnsupported from exc
+        raise
+
+
+def _read_batch_combined(
     rpc: RpcClient,
     contract: str,
     wallets: list[Wallet],
     own_addresses: set[str],
     low: int,
     high: int,
-    timestamps: dict[int, int],
 ) -> tuple[list[tuple[Wallet, str, TransferLog]], int]:
-    """Lee y decodifica todos los logs del lote antes de escribir nada.
-
-    Devuelve los candidatos con su dirección y el número de logs omitidos por forma.
-    """
+    """Dos consultas con topics OR para todas las carteras propias."""
     candidates: list[tuple[Wallet, str, TransferLog]] = []
     unrecognized = 0
     by_topic = {_wallet_topic(wallet.address): wallet for wallet in wallets}
     own_topics = list(by_topic)
 
-    outgoing_logs = rpc.get_logs(
+    outgoing_logs = _query_logs(
+        rpc,
         from_block=low,
         to_block=high,
         address=contract,
@@ -203,7 +226,8 @@ def _read_batch(
         if wallet is not None:
             candidates.append((wallet, DIRECTION_OUTGOING, decoded))
 
-    incoming_logs = rpc.get_logs(
+    incoming_logs = _query_logs(
+        rpc,
         from_block=low,
         to_block=high,
         address=contract,
@@ -220,6 +244,80 @@ def _read_batch(
         wallet = by_topic.get(_wallet_topic(decoded.to_address))
         if wallet is not None:
             candidates.append((wallet, DIRECTION_INCOMING, decoded))
+    return candidates, unrecognized
+
+
+def _read_batch_per_wallet(
+    rpc: RpcClient,
+    contract: str,
+    wallets: list[Wallet],
+    own_addresses: set[str],
+    low: int,
+    high: int,
+) -> tuple[list[tuple[Wallet, str, TransferLog]], int]:
+    """Consulta individual por cartera para proveedores sin soporte de topics OR."""
+    candidates: list[tuple[Wallet, str, TransferLog]] = []
+    unrecognized = 0
+    for wallet in wallets:
+        topic = _wallet_topic(wallet.address)
+        outgoing_logs = rpc.get_logs(
+            from_block=low,
+            to_block=high,
+            address=contract,
+            topics=[TRANSFER_TOPIC, topic],
+        )
+        for log in outgoing_logs:
+            decoded = decode_transfer_log(log)
+            if decoded is None:
+                unrecognized += 1
+                continue
+            candidates.append((wallet, DIRECTION_OUTGOING, decoded))
+
+        incoming_logs = rpc.get_logs(
+            from_block=low,
+            to_block=high,
+            address=contract,
+            topics=[TRANSFER_TOPIC, None, topic],
+        )
+        for log in incoming_logs:
+            decoded = decode_transfer_log(log)
+            if decoded is None:
+                unrecognized += 1
+                continue
+            if decoded.from_address in own_addresses:
+                continue
+            candidates.append((wallet, DIRECTION_INCOMING, decoded))
+    return candidates, unrecognized
+
+
+def _read_batch(
+    rpc: RpcClient,
+    contract: str,
+    wallets: list[Wallet],
+    own_addresses: set[str],
+    low: int,
+    high: int,
+    timestamps: dict[int, int],
+) -> tuple[list[tuple[Wallet, str, TransferLog]], int]:
+    """Lee y decodifica todos los logs del lote antes de escribir nada.
+
+    Usa topics OR cuando el proveedor los admite y cae a consultas por cartera
+    si rechaza los parámetros. Devuelve los candidatos y los logs omitidos por forma.
+    """
+    if getattr(rpc, "supports_or_topics", True):
+        try:
+            candidates, unrecognized = _read_batch_combined(
+                rpc, contract, wallets, own_addresses, low, high
+            )
+        except _OrTopicsUnsupported:
+            rpc.supports_or_topics = False
+            candidates, unrecognized = _read_batch_per_wallet(
+                rpc, contract, wallets, own_addresses, low, high
+            )
+    else:
+        candidates, unrecognized = _read_batch_per_wallet(
+            rpc, contract, wallets, own_addresses, low, high
+        )
 
     for _, _, decoded in candidates:
         if decoded.block_number not in timestamps:
