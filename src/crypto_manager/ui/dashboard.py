@@ -106,11 +106,13 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     )
     with session_scope() as session:
         WalletService(session, settings).register_default_wallets()
-        available_assets = AccountingService(session).list_assets()
+        available_assets = [
+            (asset.code, asset.id) for asset in AccountingService(session).list_assets()
+        ]
     op_date = widgets.DatePicker(description="Fecha", value=date.today())
     op_eur = widgets.Text(description="EUR", placeholder="0.00")
     op_asset = widgets.Dropdown(
-        options=[(asset.code, asset.id) for asset in available_assets] or [("Sin activos", None)],
+        options=available_assets or [("Sin activos", None)],
         description="Activo",
     )
     op_crypto = widgets.Text(description="Cantidad", placeholder="0.000000")

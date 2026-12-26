@@ -67,6 +67,21 @@ def test_build_dashboard_devuelve_tab_con_8_pestanas_y_controles(
     assert callable(getattr(tab, "refresh", None))
 
 
+def test_build_dashboard_con_activos_sincronizados_no_falla(
+    settings: Settings, session: Session
+) -> None:
+    from crypto_manager.blockchain.networks import contracts_for_chain
+    from crypto_manager.blockchain.sync import ensure_chain_token
+
+    ensure_chain_token(session, 8453, next(iter(contracts_for_chain(8453))))
+    ensure_chain_token(session, 137, next(iter(contracts_for_chain(137))))
+    session.commit()
+
+    tab = build_dashboard(settings)
+    dropdown = _by_description(tab, widgets.Dropdown, "Activo")
+    assert {label for label, _ in dropdown.options} >= {"USDC_BASE", "USDC_POLYGON"}
+
+
 def test_callbacks_actualizacion_funcionan_con_bd_temporal(
     settings: Settings, services: SimpleNamespace, session: Session
 ) -> None:
