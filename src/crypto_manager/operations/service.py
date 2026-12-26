@@ -320,8 +320,17 @@ class AccountingService:
             ).all()
         )
 
+        # Las ejecuciones de una cartera (target "wallet:<id>") no cambian el estado de la red.
         last_sync = self.session.scalar(
-            select(SyncHistory.status).order_by(SyncHistory.started_at.desc()).limit(1)
+            select(SyncHistory.status)
+            .where(
+                or_(
+                    SyncHistory.target.is_(None),
+                    SyncHistory.target.not_like("wallet:%"),
+                )
+            )
+            .order_by(SyncHistory.started_at.desc())
+            .limit(1)
         )
 
         return {
@@ -405,6 +414,58 @@ class WalletService:
             raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
         return {
             "chain_id": chain_id,
+            "network": network.name,
+            "status": result.status,
+            "start_block": result.start_block,
+            "end_block": result.end_block,
+            "records_inserted": result.records_inserted,
+            "records_skipped": result.records_skipped,
+            "error_summary": result.error_summary,
+        }
+
+    def sync_wallet(self, wallet_id: int) -> dict[str, Any]:
+        """Sincroniza los movimientos de una cartera propia desde el bloque 0 y devuelve el
+        resultado saneado.
+
+        Lanza ``NotFoundError`` si la cartera no existe o no es propia. Los errores de
+        configuración (red sin contrato verificado o sin URL RPC) salen como ``DomainError``
+        sin valores de la URL. Un fallo del RPC queda en ``sync_history`` con ``status = failed``.
+        """
+        from crypto_manager.blockchain.networks import get_network
+        from crypto_manager.blockchain.rpc import RpcClient
+        from crypto_manager.blockchain.sync import sync_wallet as run_wallet_sync
+        from crypto_manager.config.logging import redact_text
+        from crypto_manager.config.settings import get_settings
+
+        wallet = self.session.get(Wallet, wallet_id)
+        if wallet is None or not wallet.is_own_wallet:
+            raise NotFoundError(f"Cartera {wallet_id} no encontrada")
+
+        settings = self.settings or get_settings()
+        try:
+            network = get_network(wallet.chain_id)
+        except ValueError as exc:
+            raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
+        rpc_url = getattr(settings, network.rpc_env_var.lower())
+        if not rpc_url:
+            raise DomainError("RPC no configurado para la red", code="SINCRONIZACION_NO_VALIDA")
+        rpc = RpcClient(
+            network=network,
+            rpc_url=rpc_url,
+            max_block_range=settings.max_block_range_for(wallet.chain_id),
+        )
+        try:
+            result = run_wallet_sync(
+                self.session,
+                rpc,
+                wallet,
+                on_batch_committed=self.session.commit,
+            )
+        except ValueError as exc:
+            raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
+        return {
+            "wallet_id": wallet.id,
+            "chain_id": wallet.chain_id,
             "network": network.name,
             "status": result.status,
             "start_block": result.start_block,

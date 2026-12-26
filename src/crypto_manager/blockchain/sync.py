@@ -414,17 +414,21 @@ def _record_failure(
     network_name: str,
     start_block: int | None,
     exc: BaseException,
-    date_label: str,
+    checkpoint: dict[str, Any] | None,
     on_batch_committed: Callable[[], None] | None = None,
 ) -> SyncResult:
-    """Registra una ejecución fallida sin lotes escritos y la notifica para confirmarla."""
+    """Registra una ejecución fallida sin lotes escritos y la notifica para confirmarla.
+
+    ``checkpoint`` es el valor que guarda la fila: la red pasa su fecha de inicio y una
+    cartera pasa ``None``, para no tocar el punto de control de nadie.
+    """
     row = SyncHistory(
         source_type="blockchain",
         provider="json-rpc",
         target=network_name,
         start_block=start_block,
         status="failed",
-        checkpoint={"start_date": date_label},
+        checkpoint=checkpoint,
         error_summary=_error_summary(exc, rpc.url),
         started_at=utcnow(),
         finished_at=utcnow(),
@@ -506,14 +510,26 @@ def sync_chain(
         latest = rpc.block_number()
     except (RuntimeError, ValueError, HTTPError, Web3RPCError) as exc:
         return _record_failure(
-            session, rpc, network.name, None, exc, date_label, on_batch_committed
+            session,
+            rpc,
+            network.name,
+            None,
+            exc,
+            {"start_date": date_label},
+            on_batch_committed,
         )
 
     try:
         start_block = resolve_start_block(session, rpc, chain_id, start_date)
     except (RuntimeError, HTTPError, Web3RPCError) as exc:
         return _record_failure(
-            session, rpc, network.name, None, exc, date_label, on_batch_committed
+            session,
+            rpc,
+            network.name,
+            None,
+            exc,
+            {"start_date": date_label},
+            on_batch_committed,
         )
 
     resume = _resume_block(session, network.name)
@@ -596,9 +612,137 @@ def sync_chain(
     )
 
 
+def wallet_sync_target(wallet_id: int) -> str:
+    """Valor de ``target`` en ``sync_history`` de la sincronización de una cartera propia."""
+    return f"wallet:{wallet_id}"
+
+
+def _own_addresses_of_chain(session: Session, chain_id: int) -> set[str]:
+    """Direcciones en minúsculas de todas las carteras propias de la red."""
+    return set(
+        session.scalars(
+            select(Wallet.address).where(
+                Wallet.chain_id == chain_id,
+                Wallet.is_own_wallet.is_(True),
+            )
+        ).all()
+    )
+
+
+def sync_wallet(
+    session: Session,
+    rpc: RpcClient,
+    wallet: Wallet,
+    on_batch_committed: Callable[[], None] | None = None,
+) -> SyncResult:
+    """Lee los eventos Transfer del USDC verificado de la red que afectan a una cartera propia.
+
+    Recorre desde el bloque 0, o desde el bloque siguiente a su propio punto de control
+    (``wallet:<id>``), hasta el último bloque. Guarda las salidas de la dirección, también
+    las dirigidas a otra cartera propia de la red, y las entradas desde direcciones ajenas.
+    Una entrada desde otra cartera propia se omite: ya la guarda la cartera de origen como
+    ``outgoing``. No toca el punto de control ni el estado de la sincronización de la red.
+
+    Un fallo del RPC deja la ejecución como ``failed`` con ``error_summary`` saneado y
+    conserva los lotes ya completados. ``on_batch_committed`` se llama tras cada lote, tras
+    un fallo y al cerrar la ejecución, para que el llamador confirme la sesión. Un error de
+    base de datos no se captura.
+    """
+    contracts = contracts_for_chain(wallet.chain_id)
+    if not contracts:
+        raise ValueError(f"Sin contrato USDC verificado para chain_id={wallet.chain_id}")
+    contract = next(iter(contracts))
+    token = ensure_chain_token(session, wallet.chain_id, contract)
+
+    target = wallet_sync_target(wallet.id)
+    resume = _resume_block(session, target)
+    first_block = resume + 1 if resume is not None else 0
+
+    try:
+        latest = rpc.block_number()
+    except (RuntimeError, ValueError, HTTPError, Web3RPCError) as exc:
+        return _record_failure(session, rpc, target, 0, exc, None, on_batch_committed)
+
+    row = SyncHistory(
+        source_type="blockchain",
+        provider="json-rpc",
+        target=target,
+        start_block=0,
+        status="running",
+        checkpoint=None,
+        started_at=utcnow(),
+    )
+    session.add(row)
+    session.flush()
+
+    own_addresses = _own_addresses_of_chain(session, wallet.chain_id)
+    wallets = [wallet]
+    timestamps: dict[int, int] = {}
+    inserted_total = 0
+    skipped_total = 0
+    last_completed: int | None = resume
+    low_cursor = first_block
+    try:
+        while low_cursor <= latest:
+            high = min(low_cursor + rpc.max_block_range - 1, latest)
+            try:
+                candidates, unrecognized = _read_batch(
+                    rpc, contract, wallets, own_addresses, low_cursor, high, timestamps
+                )
+            except _RangeLimitExceeded as exc:
+                if exc.limit >= rpc.max_block_range:
+                    raise
+                rpc.max_block_range = exc.limit
+                continue
+            inserted, skipped = _write_batch(
+                session, token, wallet.chain_id, latest, timestamps, candidates
+            )
+            inserted_total += inserted
+            skipped_total += skipped + unrecognized
+            last_completed = high
+            row.checkpoint = {"last_completed_block": high}
+            session.flush()
+            _notify_committed(on_batch_committed)
+            low_cursor = high + 1
+    except (RuntimeError, ValueError, HTTPError, Web3RPCError, _RangeLimitExceeded) as exc:
+        row.status = "failed"
+        row.end_block = last_completed
+        row.records_inserted = inserted_total
+        row.records_skipped = skipped_total
+        row.error_summary = _error_summary(exc, rpc.url)
+        row.finished_at = utcnow()
+        session.flush()
+        _notify_committed(on_batch_committed)
+        return SyncResult(
+            status="failed",
+            start_block=0,
+            end_block=last_completed,
+            records_inserted=inserted_total,
+            records_skipped=skipped_total,
+            error_summary=row.error_summary,
+        )
+
+    row.status = "completed"
+    row.end_block = latest
+    row.records_inserted = inserted_total
+    row.records_skipped = skipped_total
+    row.finished_at = utcnow()
+    session.flush()
+    _notify_committed(on_batch_committed)
+    return SyncResult(
+        status="completed",
+        start_block=0,
+        end_block=latest,
+        records_inserted=inserted_total,
+        records_skipped=skipped_total,
+    )
+
+
 __all__ = [
     "SyncResult",
     "ensure_chain_token",
     "resolve_start_block",
     "sync_chain",
+    "sync_wallet",
+    "wallet_sync_target",
 ]

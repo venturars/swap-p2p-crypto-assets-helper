@@ -18,7 +18,7 @@ uv run alembic upgrade head
 uv run python -m crypto_manager.ui.launcher
 ```
 
-El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab (abre directamente `dashboard.ipynb`) **solo en `127.0.0.1`**, lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador. El tablero de trabajo es `src/crypto_manager/ui/dashboard.ipynb`. El cuaderno de consulta por cartera es `src/crypto_manager/ui/wallet_explorer.ipynb`: muestra una cartera propia cada vez, con saldos y estadísticas calculados solo con datos ya sincronizados en la base local. No consulta la red, no pide credenciales y no envía transacciones; el tablero no cambia.
+El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab (abre directamente `dashboard.ipynb`) **solo en `127.0.0.1`**, lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador. El tablero de trabajo es `src/crypto_manager/ui/dashboard.ipynb`. El cuaderno de consulta por cartera es `src/crypto_manager/ui/wallet_explorer.ipynb`: muestra una cartera propia cada vez, con saldos y estadísticas calculados solo con datos ya sincronizados en la base local. Su carga no consulta la red. Solo el botón «Sincronizar cartera» consulta el RPC de lectura de la red de la cartera seleccionada: lee los eventos `Transfer` de USDC desde el bloque 0 y guarda solo los que afectan a esa cartera. No pide credenciales, no envía transacciones y no cambia los puntos de control de la red ni el estado que muestra el tablero.
 
 La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`, fuera del control de versiones y con permisos `0700` en directorios y `0600` en ficheros. `SYNC_ON_STARTUP` está reservado y hoy no activa ninguna tarea; la sincronización on-chain se lanza desde la pestaña Wallets.
 
@@ -52,10 +52,10 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 - **Operaciones y efectivo**: alta, filtros, corrección auditada (`before`/`after`), importes `Decimal`, saldo de caja.
 - **Documentos**: subida validada (extensión, tamaño, cabecera mágica), SHA-256, nombre interno único, vista previa/descarga, baja con confirmación explícita.
 - **Banca**: `EnableBankingProvider` de solo lectura con JWT RS256, paginación, idempotencia por huella y `audit_log`; contrato `BankProvider` preparado para otros proveedores.
-- **Carteras**: dos direcciones propias registradas en Base y Polygon PoS, configurables en `.env`. La sincronización lee en solo lectura los eventos `Transfer` de USDC desde `CHAIN_SYNC_START_DATE`, de forma histórica e incremental, con puntos de control confirmados por lote y por red, y la pestaña Wallets con datos reales. Un envío entre carteras propias se guarda una sola vez y no altera los saldos. No firma ni envía transacciones.
+- **Carteras**: dos direcciones propias registradas en Base y Polygon PoS, configurables en `.env`. La sincronización lee en solo lectura los eventos `Transfer` de USDC desde `CHAIN_SYNC_START_DATE`, de forma histórica e incremental, con puntos de control confirmados por lote y por red, y la pestaña Wallets con datos reales. El explorador de carteras sincroniza una cartera sola desde el bloque 0, con su propio punto de control. Un envío entre carteras propias se guarda una sola vez y no altera los saldos. No firma ni envía transacciones.
 - **Valoración**: tipo EUR/USD de Frankfurter (BCE) cacheado con fecha y fuente, comisión global 2,5 % o individual por operación, cálculo exacto en `Decimal`.
 - **Respaldos y exportación**: copia ZIP verificada por manifiesto SHA-256 de BD y documentos, restauración con confirmación, exportación CSV/XLSX.
-- **Calidad**: 248 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
+- **Calidad**: 271 tests, Ruff (linter y formateador), `import-linter` y migraciones Alembic versionadas.
 
 El estado detallado por fase está en [docs/status.md](docs/status.md).
 
@@ -65,7 +65,7 @@ El estado detallado por fase está en [docs/status.md](docs/status.md).
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 248 tests
+uv run pytest                  # 271 tests
 uv run alembic upgrade head    # 4 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```

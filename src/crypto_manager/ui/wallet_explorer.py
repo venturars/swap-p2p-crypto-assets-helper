@@ -1,7 +1,8 @@
 """Explorador de carteras propias: selector y vista de un informe por cartera.
 
-Solo presenta los diccionarios que devuelve ``WalletService``. No importa modelos ni Web3,
-no consulta el RPC y no lee credenciales.
+Solo presenta los diccionarios que devuelve ``WalletService``. No importa modelos ni Web3.
+Solo el botón «Sincronizar cartera» consulta el RPC, a través de ``WalletService.sync_wallet``;
+el resto del explorador lee la base local.
 """
 
 from __future__ import annotations
@@ -175,10 +176,43 @@ def render_wallet_report(report: dict[str, Any]) -> str:
     return "".join(parts)
 
 
-def render_error(exc: Exception) -> str:
-    """Muestra el error saneado: sin credenciales y con las direcciones abreviadas."""
+def render_error(exc: Exception, action: str = "cargar la cartera") -> str:
+    """Muestra el error saneado: sin credenciales y con las direcciones abreviadas.
+
+    ``action`` nombra lo que fallaba, por ejemplo «sincronizar la cartera».
+    """
     message = _abbreviate_addresses(redact_text(str(exc)))
-    return f"<p><strong>Error al cargar la cartera:</strong> {_esc(message)}</p>"
+    return f"<p><strong>Error al {_esc(action)}:</strong> {_esc(message)}</p>"
+
+
+_STATUS_LABELS = {
+    "completed": "completada",
+    "failed": "fallida",
+    "running": "en curso",
+}
+
+
+def render_sync_result(result: dict[str, Any]) -> str:
+    """Resume el resultado de ``WalletService.sync_wallet``: estado, bloques y recuentos.
+
+    Un error de la ejecución se muestra saneado y con las direcciones abreviadas.
+    """
+    status = str(result["status"])
+    lines = [
+        f"<p><strong>Sincronización {_esc(_STATUS_LABELS.get(status, status))}</strong> "
+        f"· red {_esc(result['network'])} · chain_id {_esc(result['chain_id'])}</p>",
+        f"<p>Bloques: {_esc(_block(result['start_block']))} a {_esc(_block(result['end_block']))}"
+        f" · Insertados: {_esc(result['records_inserted'])}"
+        f" · Omitidos: {_esc(result['records_skipped'])}</p>",
+    ]
+    if result.get("error_summary"):
+        message = _abbreviate_addresses(redact_text(str(result["error_summary"])))
+        lines.append(f"<p>Error: {_esc(message)}</p>")
+    return "".join(lines)
+
+
+def _block(number: int | None) -> str:
+    return "—" if number is None else str(number)
 
 
 def _wallet_label(wallet: dict[str, Any]) -> str:
@@ -215,6 +249,8 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         value=wallets[0]["id"],
         description="Cartera",
     )
+    sync_button = widgets.Button(description="Sincronizar cartera", icon="refresh")
+    sync_view = widgets.HTML(value="")
     out = widgets.Output()
 
     def _render(wallet_id: int) -> None:
@@ -228,14 +264,36 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             clear_output(wait=True)
             display(widgets.HTML(value=text))
 
+    def _on_sync(_button: widgets.Button) -> None:
+        """Sincroniza la cartera elegida y refresca su informe al terminar."""
+        wallet_id = selector.value
+        sync_button.disabled = True
+        try:
+            with Session(engine) as session:
+                result = WalletService(session, settings).sync_wallet(wallet_id)
+            sync_view.value = render_sync_result(result)
+        except Exception as exc:
+            sync_view.value = render_error(exc, "sincronizar la cartera")
+        finally:
+            sync_button.disabled = False
+        _render(wallet_id)
+
     def _on_change(change: dict[str, Any]) -> None:
         if change["name"] == "value" and change["new"] is not None:
+            sync_view.value = ""
             _render(change["new"])
 
     selector.observe(_on_change, names="value")
+    sync_button.on_click(_on_sync)
     _render(selector.value)
     return widgets.VBox(
-        [widgets.HTML(value="<h3>Explorador de carteras</h3>"), selector, out],
+        [
+            widgets.HTML(value="<h3>Explorador de carteras</h3>"),
+            selector,
+            sync_button,
+            sync_view,
+            out,
+        ],
         layout={"padding": "8px"},
     )
 

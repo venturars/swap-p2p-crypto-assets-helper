@@ -553,6 +553,7 @@ def test_cuaderno_explorador_tiene_una_celda_de_arranque() -> None:
     fuentes = [
         "".join(celda["source"]) for celda in cuaderno["cells"] if celda["cell_type"] == "code"
     ]
-    assert len(fuentes) == 1
-    assert "from crypto_manager.ui import show_wallet_explorer" in fuentes[0]
-    assert "show_wallet_explorer()" in fuentes[0]
+    # La persona puede añadir celdas vacías al ejecutar el cuaderno: basta con una celda de arranque.
+    arranques = [f for f in fuentes if "show_wallet_explorer()" in f]
+    assert arranques, "El cuaderno debe tener una celda que llame a show_wallet_explorer()"
+    assert "from crypto_manager.ui import show_wallet_explorer" in arranques[0]

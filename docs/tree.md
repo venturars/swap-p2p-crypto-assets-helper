@@ -12,10 +12,10 @@ src/crypto_manager/repositories/   Escritura de audit_log y utilidades de acceso
 src/crypto_manager/database/       Motor SQLite, PRAGMA foreign_keys=ON y session_scope
 src/crypto_manager/models/         17 entidades ORM, Base.created_at y UTCDateTime
 src/crypto_manager/banking/        BankProvider, EnableBankingProvider (AIS) y contrato CSV/XLSX
-src/crypto_manager/blockchain/     Redes, contratos verificados, RPC, decodificación de Transfer (transfers.py), sincronización por lotes (sync.py) y registro de carteras
+src/crypto_manager/blockchain/     Redes, contratos verificados, RPC, decodificación de Transfer (transfers.py), sincronización por lotes por red y por cartera (sync.py) y registro de carteras
 src/crypto_manager/reconciliation/ Motor de conciliación (Fase 4, pendiente)
 src/crypto_manager/taxation/       Lotes y eventos fiscales (Fase 5, pendiente)
 src/crypto_manager/config/         Settings, constantes y RedactingFilter
-tests/                             248 tests en ficheros planos test_*.py
+tests/                             271 tests en ficheros planos test_*.py, incluido test_wallet_sync.py (sincronización por cartera)
 docs/                              Arquitectura, ERD, plan, seguridad, estado y estructura
 ```
