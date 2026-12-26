@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import html
 import re
+import shutil
+import subprocess
+import sys
 from typing import Any
 
 import ipywidgets as widgets
@@ -20,11 +23,14 @@ from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.schemas import WalletCreate, WalletEdit, WalletToken
 from crypto_manager.operations.wallets import WalletRegistryService
 from crypto_manager.ui.theme import (
+    BUTTON_CLASS_DEACTIVATE,
     BUTTON_LAYOUT,
+    CONFIRM_LAYOUT,
     FIELD_LAYOUT,
     badge,
     button_style,
     empty_state,
+    field_style,
     header,
     mono,
     section_card,
@@ -41,6 +47,11 @@ PENDING_DEACTIVATION = (
     "Sus datos quedan bloqueados por el plazo legal."
 )
 _ADDRESS_PATTERN = re.compile(r"0x[0-9a-fA-F]{40}")
+_CLIPBOARD_TOOLS = (
+    ("wl-copy",),
+    ("xclip", "-selection", "clipboard"),
+    ("xsel", "--clipboard", "--input"),
+)
 
 
 def _esc(value: Any) -> str:
@@ -64,6 +75,22 @@ def _abbreviate_addresses(text: str) -> str:
 
 def _token_key(chain_id: int, contract_address: str) -> str:
     return f"{chain_id}:{contract_address}"
+
+
+def _copy_text(text: str) -> None:
+    """Copia texto al portapapeles local con una herramienta del sistema, sin dependencias nuevas."""
+    if sys.platform == "darwin":
+        comando = ["pbcopy"]
+    elif sys.platform.startswith("win"):
+        comando = ["clip"]
+    else:
+        comando = next(
+            (list(partes) for partes in _CLIPBOARD_TOOLS if shutil.which(partes[0])),
+            [],
+        )
+    if not comando:
+        raise RuntimeError("No hay una herramienta de portapapeles disponible en este sistema.")
+    subprocess.run(comando, input=text, text=True, check=True, timeout=5)
 
 
 def render_wallet_table(wallets: list[dict[str, Any]]) -> str:
@@ -136,30 +163,45 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
         options=_selector_options(wallets),
         value=wallets[0]["id"] if wallets else NEW_WALLET,
         description="Cartera",
+        style=field_style(),
         layout=FIELD_LAYOUT,
     )
     alias = widgets.Text(
-        description="Alias", placeholder="Nombre de la cartera", layout=FIELD_LAYOUT
+        description="Alias",
+        placeholder="Nombre de la cartera",
+        style=field_style(),
+        layout=FIELD_LAYOUT,
     )
-    address = widgets.Text(description="Dirección", placeholder="0x…", layout=FIELD_LAYOUT)
+    address = widgets.Text(
+        description="Dirección", placeholder="0x…", style=field_style(), layout=FIELD_LAYOUT
+    )
     address.add_class("cm-mono")
     networks = widgets.SelectMultiple(
         options=[(n["name"], n["chain_id"]) for n in catalog["networks"]],
         description="Redes",
         rows=len(catalog["networks"]) or 1,
+        style=field_style(),
         layout=FIELD_LAYOUT,
     )
-    tokens = widgets.SelectMultiple(options=[], description="Tokens", rows=4, layout=FIELD_LAYOUT)
+    tokens = widgets.SelectMultiple(
+        options=[], description="Tokens", rows=4, style=field_style(), layout=FIELD_LAYOUT
+    )
     save_button = widgets.Button(
         description="Guardar", style=button_style("primary"), layout=BUTTON_LAYOUT
     )
     deactivate_button = widgets.Button(
-        description="Dar de baja", style=button_style("neutral"), layout=BUTTON_LAYOUT
+        description="Dar de baja", style=button_style("deactivate"), layout=BUTTON_LAYOUT
     )
+    deactivate_button.add_class(BUTTON_CLASS_DEACTIVATE)
     confirm_button = widgets.Button(
-        description="Confirmar baja",
-        style=button_style("danger"),
-        layout=widgets.Layout(display="none", width="auto", margin="0 8px 8px 0"),
+        description="Confirmar baja", style=button_style("danger"), layout=CONFIRM_LAYOUT
+    )
+    copy_button = widgets.Button(
+        description="Copiar dirección", style=button_style("neutral"), layout=BUTTON_LAYOUT
+    )
+    address_row = widgets.HBox(
+        [address, copy_button],
+        layout={"width": "100%", "flex_flow": "row wrap", "align_items": "center"},
     )
     out = widgets.HTML(value="")
     table = widgets.HTML(value=_registered_card(wallets))
@@ -293,11 +335,24 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
         out.value = render_result("Cartera dada de baja.", ok=True)
         _reload(NEW_WALLET)
 
+    def _on_copy(_: Any) -> None:
+        texto = address.value.strip()
+        if not texto:
+            out.value = status_banner("No hay dirección que copiar.", "warning")
+            return
+        try:
+            _copy_text(texto)
+        except Exception as exc:
+            out.value = render_error(exc)
+            return
+        out.value = status_banner("Dirección copiada.", "ok")
+
     networks.observe(_on_networks, names="value")
     selector.observe(_on_selector, names="value")
     save_button.on_click(_on_save)
     deactivate_button.on_click(_on_deactivate)
     confirm_button.on_click(_on_confirm)
+    copy_button.on_click(_on_copy)
     _fill_form(_current_wallet())
 
     form_title = widgets.HTML(value=f'<div class="cm-card-title">{_esc(FORM_TITLE)}</div>')
@@ -306,12 +361,12 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
             form_title,
             selector,
             alias,
-            address,
+            address_row,
             networks,
             tokens,
             widgets.HBox([save_button, deactivate_button, confirm_button]),
         ],
-        layout={"padding": "0"},
+        layout={"padding": "0", "width": "100%"},
     )
     form.add_class("cm-card")
 

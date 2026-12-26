@@ -12,6 +12,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import ipywidgets as widgets
@@ -435,3 +436,189 @@ def _tabla(cuaderno: widgets.VBox) -> str:
         for w in _walk(cuaderno)
         if isinstance(w, widgets.HTML) and "Carteras registradas" in str(w.value)
     )
+
+
+# --- Traducción visual y copia de dirección ---------------------------------------------------
+
+
+def test_formulario_sin_desbordamiento_y_etiquetas_alineadas(settings: Settings) -> None:
+    """El formulario ocupa todo el ancho sin padding y los campos comparten ancho de etiqueta."""
+    _cartera_con_nombres_largos(settings)
+    cuaderno = build_wallet_registry(settings)
+    form = cuaderno.children[3]
+
+    assert isinstance(form, widgets.VBox)
+    assert form.layout.width == "100%"
+    assert form.layout.padding == "0"
+    assert "cm-card" in form._dom_classes
+    for descripcion in ("Cartera", "Alias", "Dirección", "Redes", "Tokens"):
+        campo = _por_descripcion(cuaderno, descripcion)
+        assert campo.style.description_width == "110px", descripcion
+        assert campo.layout.width == "100%", descripcion
+    tarjeta = theme.CSS.split(".cm-card {", 1)[1].split("}", 1)[0]
+    assert "box-sizing: border-box;" in tarjeta
+    assert "max-width: 100%;" in tarjeta
+
+
+def test_boton_de_baja_con_estilo_propio(settings: Settings) -> None:
+    """«Dar de baja» se distingue de «Guardar» y «Confirmar baja»."""
+    _cartera_en_base(settings)
+    cuaderno = build_wallet_registry(settings)
+    guardar = _boton(cuaderno, "Guardar")
+    baja = _boton(cuaderno, "Dar de baja")
+    confirmar = _boton(cuaderno, "Confirmar baja")
+    copiar = _boton(cuaderno, "Copiar dirección")
+
+    assert baja.style.button_color == theme.PALETTE["deactivate_bg"] == "#fff1f0"
+    assert theme.BUTTON_CLASS_DEACTIVATE in baja._dom_classes
+    assert "color: var(--cm-error);" in theme.CSS
+    assert theme.PALETTE["error"] == "#b42318"
+    assert guardar.style.button_color == theme.PALETTE["accent"]
+    assert confirmar.style.button_color == theme.PALETTE["error"]
+    assert confirmar.layout.display == "none"
+    for boton in (guardar, baja, confirmar, copiar):
+        assert boton.layout.min_width == "130px"
+        assert boton.layout.margin == "0 8px 8px 0"
+
+
+def test_copiar_solo_junto_al_campo_direccion_y_no_en_la_tabla(settings: Settings) -> None:
+    """«Copiar dirección» comparte fila con «Dirección» y no aparece en la tabla."""
+    _cartera_en_base(settings)
+    cuaderno = build_wallet_registry(settings)
+    copiar = _boton(cuaderno, "Copiar dirección")
+    direccion = _por_descripcion(cuaderno, "Dirección")
+    fila = next(
+        w
+        for w in _walk(cuaderno)
+        if isinstance(w, widgets.HBox) and any(hijo is copiar for hijo in w.children)
+    )
+
+    assert any(hijo is direccion for hijo in fila.children)
+    assert "Copiar dirección" not in _tabla(cuaderno)
+    assert WALLET_A not in _tabla(cuaderno)
+
+
+def test_copiar_direccion_con_un_clic(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """El clic copia la dirección y muestra un aviso de éxito sin exponerla en el HTML."""
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_registry, "_copy_text", copiados.append)
+    cuaderno = build_wallet_registry(settings)
+    _por_descripcion(cuaderno, "Dirección").value = WALLET_A
+
+    _boton(cuaderno, "Copiar dirección").click()
+
+    assert copiados == [WALLET_A]
+    salida = _salida(cuaderno)
+    assert "cm-banner-ok" in salida
+    assert "Dirección copiada." in salida
+    assert WALLET_A not in salida
+
+
+def test_copiar_direccion_sin_espacios_alrededor(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La dirección con espacios alrededor se copia recortada."""
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_registry, "_copy_text", copiados.append)
+    cuaderno = build_wallet_registry(settings)
+    _por_descripcion(cuaderno, "Dirección").value = f"  {WALLET_A}  "
+
+    _boton(cuaderno, "Copiar dirección").click()
+
+    assert copiados == [WALLET_A]
+
+
+@pytest.mark.parametrize("valor", ["", "   "])
+def test_copiar_sin_direccion_avisa_sin_copiar(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, valor: str
+) -> None:
+    """Sin dirección avisa y no llama a la copia ni lanza excepción."""
+    llamadas: list[str] = []
+    monkeypatch.setattr(wallet_registry, "_copy_text", llamadas.append)
+    cuaderno = build_wallet_registry(settings)
+    _por_descripcion(cuaderno, "Dirección").value = valor
+
+    _boton(cuaderno, "Copiar dirección").click()
+
+    assert llamadas == []
+    salida = _salida(cuaderno)
+    assert "cm-banner-warning" in salida
+    assert "No hay dirección que copiar." in salida
+
+
+def test_copiar_con_error_muestra_el_aviso_saneado(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un fallo de copia se sanea con ``render_error`` y oculta secretos y la dirección completa."""
+
+    def falla(_texto: str) -> None:
+        raise RuntimeError(f"No se pudo copiar {WALLET_A} con token=secreto-123")
+
+    monkeypatch.setattr(wallet_registry, "_copy_text", falla)
+    cuaderno = build_wallet_registry(settings)
+    _por_descripcion(cuaderno, "Dirección").value = WALLET_A
+
+    _boton(cuaderno, "Copiar dirección").click()
+
+    salida = _salida(cuaderno)
+    assert "cm-banner-error" in salida
+    assert "0x1111…1111" in salida
+    assert WALLET_A not in salida
+    assert "secreto-123" not in salida
+
+
+@pytest.mark.parametrize(
+    ("plataforma", "disponibles", "esperado"),
+    [
+        ("darwin", {}, ["pbcopy"]),
+        ("win32", {}, ["clip"]),
+        ("linux", {"wl-copy": "/usr/bin/wl-copy", "xclip": "/usr/bin/xclip"}, ["wl-copy"]),
+        (
+            "linux",
+            {"xclip": "/usr/bin/xclip", "xsel": "/usr/bin/xsel"},
+            ["xclip", "-selection", "clipboard"],
+        ),
+        ("linux", {"xsel": "/usr/bin/xsel"}, ["xsel", "--clipboard", "--input"]),
+    ],
+)
+def test_copy_text_elige_la_herramienta_del_sistema(
+    monkeypatch: pytest.MonkeyPatch,
+    plataforma: str,
+    disponibles: dict[str, str],
+    esperado: list[str],
+) -> None:
+    """macOS usa ``pbcopy`` y el resto toma la primera herramienta disponible."""
+    ejecutado: dict[str, Any] = {}
+    monkeypatch.setattr(wallet_registry, "sys", SimpleNamespace(platform=plataforma))
+    monkeypatch.setattr(wallet_registry.shutil, "which", disponibles.get)
+    monkeypatch.setattr(
+        wallet_registry.subprocess,
+        "run",
+        lambda comando, **kwargs: ejecutado.update(comando=comando, kwargs=kwargs),
+    )
+
+    wallet_registry._copy_text(WALLET_A)
+
+    assert ejecutado["comando"] == esperado
+    assert ejecutado["kwargs"]["input"] == WALLET_A
+    assert ejecutado["kwargs"]["check"] is True
+    assert ejecutado["kwargs"].get("shell") is not True
+
+
+def test_copy_text_sin_herramienta_lanza_error_claro(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sin herramienta de portapapeles se lanza un ``RuntimeError`` explícito."""
+    monkeypatch.setattr(wallet_registry, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(wallet_registry.shutil, "which", lambda _nombre: None)
+
+    with pytest.raises(RuntimeError, match="No hay una herramienta de portapapeles disponible"):
+        wallet_registry._copy_text(WALLET_A)
+
+
+def test_salida_sigue_siendo_el_ultimo_hijo_y_vacia_al_inicio(settings: Settings) -> None:
+    """``out`` conserva su posición y valor inicial tras añadir la copia."""
+    cuaderno = build_wallet_registry(settings)
+
+    assert isinstance(cuaderno.children[-1], widgets.HTML)
+    assert cuaderno.children[-1].value == ""

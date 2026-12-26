@@ -5,6 +5,8 @@ from __future__ import annotations
 import subprocess
 import sys
 
+import pytest
+
 from crypto_manager.ui import theme
 
 
@@ -52,3 +54,40 @@ def test_helpers_escapan_valores() -> None:
     assert "<script>" not in theme.status_banner(malo, "error")
     assert "<script>" not in theme.empty_state(malo)
     assert "<script>" not in theme.table_html([malo], [])
+
+
+def test_paleta_de_baja_y_css_sin_desbordamiento() -> None:
+    """El botón de baja tiene paleta propia y la tarjeta no suma ancho con el padding."""
+    assert theme.PALETTE["deactivate_bg"] == "#fff1f0"
+    assert theme.PALETTE["deactivate_border"] == "#f5c2bd"
+    assert "--cm-deactivate-bg: #fff1f0;" in theme.CSS
+    assert "--cm-deactivate-border: #f5c2bd;" in theme.CSS
+
+    tarjeta = theme.CSS.split(".cm-card {", 1)[1].split("}", 1)[0]
+    assert "box-sizing: border-box;" in tarjeta
+    assert "max-width: 100%;" in tarjeta
+    assert ".cm-card .widget-text" in theme.CSS
+    assert ".cm-btn-deactivate button" in theme.CSS
+    assert "color: var(--cm-error);" in theme.CSS
+    assert "text-overflow" not in theme.CSS
+    assert "ellipsis" not in theme.CSS
+
+
+def test_estilo_de_baja_y_layouts_compartidos() -> None:
+    """«Dar de baja» se distingue de los otros botones y los campos comparten ancho de etiqueta."""
+    estilo = theme.button_style("deactivate")
+    assert estilo.button_color == theme.PALETTE["deactivate_bg"] == "#fff1f0"
+    assert estilo.font_weight == "600"
+    assert theme.button_style("primary").button_color == theme.PALETTE["accent"]
+    assert theme.button_style("danger").button_color == theme.PALETTE["error"]
+    assert theme.button_style("neutral").button_color == theme.PALETTE["muted"]
+    assert theme.BUTTON_CLASS_DEACTIVATE == "cm-btn-deactivate"
+    assert theme.BUTTON_LAYOUT.width == "auto"
+    assert theme.BUTTON_LAYOUT.min_width == "130px"
+    assert theme.BUTTON_LAYOUT.margin == "0 8px 8px 0"
+    assert theme.CONFIRM_LAYOUT.display == "none"
+    assert theme.CONFIRM_LAYOUT.min_width == "130px"
+    assert theme.field_style() == {"description_width": "110px"}
+    assert theme.field_style() is not theme.field_style()
+    with pytest.raises(ValueError, match="Tipo de botón no soportado"):
+        theme.button_style("inexistente")

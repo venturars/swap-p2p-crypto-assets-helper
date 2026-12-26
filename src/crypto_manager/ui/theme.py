@@ -27,6 +27,8 @@ PALETTE: dict[str, str] = {
     "row_alt": "#f6f8fa",
     "badge_network": "#ddf4ff",
     "badge_token": "#fbefff",
+    "deactivate_bg": "#fff1f0",
+    "deactivate_border": "#f5c2bd",
 }
 
 _MONO_FAMILY = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
@@ -43,6 +45,8 @@ CSS = f"""
   --cm-text: {PALETTE["text"]};
   --cm-muted: {PALETTE["muted"]};
   --cm-row-alt: {PALETTE["row_alt"]};
+  --cm-deactivate-bg: {PALETTE["deactivate_bg"]};
+  --cm-deactivate-border: {PALETTE["deactivate_border"]};
 }}
 .cm-root {{
   font-family: {_SANS_FAMILY};
@@ -63,11 +67,18 @@ CSS = f"""
   color: var(--cm-muted);
 }}
 .cm-card {{
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
   background: var(--cm-background);
   border: 1px solid var(--cm-border);
   border-radius: 8px;
   padding: 12px 16px;
   margin: 0 0 12px 0;
+}}
+.cm-card .widget-text, .cm-card .widget-dropdown, .cm-card .widget-select-multiple, .cm-card .widget-hbox {{
+  max-width: 100%;
+  box-sizing: border-box;
 }}
 .cm-card-title {{
   font-weight: 600;
@@ -139,6 +150,11 @@ CSS = f"""
   font-family: {_MONO_FAMILY};
   font-size: 0.92em;
 }}
+.cm-btn-deactivate, .cm-btn-deactivate button {{
+  color: var(--cm-error);
+  border: 1px solid var(--cm-deactivate-border);
+  font-weight: 600;
+}}
 """
 
 _BANNER_CLASSES = {"ok": "cm-banner-ok", "error": "cm-banner-error", "warning": "cm-banner-warning"}
@@ -147,10 +163,20 @@ _BUTTON_COLORS = {
     "primary": PALETTE["accent"],
     "danger": PALETTE["error"],
     "neutral": PALETTE["muted"],
+    "deactivate": PALETTE["deactivate_bg"],
 }
 
+BUTTON_CLASS_DEACTIVATE = "cm-btn-deactivate"
 FIELD_LAYOUT = widgets.Layout(width="100%")
-BUTTON_LAYOUT = widgets.Layout(width="auto", margin="0 8px 8px 0")
+BUTTON_LAYOUT = widgets.Layout(width="auto", min_width="130px", margin="0 8px 8px 0")
+CONFIRM_LAYOUT = widgets.Layout(
+    display="none", width="auto", min_width="130px", margin="0 8px 8px 0"
+)
+
+
+def field_style() -> dict[str, str]:
+    """Estilo de campo con ancho común de etiqueta; devuelve un diccionario nuevo en cada llamada."""
+    return {"description_width": "110px"}
 
 
 def style_tag() -> widgets.HTML:
@@ -207,20 +233,25 @@ def empty_state(message: str) -> str:
 
 
 def button_style(kind: str = "neutral") -> widgets.ButtonStyle:
-    """Estilo de botón por intención: ``primary``, ``danger`` o ``neutral``."""
+    """Estilo de botón por intención: ``primary``, ``danger``, ``neutral`` o ``deactivate``."""
     if kind not in _BUTTON_COLORS:
         raise ValueError(f"Tipo de botón no soportado: {kind}")
+    if kind == "deactivate":
+        return widgets.ButtonStyle(button_color=_BUTTON_COLORS[kind], font_weight="600")
     return widgets.ButtonStyle(button_color=_BUTTON_COLORS[kind])
 
 
 __all__ = [
+    "BUTTON_CLASS_DEACTIVATE",
     "BUTTON_LAYOUT",
+    "CONFIRM_LAYOUT",
     "CSS",
     "FIELD_LAYOUT",
     "PALETTE",
     "badge",
     "button_style",
     "empty_state",
+    "field_style",
     "header",
     "mono",
     "section_card",
