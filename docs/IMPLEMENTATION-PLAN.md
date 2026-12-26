@@ -45,7 +45,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 **Límites declarados**
 
-- Confirmación por lote (CB-06): cada lote completado queda confirmado y visible desde otro proceso en `sync_history`. Un fallo o un corte solo pierde el lote en curso, y la reanudación parte de `last_completed_block + 1` sin duplicar filas. `sync_chain` confirma mediante un callback inyectado por `WalletService`.
+- Confirmación por lote: cada lote completado queda confirmado y visible desde otro proceso en `sync_history`. Un fallo o un corte solo pierde el lote en curso, y la reanudación parte de `last_completed_block + 1` sin duplicar filas. `sync_chain` confirma mediante un callback inyectado por `WalletService`.
 - Sin detección de reorganizaciones: los eventos se guardan con `confirmation_status` `confirmed` y `reorged_at` vacío.
 - `SYNC_ON_STARTUP` sigue reservada y no activa ninguna tarea.
 
@@ -110,7 +110,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 **Pendiente**
 
-- Bloqueo de datos personales de las tablas distintas de carteras y asientos de bloqueo/exportación, ligados a la política de conservación. El bloqueo y la purga de carteras ya están implementados (RF-18 a RF-21).
+- Bloqueo de datos personales de las tablas distintas de carteras y asientos de bloqueo/exportación, ligados a la política de conservación. El bloqueo y la purga de carteras ya están implementados.
 - Redacción de importes y rutas absolutas en logs y mapeo de `DomainError.code` a mensajes en la UI.
 - `PRAGMA integrity_check` y comprobación de `audit_log` en la restauración; cifrado del ZIP de respaldo.
 - Revisión final de la auditoría €0/mes con todas las integraciones activas.

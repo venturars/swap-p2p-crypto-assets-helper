@@ -25,7 +25,7 @@ uv run python -m crypto_manager.ui.launcher
 3. Aplica las migraciones pendientes: `uv run alembic upgrade head`, que ejecuta `f3a8c1d5e902` (fusión de carteras; la migración no lee `.env`).
 4. Solo entonces, arranca el lanzador. Al construir el tablero (`build_dashboard`), `WalletService.register_default_wallets` siembra desde `.env` las carteras que aún no existen; el cuaderno `wallet_registry` no siembra.
 
-Mientras la base no esté sellada y migrada, `ensure_schema` (RF-22) no crea ni altera tablas: si tiene tablas y no tiene `alembic_version`, falla con `SchemaError` de código `BASE_SIN_VERSION`; si su versión no es la cabeza `f3a8c1d5e902`, falla con `BASE_SIN_MIGRAR`. Así el lanzador y los cuadernos no pueden crear `wallet_networks` ni `wallet_tokens` antes de la migración. Una base vacía recibe el esquema y se sella con la cabeza.
+Mientras la base no esté sellada y migrada, `ensure_schema` no crea ni altera tablas: si tiene tablas y no tiene `alembic_version`, falla con `SchemaError` de código `BASE_SIN_VERSION`; si su versión no es la cabeza `f3a8c1d5e902`, falla con `BASE_SIN_MIGRAR`. Así el lanzador y los cuadernos no pueden crear `wallet_networks` ni `wallet_tokens` antes de la migración. Una base vacía recibe el esquema y se sella con la cabeza.
 
 Las pruebas usan bases temporales y nunca tocan `data/app.db`.
 

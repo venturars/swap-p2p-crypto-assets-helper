@@ -430,7 +430,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 - Check: `address_lowercase (address = lower(address))`.
 - Índice: `ix_wallets_blocked_until (blocked_until)`.
 - Las redes y los tokens seguidos viven en `wallet_networks` y `wallet_tokens`; una cartera nueva en una red o con un token nuevo no requiere migración.
-- `is_active` es `false` tras la baja confirmada; `blocked_until` fija el fin del bloqueo (RF-18), calculado como el 31 de diciembre del sexto año natural posterior al año de la baja. Es un criterio prudencial de la persona: cuatro años de obligación legal y dos de margen, sin invocar RGPD 6.1.c ni 17.3.b como obligación (CL-05). La cartera dada de baja no se borra hasta la purga de RF-21.
+- `is_active` es `false` tras la baja confirmada; `blocked_until` fija el fin del bloqueo, calculado como el 31 de diciembre del sexto año natural posterior al año de la baja. Es un criterio prudencial de la persona: cuatro años de obligación legal y dos de margen, sin invocar RGPD 6.1.c ni 17.3.b como obligación. La cartera dada de baja no se borra hasta la purga explícita.
 
 ### 9a. `wallet_networks`
 
@@ -585,11 +585,11 @@ La tabla existe desde la migración inicial. La sincronización on-chain (Fase 2
 | `before_json` | `JSON` | nullable |
 | `after_json` | `JSON` | nullable |
 | `reason` | `Text` | nullable |
-| `blocked_until` | `UTCDateTime` | nullable (bloqueo de RF-18 y RF-19) |
+| `blocked_until` | `UTCDateTime` | nullable (bloqueo por baja y por rectificación) |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
 - Índices: `ix_audit_log_entity (entity_type, entity_id)`, `ix_audit_log_created_at`, `ix_audit_log_blocked_until (blocked_until)`.
-- Una fila con `blocked_until` no nulo está bloqueada hasta esa fecha: no se muestra ni se lee en pantallas, servicios ni exportaciones. La purga (RF-21) borra las filas vencidas; deja un registro `purge` sin direcciones ni alias.
+- Una fila con `blocked_until` no nulo está bloqueada hasta esa fecha: no se muestra ni se lee en pantallas, servicios ni exportaciones. La purga borra las filas vencidas; deja un registro `purge` sin direcciones ni alias.
 
 ### 16. `exchange_rates`
 
@@ -637,9 +637,9 @@ La tabla existe desde la migración inicial; su uso para lotes de importación p
 - Campos `JSON` (`raw_payload`, `before_json`, `after_json`, `summary_json`, `checkpoint`, `explanation`) usan el serializador determinista `dumps_json` de `models/types.py`.
 - Convención de nombres de restricciones en `Base.metadata`: `pk_<tabla>`, `uq_<tabla>_<columna>`, `ck_<tabla>_<nombre>`, `fk_<tabla>_<columna>_<tabla_ref>`, `ix_<columna>`.
 
-## Finalidad y conservación de datos personales (DP-01; RGPD 5)
+## Finalidad y conservación de datos personales (RGPD 5)
 
-Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema. Las carteras tienen bloqueo y purga por llamada explícita (RF-18 a RF-21): la baja y la rectificación bloquean los datos hasta el 31 de diciembre del sexto año natural posterior al año del evento, y después la purga los destruye. El resto de tablas no tiene plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a la política de conservación).
+Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema. Las carteras tienen bloqueo y purga por llamada explícita: la baja y la rectificación bloquean los datos hasta el 31 de diciembre del sexto año natural posterior al año del evento, y después la purga los destruye. El resto de tablas no tiene plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a la política de conservación).
 
 | Tabla | Campos con datos personales o identificables | Finalidad | Conservación |
 | --- | --- | --- | --- |
@@ -648,12 +648,12 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 | `cash_movements` | `counterparty_reference`, `description`, `notes`, `receipt_number` | Registrar entradas y salidas de efectivo en EUR y su justificación. | Permanece mientras exista el movimiento; el plazo fiscal se fijará en la Fase 6. |
 | `bank_transactions` | `counterparty_name`, `counterparty_iban_masked`, `description`, `reference`, `raw_payload`, `source_file` | Conservar el payload y la referencia original de los movimientos importados de Revolut (importación prevista para la Fase 3). | `raw_payload` y el fichero original se conservan sin sobrescritura; no hay borrado automático. |
 | `documents` | `original_filename`, `description`, `storage_path`, `sha256` | Asociar justificantes a operaciones y verificar su integridad. | Fichero `0600` en `private_documents/`; baja solo con `confirm_delete=True` y asiento en `audit_log`. |
-| `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos. Las filas de carteras (`create`, `update`, `deactivate`) quedan bloqueadas (`blocked_until`) y se destruyen con la purga (RF-21); sin asientos de exportación hoy. |
-| `wallets` | `alias`, `address`, `display_address` | Identificar direcciones propias para la sincronización on-chain y la trazabilidad fiscal (Fase 2; registro en `wallet_registry`). | Activa mientras no se dé de baja; la baja confirmada la bloquea hasta el vencimiento del plazo (RF-18) y la purga la destruye (RF-21). No guarda claves privadas. |
-| `wallet_networks` | `wallet_id` (vincula con la cartera) | Registrar las redes que sigue cada cartera. | Se bloquea con la cartera (RF-18) y se destruye con la purga (RF-21). |
-| `wallet_tokens` | `wallet_id` (vincula con la cartera) | Registrar los tokens que sigue cada cartera. | Se bloquea con la cartera (RF-18) y se destruye con la purga (RF-21). |
+| `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos. Las filas de carteras (`create`, `update`, `deactivate`) quedan bloqueadas (`blocked_until`) y se destruyen con la purga; sin asientos de exportación hoy. |
+| `wallets` | `alias`, `address`, `display_address` | Identificar direcciones propias para la sincronización on-chain y la trazabilidad fiscal (Fase 2; registro en `wallet_registry`). | Activa mientras no se dé de baja; la baja confirmada la bloquea hasta el vencimiento del plazo y la purga la destruye. No guarda claves privadas. |
+| `wallet_networks` | `wallet_id` (vincula con la cartera) | Registrar las redes que sigue cada cartera. | Se bloquea con la cartera y se destruye con la purga. |
+| `wallet_tokens` | `wallet_id` (vincula con la cartera) | Registrar los tokens que sigue cada cartera. | Se bloquea con la cartera y se destruye con la purga. |
 | `bank_accounts` | `name`, `iban_last4`, `external_account_id` | Identificar la cuenta propia de Revolut en importaciones futuras sin guardar el IBAN completo. | Permanece mientras la cuenta esté activa; no hay borrado automático. |
 | `payments` | `reference`, `external_payment_id` | Relacionar pagos con movimientos de banca o efectivo y trazar su referencia externa (uso previsto de Fase 4). | Permanece mientras exista la operación vinculada; sin borrado automático. |
 | `import_batches` | `source_file`, `summary_json` | Registrar el origen y el resumen de cada lote importado (uso previsto de Fase 3). | Permanece como traza de importación; sin borrado automático. |
-| `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático, salvo las filas `wallet:<id>:<chain_id>` de una cartera purgada (RF-21). |
-| `blockchain_transactions` | `from_address`, `to_address`, `raw_payload` | Registrar transferencias ERC-20 de las carteras propias para la trazabilidad fiscal (Fase 2). | Permanece como traza on-chain local; los datos de contraparte no entran en exportaciones (RNF-08). Con la cartera bloqueada (RF-18), no se usa; la purga (RF-21) borra las de la cartera destruida. Antes de borrarlas, la purga anula las referencias fiscales a esas transacciones (`tax_lots.source_blockchain_tx_id` y `tax_events.disposal_blockchain_tx_id`, con `NULL`); las filas fiscales se conservan. |
+| `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático, salvo las filas `wallet:<id>:<chain_id>` de una cartera purgada. |
+| `blockchain_transactions` | `from_address`, `to_address`, `raw_payload` | Registrar transferencias ERC-20 de las carteras propias para la trazabilidad fiscal (Fase 2). | Permanece como traza on-chain local; los datos de contraparte no entran en exportaciones. Con la cartera bloqueada no se usa; la purga borra las de la cartera destruida. Antes de borrarlas, la purga anula las referencias fiscales a esas transacciones (`tax_lots.source_blockchain_tx_id` y `tax_events.disposal_blockchain_tx_id`, con `NULL`); las filas fiscales se conservan. |
