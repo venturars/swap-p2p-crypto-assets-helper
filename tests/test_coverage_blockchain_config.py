@@ -387,7 +387,7 @@ def test_ensure_directories_ignora_fallo_de_chmod_en_fichero_sqlite(
     [
         ("postgresql://localhost/db", None),
         ("sqlite:///:memory:", Path(":memory:")),
-        ("sqlite:///./data/app.db", Path("data/app.db")),
+        ("sqlite:///./data/app.db", Path(__file__).resolve().parents[1] / "data" / "app.db"),
         ("sqlite:////var/tmp/app.db", Path("/var/tmp/app.db")),
     ],
 )

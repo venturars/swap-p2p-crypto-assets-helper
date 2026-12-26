@@ -290,6 +290,55 @@ def test_fallo_rpc_guarda_error_saneado_y_reanuda(settings: Settings, session: S
     assert len(_rows(session)) == 2
 
 
+def test_rango_rechazado_reduce_el_lote_y_continua(settings: Settings, session: Session) -> None:
+    """Si el nodo anuncia un tope menor, se reduce el rango y se reintenta el mismo lote."""
+    from web3.exceptions import Web3RPCError
+
+    logs = [_transfer(EXTERNAL, WALLET_A, 1_000_000, block=50)]
+
+    class CappedRpc(FakeRpc):
+        def get_logs(
+            self,
+            *,
+            from_block: int,
+            to_block: int,
+            address: str | None = None,
+            topics: list[Any] | None = None,
+        ) -> list[dict[str, Any]]:
+            if to_block - from_block + 1 > 20:
+                raise Web3RPCError(
+                    {
+                        "code": -32602,
+                        "message": "invalid argument 0: block range exceeds maximum 20",
+                    }
+                )
+            return super().get_logs(
+                from_block=from_block, to_block=to_block, address=address, topics=topics
+            )
+
+    rpc = CappedRpc(logs, latest=100, max_block_range=100)
+    result = sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
+    assert result.status == "completed"
+    assert result.records_inserted == 1
+    assert rpc.max_block_range == 20
+    assert min(rpc.get_logs_calls) == 48
+
+
+def test_web3_rpc_error_cierra_fila_como_failed(settings: Settings, session: Session) -> None:
+    """Un Web3RPCError distinto de rango marca la fila failed, no running."""
+    from web3.exceptions import Web3RPCError
+
+    class BrokenRpc(FakeRpc):
+        def get_logs(self, **kwargs: Any) -> list[dict[str, Any]]:
+            raise Web3RPCError({"code": -32000, "message": "server error"})
+
+    result = sync_chain(session, _cfg(settings), BrokenRpc(), BASE)  # type: ignore[arg-type]
+    assert result.status == "failed"
+    assert result.error_summary is not None
+    assert result.error_summary.startswith("Web3RPCError:")
+    assert _history(session)[-1].status == "failed"
+
+
 def test_http_error_no_retryable_registra_fallo_saneado(
     settings: Settings, session: Session
 ) -> None:

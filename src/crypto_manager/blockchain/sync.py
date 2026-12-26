@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -10,6 +11,7 @@ from typing import Any
 from requests import HTTPError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from web3.exceptions import Web3RPCError
 
 from crypto_manager.blockchain.networks import (
     contracts_for_chain,
@@ -181,6 +183,26 @@ class _OrTopicsUnsupported(Exception):
     """El proveedor rechaza las listas OR en los topics de eth_getLogs."""
 
 
+class _RangeLimitExceeded(Exception):
+    """El proveedor exige un rango máximo de bloques inferior al configurado."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(f"Rango máximo de bloques: {limit}")
+        self.limit = limit
+
+
+_RANGE_LIMIT_RE = re.compile(
+    r"(?:block range exceeds maximum|ranges over|maximum block range[:\s]+|limited to)\s+(\d+)",
+    re.IGNORECASE,
+)
+
+
+def _range_limit_from_error(exc: Exception) -> int | None:
+    """Extrae el tope de bloques anunciado por el proveedor, si lo hay."""
+    match = _RANGE_LIMIT_RE.search(str(exc))
+    return int(match.group(1)) if match else None
+
+
 def _query_logs(
     rpc: RpcClient,
     *,
@@ -196,7 +218,10 @@ def _query_logs(
             address=address,
             topics=topics,
         )
-    except Exception as exc:
+    except (Web3RPCError, HTTPError) as exc:
+        limit = _range_limit_from_error(exc)
+        if limit is not None and limit > 0:
+            raise _RangeLimitExceeded(limit) from exc
         if is_invalid_params(exc):
             raise _OrTopicsUnsupported from exc
         raise
@@ -266,7 +291,8 @@ def _read_batch_per_wallet(
     unrecognized = 0
     for wallet in wallets:
         topic = _wallet_topic(wallet.address)
-        outgoing_logs = rpc.get_logs(
+        outgoing_logs = _query_logs(
+            rpc,
             from_block=low,
             to_block=high,
             address=contract,
@@ -279,7 +305,8 @@ def _read_batch_per_wallet(
                 continue
             candidates.append((wallet, DIRECTION_OUTGOING, decoded))
 
-        incoming_logs = rpc.get_logs(
+        incoming_logs = _query_logs(
+            rpc,
             from_block=low,
             to_block=high,
             address=contract,
@@ -477,14 +504,14 @@ def sync_chain(
 
     try:
         latest = rpc.block_number()
-    except (RuntimeError, ValueError, HTTPError) as exc:
+    except (RuntimeError, ValueError, HTTPError, Web3RPCError) as exc:
         return _record_failure(
             session, rpc, network.name, None, exc, date_label, on_batch_committed
         )
 
     try:
         start_block = resolve_start_block(session, rpc, chain_id, start_date)
-    except (RuntimeError, HTTPError) as exc:
+    except (RuntimeError, HTTPError, Web3RPCError) as exc:
         return _record_failure(
             session, rpc, network.name, None, exc, date_label, on_batch_committed
         )
@@ -509,11 +536,19 @@ def sync_chain(
     inserted_total = 0
     skipped_total = 0
     last_completed: int | None = resume
+    low_cursor = first_block
     try:
-        for low, high in _batch_ranges(first_block, latest, rpc.max_block_range):
-            candidates, unrecognized = _read_batch(
-                rpc, contract, wallets, own_addresses, low, high, timestamps
-            )
+        while low_cursor <= latest:
+            high = min(low_cursor + rpc.max_block_range - 1, latest)
+            try:
+                candidates, unrecognized = _read_batch(
+                    rpc, contract, wallets, own_addresses, low_cursor, high, timestamps
+                )
+            except _RangeLimitExceeded as exc:
+                if exc.limit >= rpc.max_block_range:
+                    raise
+                rpc.max_block_range = exc.limit
+                continue
             inserted, skipped = _write_batch(
                 session, token, chain_id, latest, timestamps, candidates
             )
@@ -526,7 +561,8 @@ def sync_chain(
             }
             session.flush()
             _notify_committed(on_batch_committed)
-    except (RuntimeError, ValueError, HTTPError) as exc:
+            low_cursor = high + 1
+    except (RuntimeError, ValueError, HTTPError, Web3RPCError) as exc:
         row.status = "failed"
         row.end_block = last_completed
         row.records_inserted = inserted_total

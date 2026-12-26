@@ -49,6 +49,18 @@ def test_env_example_existe_y_no_contiene_secretos() -> None:
     assert not re.search(r"\b0x[a-fA-F0-9]{64}\b", content)
 
 
+def test_rutas_locales_no_dependen_del_cwd_del_tablero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for key in ("DATABASE_URL", "DOCUMENTS_DIR", "BACKUP_DIR"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.chdir(REPO_ROOT / "src" / "crypto_manager" / "ui")
+    cfg = Settings(_env_file=None)
+    assert cfg.sqlite_path() == REPO_ROOT / "data" / "app.db"
+    assert cfg.documents_dir == REPO_ROOT / "private_documents"
+    assert cfg.backup_dir == REPO_ROOT / "backups"
+
+
 def test_rpc_max_block_range_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RPC_MAX_BLOCK_RANGE", "50")
     monkeypatch.setenv("POLYGON_RPC_MAX_BLOCK_RANGE", "100")

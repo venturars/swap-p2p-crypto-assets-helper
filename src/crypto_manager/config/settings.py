@@ -79,6 +79,24 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def _anchor_sqlite_url(cls, value: str) -> str:
+        """Ancla las rutas SQLite relativas a la raíz, no al cwd del cuaderno."""
+        if not value.startswith("sqlite:///") or value.startswith("sqlite:////"):
+            return value
+        raw = value.removeprefix("sqlite:///")
+        path, sep, suffix = raw.partition("?")
+        if path == ":memory:" or path.startswith("/"):
+            return value
+        return f"sqlite:///{project_root() / path}{sep}{suffix}"
+
+    @field_validator("documents_dir", "backup_dir", mode="after")
+    @classmethod
+    def _anchor_local_dir(cls, value: Path) -> Path:
+        """Ancla los directorios relativos a la raíz del proyecto."""
+        return value if value.is_absolute() else project_root() / value
+
     def sync_start_date(self) -> date:
         """Devuelve la fecha de inicio validada. Lanza ValueError si falta o no es válida."""
         raw = self.chain_sync_start_date
