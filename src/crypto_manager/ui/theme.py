@@ -104,6 +104,12 @@ CSS = f"""
   min-width: 0;
   overflow-wrap: anywhere;
 }}
+.cm-cell-center {{
+  text-align: center;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}}
 .cm-card-title {{
   font-weight: 600;
   font-size: 1.05em;

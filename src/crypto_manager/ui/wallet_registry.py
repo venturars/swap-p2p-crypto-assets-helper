@@ -104,6 +104,7 @@ def _copy_text(text: str) -> None:
 
 
 _COLUMNAS = ("Alias", "Redes", "Dirección", "Tokens")
+_COLUMNAS_CENTRADAS = ("Redes", "Dirección")
 _FILA_LAYOUT = widgets.Layout(width="100%", align_items="center")
 
 
@@ -131,10 +132,21 @@ def render_wallet_table(wallets: list[dict[str, Any]]) -> str:
     return table_html(list(_COLUMNAS), rows)
 
 
-def _celda(valor_html: str) -> widgets.HTML:
+def _celda(valor_html: str, centrada: bool = False) -> widgets.HTML:
     """Celda de una fila de widgets; el valor ya viene escapado o es HTML propio."""
     celda = widgets.HTML(value=valor_html, layout=CELL_LAYOUT)
     celda.add_class("cm-cell")
+    if centrada:
+        celda.add_class("cm-cell-center")
+    return celda
+
+
+def _contenedor(widget: widgets.Widget, centrada: bool = False) -> widgets.HBox:
+    """Celda que envuelve un widget interactivo, con el mismo reparto de ancho que el texto."""
+    celda = widgets.HBox([widget], layout=CELL_LAYOUT)
+    celda.add_class("cm-cell")
+    if centrada:
+        celda.add_class("cm-cell-center")
     return celda
 
 
@@ -146,7 +158,10 @@ def _wallet_rows(
     La dirección completa solo viaja al manejador ``on_copy``; el HTML visible muestra la
     forma abreviada. Si la copia sale bien, el enlace pasa a «Copiado ✓».
     """
-    cabecera = widgets.HBox([_celda(_esc(c)) for c in _COLUMNAS], layout=_FILA_LAYOUT)
+    cabecera = widgets.HBox(
+        [_celda(_esc(c), centrada=c in _COLUMNAS_CENTRADAS) for c in _COLUMNAS],
+        layout=_FILA_LAYOUT,
+    )
     for clase in ("cm-row", "cm-row-head", "cm-table"):
         cabecera.add_class(clase)
     filas: list[widgets.Widget] = [cabecera]
@@ -163,7 +178,13 @@ def _wallet_rows(
 
         enlace.on_click(_al_pulsar)
         fila = widgets.HBox(
-            [_celda(alias), _celda(redes), enlace, _celda(tokens)], layout=_FILA_LAYOUT
+            [
+                _celda(alias),
+                _celda(redes, centrada=True),
+                _contenedor(enlace, centrada=True),
+                _celda(tokens),
+            ],
+            layout=_FILA_LAYOUT,
         )
         fila.add_class("cm-row")
         filas.append(fila)

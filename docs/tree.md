@@ -16,6 +16,6 @@ src/crypto_manager/blockchain/     Redes, contratos verificados, RPC, decodifica
 src/crypto_manager/reconciliation/ Motor de conciliación (Fase 4, pendiente)
 src/crypto_manager/taxation/       Lotes y eventos fiscales (Fase 5, pendiente)
 src/crypto_manager/config/         Settings, constantes y RedactingFilter
-tests/                             397 tests en ficheros planos test_*.py, incluidos test_wallet_sync.py (sincronización por cartera), test_schema_guard.py (blindaje de ensure_schema), test_wallet_registry.py, test_wallet_registry_ui.py (presentación y copia de dirección), test_wallet_migration.py, test_wallet_sync_tokens.py, test_theme.py (estilo del tema y del botón de baja), test_ui.py, test_coverage_ui.py, test_wallet_report.py, test_launcher.py, test_blockchain_sync.py y test_blockchain_transfers.py
+tests/                             398 tests en ficheros planos test_*.py, incluidos test_wallet_sync.py (sincronización por cartera), test_schema_guard.py (blindaje de ensure_schema), test_wallet_registry.py, test_wallet_registry_ui.py (presentación y copia de dirección), test_wallet_migration.py, test_wallet_sync_tokens.py, test_theme.py (estilo del tema y del botón de baja), test_ui.py, test_coverage_ui.py, test_wallet_report.py, test_launcher.py, test_blockchain_sync.py y test_blockchain_transfers.py
 docs/                              Arquitectura, ERD, plan, seguridad, estado y estructura
 ```

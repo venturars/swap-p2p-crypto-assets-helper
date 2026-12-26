@@ -472,9 +472,9 @@ def _filas_de_cartera(cuaderno: widgets.VBox) -> list[widgets.HBox]:
 
 
 def _copiar_de_fila(cuaderno: widgets.VBox, alias: str) -> widgets.Button:
-    """Botón «Copiar» de la fila cuyo alias se indica."""
+    """Enlace de dirección de la fila cuyo alias se indica; es el botón que copia."""
     fila = next(f for f in _filas_de_cartera(cuaderno) if alias in _tabla_de_fila(f))
-    return next(w for w in fila.children if isinstance(w, widgets.Button))
+    return next(w for w in _walk(fila) if isinstance(w, widgets.Button))
 
 
 def _tabla_de_fila(fila: widgets.HBox) -> str:
@@ -964,3 +964,31 @@ class _TimerInmediato:
 
     def start(self) -> None:
         self.funcion()
+
+
+def test_columnas_con_mismo_reparto_y_redes_y_direccion_centradas(settings: Settings) -> None:
+    """Escenario 1: cabecera y filas usan ``CELL_LAYOUT``; «Redes» y «Dirección» van centradas."""
+    _cartera_en_base(settings, alias="Columnas")
+    cuaderno = build_wallet_registry(settings)
+    cabecera = _bloque_tabla(cuaderno).children[1]
+    fila = _filas_de_cartera(cuaderno)[0]
+
+    for celda in cabecera.children:
+        assert celda.layout.flex == theme.CELL_LAYOUT.flex == "1 1 0"
+        assert celda.layout.min_width == theme.CELL_LAYOUT.min_width == "0"
+    for celda in fila.children:
+        assert celda.layout.flex == "1 1 0"
+        assert celda.layout.min_width == "0"
+
+    centradas = {"cm-cell-center"}
+    assert centradas <= set(cabecera.children[1]._dom_classes)
+    assert centradas <= set(cabecera.children[2]._dom_classes)
+    assert not centradas & set(cabecera.children[0]._dom_classes)
+    assert not centradas & set(cabecera.children[3]._dom_classes)
+    assert centradas <= set(fila.children[1]._dom_classes)
+    assert centradas <= set(fila.children[2]._dom_classes)
+    assert not centradas & set(fila.children[0]._dom_classes)
+    assert not centradas & set(fila.children[3]._dom_classes)
+    assert isinstance(fila.children[2].children[0], widgets.Button)
+    assert "cm-address-link" in fila.children[2].children[0]._dom_classes
+    assert ".cm-cell-center" in theme.CSS
