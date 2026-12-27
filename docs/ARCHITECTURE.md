@@ -52,7 +52,7 @@ El contrato `layers` de `import-linter` en `pyproject.toml` define cuatro nivele
 
 - Catálogo en `src/crypto_manager/operations/errors.py`: `ErrorKind` (`VALIDATION`, `NOT_FOUND`, `CONFLICT`, `INTEGRIDAD`, `EXTERNO`) y `DomainError(ValueError)` con `code`, `kind` y `message`.
 - `NotFoundError` hereda de `DomainError` y `LookupError`; `ConflictError`, `IntegrityError` y `ExternalError` están definidos para fases posteriores y hoy no se lanzan desde los servicios.
-- `dashboard.py` captura excepciones en `_run` y muestra `redact_text(str(exc))`. `cash_explorer.py` no usa `_run`: `render_error` muestra, para errores de validación, el campo y la causa sin valores; para `DomainError`, `redact_text(exc.message)`; para cualquier otra excepción, un mensaje genérico sin su texto original. Ninguna de las dos mapea todavía `code` a mensajes específicos (mejora prevista para Fase 6).
+- `dashboard.py` usa `_error_message(exc)` en todas sus vías de error: `_run`, el aviso de la última sincronización AIS (`_refresh_bank_sync_info`), el bucle de sincronización por red y `_finish_bank_local`. Para errores de validación muestra el campo y la causa sin valores; para `DomainError`, `redact_text(exc.message)`; para cualquier otra excepción, un mensaje genérico sin su texto original. `cash_explorer.py` aplica el mismo criterio en `render_error`, sin usar `_run`. Ninguna de las dos mapea todavía `code` a mensajes específicos (mejora prevista para Fase 6).
 - `redact_text` y `RedactingFilter` (`src/crypto_manager/config/logging.py`) ocultan tokens, contraseñas, claves, `Bearer`, claves `0x` de 64 hex y patrones `sk-`/`ghp_`/JWT. No redactan importes ni rutas absolutas (mejora prevista).
 
 ## Verificación de fronteras

@@ -84,9 +84,43 @@ def test_rollback_y_redaccion_de_errores_en_callbacks(
     )
     _by_description(tab, widgets.Text, "Importe EUR").value = "10.00"
     salida = _click(tab, "Añadir movimiento", capsys)
-    assert "Error:" in salida
-    assert "token=***" in salida
+    # RNF-13: una excepción que no es de dominio ni de validación muestra el mensaje genérico,
+    # sin su texto original, con o sin credenciales.
+    assert (
+        "Error: No se pudo completar la acción. Revisa los datos y vuelve a intentarlo." in salida
+    )
     assert token not in salida
+
+
+def test_error_sqlalchemy_con_token_no_sale_en_el_tablero(
+    settings: Settings,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # RNF-13: SQLAlchemy incluye los parámetros de la fila; si llevan un token, no sale ni
+    # el token ni los parámetros: solo el mensaje genérico.
+    from sqlalchemy.exc import OperationalError
+
+    tab = build_dashboard(settings)
+    token = "token-jupyter-sql-987654"
+    original = OperationalError(
+        "INSERT INTO cash_movements (counterparty_reference) VALUES (?)",
+        {"p1": f"token={token}"},
+        Exception("database is locked"),
+    )
+    monkeypatch.setattr(
+        dashboard.CashService,
+        "add_movement",
+        MagicMock(side_effect=original),
+    )
+    _by_description(tab, widgets.Text, "Importe EUR").value = "10.00"
+    salida = _click(tab, "Añadir movimiento", capsys)
+    assert (
+        "Error: No se pudo completar la acción. Revisa los datos y vuelve a intentarlo." in salida
+    )
+    assert token not in salida
+    assert "[parameters" not in salida
+    assert "database is locked" not in salida
 
 
 def test_render_cash_sin_movimientos_muestra_mensaje(

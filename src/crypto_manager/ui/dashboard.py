@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import ipywidgets as widgets
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from crypto_manager.accounting.fx import FrankfurterFxClient, quote_commission
@@ -18,6 +19,7 @@ from crypto_manager.config.plan_lifecycle import cleanup_completed_plan
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.documents.service import DocumentService
+from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.schemas import (
     CashMovementCreate,
     OperationCreate,
@@ -33,17 +35,38 @@ from crypto_manager.operations.service import (
 )
 from crypto_manager.ui.theme import status_banner
 
+GENERIC_ERROR_MESSAGE = "No se pudo completar la acción. Revisa los datos y vuelve a intentarlo."
+
+
+def _error_message(exc: Exception) -> str:
+    """Texto saneado de un error del tablero, con el mismo criterio que ``cash_explorer``.
+
+    Validación: campo y causa, sin valores. Dominio: su mensaje, redactado. Cualquier otra
+    excepción (SQLAlchemy incluido) no muestra su texto original, porque puede llevar los
+    valores de la fila en ``[parameters: …]``: muestra un mensaje genérico (RNF-13).
+    """
+    if isinstance(exc, ValidationError):
+        return redact_text(
+            "; ".join(
+                f"{'.'.join(str(part) for part in err['loc']) or 'campo'}: {err['msg']}"
+                for err in exc.errors()
+            )
+        )
+    if isinstance(exc, DomainError):
+        return redact_text(exc.message)
+    return GENERIC_ERROR_MESSAGE
+
 
 def _parse_decimal(text: str, field: str, *, required: bool = False) -> Decimal | None:
     value = str(text or "").strip()
     if not value:
         if required:
-            raise ValueError(f"{field} es obligatorio")
+            raise DomainError(f"{field} es obligatorio")
         return None
     try:
         return Decimal(value.replace(",", "."))
     except InvalidOperation as exc:
-        raise ValueError(f"{field} debe ser un número decimal válido") from exc
+        raise DomainError(f"{field} debe ser un número decimal válido") from exc
 
 
 def _date_to_utc(value: date | datetime | None) -> datetime | None:
@@ -343,7 +366,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                 info = BankSyncService(session, settings).last_sync_status()
         except Exception as exc:
             bank_sync_html.value = status_banner(
-                f"Error al consultar la última actualización bancaria: {redact_text(str(exc))}",
+                f"Error al consultar la última actualización bancaria: {_error_message(exc)}",
                 "error",
             )
             return
@@ -401,7 +424,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         except Exception as exc:
             with output:
                 output.clear_output(wait=True)
-                print("Error:", redact_text(str(exc)))
+                print("Error:", _error_message(exc))
 
     def on_refresh(_: Any) -> None:
         _run(refresh, dash_out)
@@ -463,7 +486,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         def action() -> None:
             op_id = op_review_id.value.strip()
             if not op_id:
-                raise ValueError("Indica el ID de la operación")
+                raise DomainError("Indica el ID de la operación")
             with session_scope() as session:
                 OperationService(session).update_operation(
                     op_id,
@@ -509,7 +532,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             name = str(item.get("name", ""))
             content = item.get("content", b"")
         else:
-            raise ValueError("Selecciona un fichero antes de subir")
+            raise DomainError("Selecciona un fichero antes de subir")
         if isinstance(content, memoryview):
             content = content.tobytes()
         if not isinstance(content, bytes):
@@ -546,7 +569,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         def action() -> None:
             doc_id_value = doc_id.value.strip()
             if not doc_id_value:
-                raise ValueError("Indica el ID del documento")
+                raise DomainError("Indica el ID del documento")
             from IPython.display import FileLink, display
 
             with session_scope() as session:
@@ -564,7 +587,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         def action() -> None:
             doc_id_value = doc_id.value.strip()
             if not doc_id_value:
-                raise ValueError("Indica el ID del documento")
+                raise DomainError("Indica el ID del documento")
             with session_scope() as session:
                 DocumentService(settings, session).delete_document(
                     doc_id_value, confirm_delete=doc_confirm.value
@@ -599,7 +622,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                         outcome = WalletService(session, settings).sync_chain(chain_id)
                     _print_wallet_outcome(outcome)
                 except Exception as exc:
-                    print(f"{chain_id}: error · {redact_text(str(exc))}")
+                    print(f"{chain_id}: error · {_error_message(exc)}")
                 refresh_wallets()
 
         _run(action, wallet_out)
@@ -654,7 +677,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         except Exception as exc:
             with bank_out:
                 bank_out.clear_output(wait=True)
-                print("Error:", redact_text(str(exc)))
+                print("Error:", _error_message(exc))
         finally:
             callback.close()
             if bank_auth_state["callback"] is callback:
