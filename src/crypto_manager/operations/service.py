@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from crypto_manager.accounting.fx import FrankfurterFxClient
 from crypto_manager.config.constants import DISPLAY_TZ
@@ -20,6 +20,7 @@ from crypto_manager.models import (
     BlockchainTransaction,
     CashMovement,
     CatalogToken,
+    ImportBatch,
     Operation,
     SyncHistory,
     Wallet,
@@ -28,6 +29,7 @@ from crypto_manager.models import (
 from crypto_manager.models.types import as_utc
 from crypto_manager.operations.errors import DomainError, ExternalError, NotFoundError
 from crypto_manager.operations.schemas import (
+    BankTransactionFilter,
     CashMovementCreate,
     CashMovementUpdate,
     OperationCreate,
@@ -311,9 +313,26 @@ class AccountingService:
             )
         return balances
 
+    @staticmethod
+    def _latest_bank_balance_eur(session: Session) -> Decimal:
+        """Último saldo EUR informado por AIS o por un extracto, sin inventar cifras."""
+        summaries = session.scalars(
+            select(ImportBatch.summary_json)
+            .where(ImportBatch.source_type == "bank", ImportBatch.summary_json.is_not(None))
+            .order_by(ImportBatch.finished_at.desc(), ImportBatch.id.desc())
+        ).all()
+        for summary in summaries:
+            if isinstance(summary, dict) and summary.get("eur_balance") is not None:
+                try:
+                    return Decimal(str(summary["eur_balance"]))
+                except InvalidOperation:
+                    continue
+        return Decimal("0.00")
+
     def dashboard_summary(self) -> dict[str, Any]:
         """Devuelve saldos por activo, totales y contadores del mes en Europe/Madrid."""
         cash_balance = CashService(self.session).cash_balance()
+        bank_balance = self._latest_bank_balance_eur(self.session)
         by_asset = self._asset_balances()
         crypto_balances = {
             code: {
@@ -363,7 +382,7 @@ class AccountingService:
         )
 
         return {
-            "eur_revolut_balance": Decimal("0.00"),
+            "eur_revolut_balance": bank_balance,
             "eur_cash_balance": cash_balance,
             "crypto_balances": crypto_balances,
             "operations_this_month": operations_this_month,
@@ -381,21 +400,163 @@ class BankSyncService:
     def __init__(self, session: Session, settings: Any) -> None:
         from crypto_manager.banking.enable_banking import EnableBankingProvider
 
+        self.session = session
         self.provider = EnableBankingProvider(settings, session)
+
+    def coverage(self, *, today: date | None = None) -> dict[str, Any]:
+        """Cobertura de 90 días: si hay hueco, AIS está bloqueado y CSV/XLSX sigue abierto."""
+        from crypto_manager.operations.banking_coverage import coverage_status
+
+        return coverage_status(self.session, today=today)
 
     def status(self) -> dict[str, Any]:
         return self.provider.get_connection_status()
 
     def start_authorization(self) -> dict[str, Any]:
+        from crypto_manager.operations.banking_coverage import require_ais_allowed
+
+        require_ais_allowed(self.session)
         return self.provider.start_authorization()
 
     def complete_and_sync(self, code: str, *, strategy: str = "longest") -> dict[str, Any]:
+        from crypto_manager.operations.banking_coverage import require_ais_allowed
+
+        require_ais_allowed(self.session)
         self.provider.complete_authorization(code)
         counters = self.provider.sync_transactions(strategy=strategy)
         return {"status": self.provider.get_connection_status(), "sync": counters}
 
     def disconnect(self) -> None:
         self.provider.disconnect()
+
+    def import_statement(self, file_bytes: bytes, original_filename: str) -> dict[str, Any]:
+        """Importa un extracto CSV/XLSX; nunca lo bloquea la regla de cobertura de 90 días.
+
+        Las cabeceras son las del extracto de muestra de Revolut; los errores de formato
+        se traducen a ``DomainError`` para la capa de UI.
+        """
+        from crypto_manager.banking.revolut_statements import (
+            RevolutStatementProvider,
+            StatementImportError,
+        )
+
+        try:
+            return RevolutStatementProvider().import_bytes(
+                file_bytes, original_filename, session=self.session
+            )
+        except StatementImportError as exc:
+            raise DomainError(str(exc), code=exc.code) from exc
+
+    def list_transactions(
+        self,
+        filters: BankTransactionFilter | None = None,
+        sort_by: Literal["date", "amount", "counterparty"] = "date",
+        descending: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Lista movimientos bancarios con filtros, orden y adjuntos, sin exponer ORM.
+
+        Los filtros se combinan (Y); ``text`` busca en descripción, contraparte,
+        referencia, identificador del proveedor y fichero de origen. ``amount``
+        compara el valor absoluto del importe. Lanza ``DomainError``
+        ``FILTRO_NO_VALIDO`` si el rango de fechas está invertido o el orden no existe.
+        """
+        if sort_by not in {"date", "amount", "counterparty"}:
+            raise DomainError("Orden no válido", code="FILTRO_NO_VALIDO")
+        flt = filters or BankTransactionFilter()
+        if flt.date_from is not None and flt.date_to is not None and flt.date_from > flt.date_to:
+            raise DomainError("El rango de fechas está invertido", code="FILTRO_NO_VALIDO")
+
+        stmt = select(BankTransaction).options(selectinload(BankTransaction.documents))
+        if flt.provider is not None:
+            stmt = stmt.where(func.lower(BankTransaction.provider) == flt.provider.lower())
+        if flt.direction is not None:
+            stmt = stmt.where(BankTransaction.direction == flt.direction)
+        if flt.status is not None:
+            stmt = stmt.where(BankTransaction.status == flt.status)
+        if flt.text is not None:
+            pattern = f"%{flt.text}%"
+            stmt = stmt.where(
+                or_(
+                    BankTransaction.description.ilike(pattern),
+                    BankTransaction.counterparty_name.ilike(pattern),
+                    BankTransaction.reference.ilike(pattern),
+                    BankTransaction.provider_tx_id.ilike(pattern),
+                    BankTransaction.source_file.ilike(pattern),
+                )
+            )
+        if flt.date_from is not None:
+            stmt = stmt.where(BankTransaction.booking_date >= flt.date_from)
+        if flt.date_to is not None:
+            stmt = stmt.where(BankTransaction.booking_date <= flt.date_to)
+        if flt.amount is not None:
+            stmt = stmt.where(
+                func.abs(BankTransaction.amount_eur) == abs(flt.amount).quantize(Decimal("0.01"))
+            )
+
+        columns = {
+            "date": (BankTransaction.booking_date, BankTransaction.id),
+            "amount": (BankTransaction.amount_eur, BankTransaction.id),
+            "counterparty": (BankTransaction.counterparty_name, BankTransaction.id),
+        }
+        primary, tie_breaker = columns[sort_by]
+        order = (
+            (primary.desc(), tie_breaker.desc())
+            if descending
+            else (primary.asc(), tie_breaker.asc())
+        )
+        stmt = stmt.order_by(*order)
+        return [_bank_transaction_dict(tx) for tx in self.session.scalars(stmt).all()]
+
+    def get_transaction(self, transaction_id: int) -> dict[str, Any]:
+        """Detalle de un movimiento bancario con sus adjuntos, sin exponer ORM."""
+        stmt = (
+            select(BankTransaction)
+            .options(selectinload(BankTransaction.documents))
+            .where(BankTransaction.id == transaction_id)
+        )
+        tx = self.session.scalar(stmt)
+        if tx is None:
+            raise NotFoundError(f"Transacción bancaria {transaction_id} no encontrada")
+        return _bank_transaction_dict(tx)
+
+
+def _bank_transaction_dict(tx: BankTransaction) -> dict[str, Any]:
+    """Serializa un movimiento bancario y sus documentos para la capa de UI."""
+    return {
+        "id": tx.id,
+        "account_id": tx.account_id,
+        "provider": tx.provider,
+        "provider_tx_id": tx.provider_tx_id,
+        "source_file": tx.source_file,
+        "source_format": tx.source_format,
+        "booking_date": tx.booking_date,
+        "value_date": tx.value_date,
+        "description": tx.description,
+        "counterparty_name": tx.counterparty_name,
+        "counterparty_iban_masked": tx.counterparty_iban_masked,
+        "reference": tx.reference,
+        "amount_eur": tx.amount_eur,
+        "currency": tx.currency,
+        "status": tx.status,
+        "direction": tx.direction,
+        "classification": tx.classification,
+        "operation_id": tx.operation_id,
+        "fingerprint": tx.fingerprint,
+        "is_duplicate": tx.is_duplicate,
+        "imported_at": tx.imported_at,
+        "documents": [
+            {
+                "id": doc.id,
+                "original_filename": doc.original_filename,
+                "file_type": doc.file_type,
+                "file_size": doc.file_size,
+                "category": doc.category,
+                "description": doc.description,
+                "uploaded_at": doc.uploaded_at,
+            }
+            for doc in sorted(tx.documents, key=lambda d: (d.uploaded_at, d.id), reverse=True)
+        ],
+    }
 
 
 class WalletService:

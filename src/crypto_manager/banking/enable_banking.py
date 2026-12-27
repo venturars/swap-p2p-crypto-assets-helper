@@ -361,12 +361,18 @@ class EnableBankingProvider(BankProvider):
             start_date, end_date, account_uid=account_uid, strategy=strategy
         )
         accounts = {a["uid"]: a for a in self.get_accounts()}
+        eur_balance: Decimal | None = None
+        for balance in self.get_balances():
+            if balance["currency"] == ASSET_EUR and balance["balance_type"] in {"CLBD", "ITAV"}:
+                eur_balance = balance["amount"]
+                break
         batch = ImportBatch(
             source_type="bank",
             provider="enable_banking",
             source_format="ais",
             row_count=len(rows),
             started_at=started,
+            summary_json={"eur_balance": str(eur_balance)} if eur_balance is not None else None,
         )
         account_by_uid = accounts
         self.session.add(batch)

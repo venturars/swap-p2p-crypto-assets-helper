@@ -12,7 +12,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import Document
+from crypto_manager.models import BankTransaction, Document
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.repositories.audit import record_audit
 
@@ -63,6 +63,12 @@ class DocumentService:
         self.settings.ensure_directories()
         return self.settings.documents_dir.resolve()
 
+    def _require_bank_transaction(self, bank_transaction_id: int) -> BankTransaction:
+        tx = self.session.get(BankTransaction, bank_transaction_id)
+        if tx is None:
+            raise NotFoundError(f"Transacción bancaria {bank_transaction_id} no encontrada")
+        return tx
+
     def upload(
         self,
         file_bytes: bytes,
@@ -70,8 +76,16 @@ class DocumentService:
         operation_id: str | None = None,
         category: str | None = None,
         description: str | None = None,
+        *,
+        bank_transaction_id: int | None = None,
     ) -> Document:
-        """Valida, escribe con 'xb' (sin sobrescribir) y registra el documento."""
+        """Valida, escribe con 'xb' (sin sobrescribir) y registra el documento.
+
+        Cuando se indica ``bank_transaction_id``, la transacción bancaria debe existir;
+        la comprobación ocurre antes de escribir el fichero para no dejar huérfanos en disco.
+        """
+        if bank_transaction_id is not None:
+            self._require_bank_transaction(bank_transaction_id)
         clean_name = _sanitize_filename(original_filename)
         ext = Path(clean_name).suffix.lower()
         allowed = self.settings.allowed_extensions()
@@ -97,6 +111,7 @@ class DocumentService:
         doc = Document(
             id=str(uuid4()),
             operation_id=operation_id,
+            bank_transaction_id=bank_transaction_id,
             original_filename=clean_name,
             internal_filename=internal_filename,
             file_type=ext.lstrip("."),
@@ -166,6 +181,43 @@ class DocumentService:
         record_audit(self.session, "document", doc.id, "associate", before, _snapshot(doc), reason)
         return doc
 
+    def associate_bank_transaction(
+        self, doc_id: str, bank_transaction_id: int, reason: str = ""
+    ) -> Document:
+        """Vincula un documento existente a una transacción bancaria y audita el cambio."""
+        self._require_bank_transaction(bank_transaction_id)
+        doc = self._get(doc_id)
+        before = _snapshot(doc)
+        doc.bank_transaction_id = bank_transaction_id
+        self.session.flush()
+        record_audit(
+            self.session,
+            "document",
+            doc.id,
+            "associate_bank_transaction",
+            before,
+            _snapshot(doc),
+            reason,
+        )
+        return doc
+
+    def unassociate_bank_transaction(self, doc_id: str, reason: str = "") -> Document:
+        """Desvincula un documento de su transacción bancaria y audita el cambio."""
+        doc = self._get(doc_id)
+        before = _snapshot(doc)
+        doc.bank_transaction_id = None
+        self.session.flush()
+        record_audit(
+            self.session,
+            "document",
+            doc.id,
+            "unassociate_bank_transaction",
+            before,
+            _snapshot(doc),
+            reason,
+        )
+        return doc
+
     def unassociate(self, doc_id: str, reason: str = "") -> Document:
         doc = self._get(doc_id)
         before = _snapshot(doc)
@@ -206,11 +258,17 @@ class DocumentService:
         path.unlink(missing_ok=True)
 
     def list_documents(
-        self, operation_id: str | None = None, query: str | None = None
+        self,
+        operation_id: str | None = None,
+        query: str | None = None,
+        *,
+        bank_transaction_id: int | None = None,
     ) -> list[Document]:
         stmt = select(Document)
         if operation_id:
             stmt = stmt.where(Document.operation_id == operation_id)
+        if bank_transaction_id is not None:
+            stmt = stmt.where(Document.bank_transaction_id == bank_transaction_id)
         if query:
             pattern = f"%{query.strip()}%"
             stmt = stmt.where(
@@ -229,6 +287,7 @@ class DocumentService:
             {
                 "id": doc.id,
                 "operation_id": doc.operation_id,
+                "bank_transaction_id": doc.bank_transaction_id,
                 "original_filename": doc.original_filename,
                 "internal_filename": doc.internal_filename,
                 "file_type": doc.file_type,

@@ -280,13 +280,10 @@ def test_revolut_provider_sin_credenciales_ni_scraping() -> None:
     assert not hasattr(provider, "token")
     assert provider.get_connection_status() == {
         "provider": "revolut",
-        "status": "phase_3_pending",
+        "status": "statement_import_only",
         "connected": False,
     }
     for method_name in ABSTRACT_METHODS - {"get_connection_status"}:
         with pytest.raises(NotImplementedError):
             getattr(provider, method_name)()
-    from pathlib import Path
-
-    with pytest.raises(NotImplementedError):
-        provider.import_file(Path("extracto.csv"))
+    assert "import_file" not in ABSTRACT_METHODS

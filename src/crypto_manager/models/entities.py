@@ -229,6 +229,7 @@ class BankTransaction(Base):
     account: Mapped[BankAccount] = relationship(back_populates="bank_transactions")
     import_batch: Mapped[ImportBatch | None] = relationship(back_populates="bank_transactions")
     operation: Mapped[Operation | None] = relationship(back_populates="bank_transactions")
+    documents: Mapped[list[Document]] = relationship(back_populates="bank_transaction")
     payments: Mapped[list[Payment]] = relationship(back_populates="bank_transaction")
 
 
@@ -418,6 +419,9 @@ class Document(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     operation_id: Mapped[str | None] = mapped_column(ForeignKey("operations.id"), nullable=True)
+    bank_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("bank_transactions.id"), nullable=True, index=True
+    )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     internal_filename: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     file_type: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -433,6 +437,7 @@ class Document(Base):
     )
 
     operation: Mapped[Operation | None] = relationship(back_populates="documents")
+    bank_transaction: Mapped[BankTransaction | None] = relationship(back_populates="documents")
     cash_movements: Mapped[list[CashMovement]] = relationship(back_populates="document")
 
 

@@ -255,6 +255,21 @@ def test_bank_sync_service_delega_en_el_proveedor_sin_red(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """La fachada de banca delega estado, autorización, sincronización y desconexión."""
+    from crypto_manager.models import BankAccount, BankTransaction
+
+    account = BankAccount(provider="enable_banking", name="Revolut")
+    session.add(account)
+    session.flush()
+    session.add(
+        BankTransaction(
+            account_id=account.id,
+            provider="enable_banking",
+            booking_date=date.today(),
+            amount_eur=Decimal("10.00"),
+            fingerprint="tx-reciente-para-ais",
+        )
+    )
+    session.flush()
     monkeypatch.setattr(
         "crypto_manager.banking.enable_banking.EnableBankingProvider", _FakeBankProvider
     )

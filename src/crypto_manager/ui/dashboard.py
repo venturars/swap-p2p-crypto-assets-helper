@@ -30,6 +30,7 @@ from crypto_manager.operations.service import (
     OperationService,
     WalletService,
 )
+from crypto_manager.ui.theme import status_banner
 
 
 def _parse_decimal(text: str, field: str, *, required: bool = False) -> Decimal | None:
@@ -163,6 +164,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     # --- Documentos ---
     doc_upload = widgets.FileUpload(accept="", multiple=False, description="Seleccionar")
     doc_op_id = widgets.Text(description="Operación ID", placeholder="UUID opcional")
+    doc_bank_tx_id = widgets.Text(description="Mov. banca ID", placeholder="ID numérico opcional")
     doc_category = widgets.Text(description="Categoría", placeholder="justificante")
     doc_desc = widgets.Text(description="Descripción")
     btn_doc_upload = widgets.Button(description="Subir", button_style="success")
@@ -186,6 +188,13 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     bank_code = widgets.Text(description="Código SCA", placeholder="code del retorno")
     btn_bank_sync = widgets.Button(description="Completar y sincronizar", button_style="success")
     btn_bank_disconnect = widgets.Button(description="Revocar sesión", button_style="danger")
+    bank_statement_upload = widgets.FileUpload(
+        accept=".csv,.xlsx", multiple=False, description="Extracto"
+    )
+    btn_bank_statement_import = widgets.Button(
+        description="Importar CSV/XLSX", button_style="success"
+    )
+    bank_coverage_html = widgets.HTML(value="")
     bank_out = widgets.Output()
 
     def _render_ops(session: Any) -> None:
@@ -250,14 +259,14 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             f"<td>{_esc(d.id)}</td><td>{_esc(d.original_filename)}</td>"
             f"<td>{_esc(d.category)}</td><td>{_esc(d.file_size)}</td>"
             f"<td>{_esc(d.sha256[:12])}</td><td>{_esc(d.operation_id)}</td>"
-            f"<td>{_esc(d.description)}</td>"
+            f"<td>{_esc(d.bank_transaction_id)}</td><td>{_esc(d.description)}</td>"
             "</tr>"
             for d in docs
         )
         doc_list_html.value = (
             "<table border='1' cellpadding='4'>"
             "<tr><th>ID</th><th>Nombre</th><th>Categoría</th><th>Bytes</th>"
-            "<th>SHA-256</th><th>Operación</th><th>Descripción</th></tr>"
+            "<th>SHA-256</th><th>Operación</th><th>Mov. banca</th><th>Descripción</th></tr>"
             f"{rows}</table>"
         )
 
@@ -333,6 +342,24 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         with session_scope() as session:
             _render_wallets(session)
 
+    def _refresh_bank_coverage() -> None:
+        """Muestra la cobertura de 90 días y bloquea AIS mientras haya hueco."""
+        try:
+            with session_scope() as session:
+                coverage = BankSyncService(session, settings).coverage()
+        except Exception as exc:
+            bank_coverage_html.value = status_banner(
+                f"Error al consultar la cobertura bancaria: {redact_text(str(exc))}", "error"
+            )
+            return
+        requires_csv = coverage.get("requires_csv") is True
+        btn_bank_auth.disabled = requires_csv
+        btn_bank_sync.disabled = requires_csv
+        bank_code.disabled = requires_csv
+        bank_coverage_html.value = status_banner(
+            str(coverage["message"]), "warning" if requires_csv else "ok"
+        )
+
     def refresh() -> None:
         """Recalcula todas las vistas desde los servicios de dominio."""
         with session_scope() as session:
@@ -357,8 +384,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             dash_metrics.value = (
                 "<h4>Resumen (Fase 1)</h4>"
                 "<table border='1' cellpadding='4'>"
-                f"<tr><td>Saldo Revolut EUR</td><td>{_format_decimal(summary['eur_revolut_balance'])}"
-                " (importación en Fase 3)</td></tr>"
+                f"<tr><td>Saldo Revolut EUR</td><td>{_format_decimal(summary['eur_revolut_balance'])}</td></tr>"
                 f"<tr><td>Saldo efectivo EUR</td><td>{_format_decimal(summary['eur_cash_balance'])}</td></tr>"
                 f"<tr><td>Operaciones este mes (Europe/Madrid)</td>"
                 f"<td>{_esc(summary['operations_this_month'])}</td></tr>"
@@ -374,6 +400,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             _render_cash(session)
             _render_docs(session)
             _render_wallets(session)
+        _refresh_bank_coverage()
 
     def _run(action: Any, output: widgets.Output) -> None:
         try:
@@ -481,8 +508,8 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
         _run(action, cash_out)
 
-    def _uploaded_bytes() -> tuple[str, bytes]:
-        value = doc_upload.value
+    def _uploaded_bytes(upload: widgets.FileUpload) -> tuple[str, bytes]:
+        value = upload.value
         if isinstance(value, dict):
             name = str(value.get("name", ""))
             content = value.get("content", b"")
@@ -500,12 +527,15 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
     def on_doc_upload(_: Any) -> None:
         def action() -> None:
-            name, content = _uploaded_bytes()
+            name, content = _uploaded_bytes(doc_upload)
             with session_scope() as session:
                 doc = DocumentService(settings, session).upload(
                     content,
                     name,
                     operation_id=doc_op_id.value.strip() or None,
+                    bank_transaction_id=int(doc_bank_tx_id.value.strip())
+                    if doc_bank_tx_id.value.strip()
+                    else None,
                     category=doc_category.value.strip() or None,
                     description=doc_desc.value.strip() or None,
                 )
@@ -636,10 +666,21 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
         _bank_action(action)
 
+    def on_bank_statement_import(_: Any) -> None:
+        def action() -> None:
+            name, content = _uploaded_bytes(bank_statement_upload)
+            with session_scope() as session:
+                result = BankSyncService(session, settings).import_statement(content, name)
+                print("Extracto importado:", result)
+            refresh()
+
+        _bank_action(action)
+
     btn_bank_status.on_click(on_bank_status)
     btn_bank_auth.on_click(on_bank_auth)
     btn_bank_sync.on_click(on_bank_sync)
     btn_bank_disconnect.on_click(on_bank_disconnect)
+    btn_bank_statement_import.on_click(on_bank_statement_import)
 
     dashboard_tab = widgets.VBox([dash_metrics, btn_refresh, dash_out], layout={"padding": "8px"})
     operations_tab = widgets.VBox(
@@ -669,17 +710,16 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     )
     banking_tab = widgets.VBox(
         [
+            bank_coverage_html,
             _panel(
                 "Revolut vía Open Banking AIS (solo lectura, €0/mes)",
                 widgets.HBox([btn_bank_status, btn_bank_auth, btn_bank_disconnect]),
                 widgets.HBox([bank_code, btn_bank_sync]),
                 bank_out,
             ),
-            _info_panel(
+            _panel(
                 "Importación de extractos CSV/XLSX",
-                "Fase 3 (respaldo)",
-                "Disponible como respaldo para historial anterior a los 90 días; "
-                "no se muestran datos simulados.",
+                widgets.HBox([bank_statement_upload, btn_bank_statement_import]),
             ),
         ],
         layout={"padding": "8px"},
@@ -726,7 +766,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             _panel(
                 "Cargar documento",
                 doc_upload,
-                widgets.HBox([doc_op_id, doc_category, doc_desc]),
+                widgets.HBox([doc_op_id, doc_bank_tx_id, doc_category, doc_desc]),
                 btn_doc_upload,
             ),
             _panel(

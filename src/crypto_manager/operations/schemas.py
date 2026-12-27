@@ -269,6 +269,33 @@ class WalletTransactionFilter(BaseModel):
         return value
 
 
+class BankTransactionFilter(BaseModel):
+    """Criterios opcionales para la lista de movimientos bancarios."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str | None = None
+    direction: Direction | None = None
+    status: Literal["completed", "pending"] | None = None
+    text: str | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+    amount: Decimal | None = None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def reject_floats(cls, value: object) -> object:
+        return _no_float(value, "amount")
+
+    @field_validator("provider", "text", mode="before")
+    @classmethod
+    def blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+
 class WalletToken(BaseModel):
     """Token que una cartera sigue: red y dirección del contrato verificado."""
 
