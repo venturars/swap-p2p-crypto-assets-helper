@@ -24,7 +24,7 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 - **Límite actual:** el filtro no redacta importes ni rutas absolutas; esa mejora queda prevista para la Fase 6.
 - Los cuadernos no contienen literales de token ni claves; `.env` y `data/` están excluidos del control de versiones en `.gitignore`.
 - El cuaderno `wallet_registry.ipynb` solo lee y escribe la base local, sin RPC ni credenciales. Alta, edición y baja no consultan la red. Los mensajes de error y avisos muestran la dirección abreviada.
-- La carga del cuaderno `wallet_explorer.ipynb` solo lee la base local y no pide credenciales. Su botón «Sincronizar cartera» consulta el RPC de lectura de la red de la cartera seleccionada, con la URL RPC solo en memoria, sin firma ni claves privadas. Las direcciones de contraparte solo se muestran en la aplicación local, abreviadas en avisos y errores, y no entran en exportaciones ni en `raw_payload`.
+- La carga del cuaderno `wallet_explorer.ipynb` solo lee la base local y no pide credenciales. Su botón «Sincronizar cartera» consulta el RPC de lectura de la red elegida en el selector o, con «Todas las redes», el de cada red de la cartera seleccionada, con la URL RPC solo en memoria, sin firma ni claves privadas; ninguna otra cartera se sincroniza. La lista de transacciones muestra las direcciones de contraparte abreviadas; el detalle de la transacción seleccionada muestra las completas, solo en la aplicación local. El botón «Copiar dirección» copia la dirección completa al portapapeles del equipo, sin registro ni envío. El explorador no muestra estadísticas de contrapartes. Las direcciones abreviadas aparecen también en avisos y errores, y ninguna exportación ni `raw_payload` cambia.
 
 ## Blockchain y cuentas bancarias
 

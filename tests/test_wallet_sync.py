@@ -46,7 +46,6 @@ from crypto_manager.models import (
 )
 from crypto_manager.operations.errors import NotFoundError
 from crypto_manager.operations.service import AccountingService, WalletService
-from crypto_manager.ui import wallet_explorer
 from crypto_manager.ui.wallet_explorer import (
     build_wallet_explorer,
     render_error,
@@ -54,6 +53,7 @@ from crypto_manager.ui.wallet_explorer import (
 )
 
 CHAIN_ETH = 1
+CHAIN_POLYGON = 137
 
 
 def _wallet(session: Session, address: str, *, chain_id: int = BASE, own: bool = True) -> Wallet:
@@ -146,24 +146,26 @@ def test_sync_wallet_envio_interno_solo_en_origen(settings: Settings, session: S
 
 
 def test_sync_wallet_saldos_de_origen_y_destino(settings: Settings, session: Session) -> None:
-    """Escenario 10 con el informe: A sale 1,5 y B lo recibe, con la misma cifra en ambos."""
+    """Escenario 10 con el resumen: A sale 1,5 y B lo recibe, con la misma cifra en ambos."""
     a, b = _setup_wallets(session)
     logs = [_transfer(WALLET_A, WALLET_B, 1_500_000, block=20)]
     sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), b, BASE)  # type: ignore[arg-type]
     sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), a, BASE)  # type: ignore[arg-type]
 
     service = WalletService(session, _cfg(settings))
-    rep_a = service.wallet_report(a.id)
-    rep_b = service.wallet_report(b.id)
+    res_a = service.wallet_summary(a.id)
+    res_b = service.wallet_summary(b.id)
 
-    usdc_a = next(x for x in rep_a["balances"] if x["asset"] == "USDC_BASE")
-    usdc_b = next(x for x in rep_b["balances"] if x["asset"] == "USDC_BASE")
+    usdc_a = next(x for x in res_a["by_network"][0]["assets"] if x["asset"] == "USDC_BASE")
+    usdc_b = next(x for x in res_b["by_network"][0]["assets"] if x["asset"] == "USDC_BASE")
     assert usdc_a["salidas"] == Decimal("1.5")
     assert usdc_a["saldo"] == Decimal("-1.5")
     assert usdc_b["entradas"] == Decimal("1.5")
     assert usdc_b["saldo"] == Decimal("1.5")
-    assert rep_a["internal_transfers"][0]["sent"] == 1
-    assert rep_b["internal_transfers"][0]["received"] == 1
+    salida = service.wallet_transactions(a.id)[0]
+    entrada = service.wallet_transactions(b.id)[0]
+    assert (salida["direction"], salida["kind"]) == ("enviada", "interna")
+    assert (entrada["direction"], entrada["kind"]) == ("recibida", "interna")
 
 
 def test_sync_wallet_repetir_no_duplica(settings: Settings, session: Session) -> None:
@@ -497,35 +499,52 @@ def test_render_error_nombra_la_accion_y_sanea() -> None:
     assert WALLET_A not in texto
 
 
-def _explorador(
-    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> tuple[widgets.VBox, list[Any]]:
+def _explorador(session: Session, settings: Settings) -> widgets.VBox:
     a = _wallet(session, WALLET_A)
     a.alias = "Alfa"
     session.commit()
     session.close()
-    mostrado: list[Any] = []
-    monkeypatch.setattr(wallet_explorer, "display", lambda widget: mostrado.append(widget))
-    monkeypatch.setattr(wallet_explorer, "clear_output", lambda **_kw: None)
-    return build_wallet_explorer(settings), mostrado
+    return build_wallet_explorer(settings)
 
 
-def _boton(widget: widgets.VBox) -> widgets.Button:
-    return next(c for c in widget.children if isinstance(c, widgets.Button))
+def _descendientes(widget: widgets.Widget) -> list[widgets.Widget]:
+    """Todos los widgets de un árbol, en orden de aparición."""
+    hijos = list(getattr(widget, "children", ()))
+    return [w for h in hijos for w in [h, *_descendientes(h)]]
+
+
+def _boton(widget: widgets.VBox, descripcion: str = "Sincronizar cartera") -> widgets.Button:
+    return next(
+        w
+        for w in _descendientes(widget)
+        if isinstance(w, widgets.Button) and w.description == descripcion
+    )
 
 
 def _vista_sincronizacion(widget: widgets.VBox) -> widgets.HTML:
-    return [c for c in widget.children if isinstance(c, widgets.HTML)][1]
+    """Vista que sigue a la fila de controles: donde pinta el resultado de sincronizar."""
+    hijos = list(widget.children)
+    return hijos[next(i for i, c in enumerate(hijos) if isinstance(c, widgets.HBox)) + 1]
+
+
+def _textos(widget: widgets.VBox) -> str:
+    return " ".join(w.value for w in _descendientes(widget) if isinstance(w, widgets.HTML))
+
+
+def _selector(widget: widgets.VBox) -> widgets.Dropdown:
+    return next(w for w in _descendientes(widget) if isinstance(w, widgets.Dropdown))
 
 
 def test_boton_sincroniza_la_cartera_seleccionada(
     session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 16: el botón llama a sync_wallet con la cartera elegida y vuelve a pedir el informe."""
-    widget, mostrado = _explorador(session, settings, monkeypatch)
+    """Escenario 16: el botón llama a sync_wallet con la cartera elegida y refresca la vista."""
+    widget = _explorador(session, settings)
     llamadas: list[int] = []
 
-    def _sync(self: WalletService, wallet_id: int) -> list[dict[str, Any]]:
+    def _sync(
+        self: WalletService, wallet_id: int, chain_id: int | None = None
+    ) -> list[dict[str, Any]]:
         llamadas.append(wallet_id)
         return [
             {
@@ -542,25 +561,23 @@ def test_boton_sincroniza_la_cartera_seleccionada(
         ]
 
     monkeypatch.setattr(WalletService, "sync_wallet", _sync)
-    antes = len(mostrado)
     _boton(widget).click()
 
     assert len(llamadas) == 1
-    assert llamadas[0] == next(c for c in widget.children if isinstance(c, widgets.Dropdown)).value
+    assert llamadas[0] == _selector(widget).value
     assert "Sincronización completada" in _vista_sincronizacion(widget).value
     assert "Insertados: 2" in _vista_sincronizacion(widget).value
-    assert len(mostrado) > antes, "Tras sincronizar debe volver a pintarse el informe"
-    assert "Alfa" in mostrado[-1].value
+    assert "Alfa" in _textos(widget), "Tras sincronizar la vista debe refrescarse"
 
 
 def test_boton_muestra_error_saneado(
     session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Escenario 16: un error se muestra saneado y no deja la sincronización bloqueada."""
-    widget, _ = _explorador(session, settings, monkeypatch)
+    widget = _explorador(session, settings)
     secreto = "api_key=clave-secreta-789"
 
-    def _falla(self: WalletService, wallet_id: int) -> dict[str, Any]:
+    def _falla(self: WalletService, wallet_id: int, chain_id: int | None = None) -> None:
         raise RuntimeError(f"Fallo con {secreto} en {WALLET_A}")
 
     monkeypatch.setattr(WalletService, "sync_wallet", _falla)
@@ -577,11 +594,13 @@ def test_boton_queda_desactivado_mientras_sincroniza(
     session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """CB-13: durante la sincronización el botón está desactivado; después vuelve a activarse."""
-    widget, _ = _explorador(session, settings, monkeypatch)
+    widget = _explorador(session, settings)
     boton = _boton(widget)
     estado_durante: list[bool] = []
 
-    def _sync(self: WalletService, wallet_id: int) -> list[dict[str, Any]]:
+    def _sync(
+        self: WalletService, wallet_id: int, chain_id: int | None = None
+    ) -> list[dict[str, Any]]:
         estado_durante.append(boton.disabled)
         return [
             {
@@ -602,3 +621,49 @@ def test_boton_queda_desactivado_mientras_sincroniza(
 
     assert estado_durante == [True]
     assert boton.disabled is False
+
+
+# --- Sincronización por red desde el servicio -----------------------------------------------
+
+
+def test_sync_wallet_con_red_consulta_solo_su_rpc(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RF-01: con chain_id solo se construye el cliente de esa red y se usa su RPC."""
+    a = _wallet(session, WALLET_A, chain_id=CHAIN_POLYGON)
+    session.add(WalletNetwork(wallet_id=a.id, chain_id=BASE))
+    session.flush()
+    consultadas: list[tuple[int, str]] = []
+
+    def _cliente(**kwargs: Any) -> FakeRpc:
+        consultadas.append((kwargs["network"].chain_id, kwargs["rpc_url"]))
+        return FakeRpc(latest=50, max_block_range=100)
+
+    monkeypatch.setattr(rpc_module, "RpcClient", _cliente)
+    cfg = _cfg(settings)
+
+    (data,) = WalletService(session, cfg).sync_wallet(a.id, chain_id=CHAIN_POLYGON)
+
+    assert data["chain_id"] == CHAIN_POLYGON
+    assert consultadas == [(CHAIN_POLYGON, cfg.polygon_rpc_url)]
+
+
+def test_sync_wallet_todas_las_redes_consulta_cada_rpc(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RF-01: sin chain_id se consulta cada red de la cartera, una línea por red."""
+    a = _wallet(session, WALLET_A, chain_id=CHAIN_POLYGON)
+    session.add(WalletNetwork(wallet_id=a.id, chain_id=BASE))
+    session.flush()
+    consultadas: list[int] = []
+
+    def _cliente(**kwargs: Any) -> FakeRpc:
+        consultadas.append(kwargs["network"].chain_id)
+        return FakeRpc(latest=50, max_block_range=100)
+
+    monkeypatch.setattr(rpc_module, "RpcClient", _cliente)
+
+    resultados = WalletService(session, _cfg(settings)).sync_wallet(a.id)
+
+    assert consultadas == [CHAIN_POLYGON, BASE]
+    assert [r["chain_id"] for r in resultados] == [CHAIN_POLYGON, BASE]

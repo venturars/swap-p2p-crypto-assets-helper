@@ -9,9 +9,6 @@ from __future__ import annotations
 
 import html
 import re
-import shutil
-import subprocess
-import sys
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -24,6 +21,7 @@ from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.schemas import WalletCreate, WalletEdit, WalletToken
 from crypto_manager.operations.wallets import WalletRegistryService
+from crypto_manager.ui.clipboard import copy_text
 from crypto_manager.ui.theme import (
     ACTION_LAYOUT,
     BUTTON_CLASS_DEACTIVATE,
@@ -57,11 +55,6 @@ PENDING_DEACTIVATION = (
     "Sus datos quedan bloqueados por el plazo legal."
 )
 _ADDRESS_PATTERN = re.compile(r"0x[0-9a-fA-F]{40}")
-_CLIPBOARD_TOOLS = (
-    ("wl-copy",),
-    ("xclip", "-selection", "clipboard"),
-    ("xsel", "--clipboard", "--input"),
-)
 
 
 def _esc(value: Any) -> str:
@@ -87,20 +80,7 @@ def _token_key(chain_id: int, contract_address: str) -> str:
     return f"{chain_id}:{contract_address}"
 
 
-def _copy_text(text: str) -> None:
-    """Copia texto al portapapeles local con una herramienta del sistema, sin dependencias nuevas."""
-    if sys.platform == "darwin":
-        comando = ["pbcopy"]
-    elif sys.platform.startswith("win"):
-        comando = ["clip"]
-    else:
-        comando = next(
-            (list(partes) for partes in _CLIPBOARD_TOOLS if shutil.which(partes[0])),
-            [],
-        )
-    if not comando:
-        raise RuntimeError("No hay una herramienta de portapapeles disponible en este sistema.")
-    subprocess.run(comando, input=text, text=True, check=True, timeout=5)
+_copy_text = copy_text
 
 
 _COLUMNAS = ("Alias", "Redes", "Dirección", "Tokens")
