@@ -645,23 +645,22 @@ def test_alta_de_nuevo_de_token_con_red_dada_de_baja_se_rechaza(session: Session
     assert red_inactiva.value.code == "RED_INACTIVA"
 
 
-def test_cuaderno_token_edita_campos_y_reactiva_dado_de_baja(
-    settings: Settings, engine: Engine
-) -> None:
-    """Símbolo, decimales y código son editables; un token inactivo se da de alta de nuevo."""
+def test_cuaderno_un_boton_da_de_alta_y_reactiva_token(settings: Settings, engine: Engine) -> None:
+    """Un solo botón «Dar de alta» crea un token nuevo o reactiva uno dado de baja."""
     import ipywidgets as widgets
 
     tablero = catalog_ui.show_catalog(settings)
     pestanas = next(c for c in tablero.children if isinstance(c, widgets.Tab))
     token_form = next(c for c in pestanas.children[1].children if isinstance(c, widgets.VBox))
     selector, red, contrato, symbol, decimals, asset, fila = token_form.children
-    _alta, guardar, baja, _confirmar, reactivar = fila.children
+    alta, guardar, baja, _confirmar = fila.children
     clave_base = f"{BASE}:{USDC_BASE}"
+    assert alta.description == "Dar de alta"
 
     selector.value = clave_base
     assert red.disabled and contrato.disabled
     assert not symbol.disabled and not decimals.disabled and not asset.disabled
-    assert not guardar.disabled and not baja.disabled and reactivar.disabled
+    assert alta.disabled and not guardar.disabled and not baja.disabled
 
     with Session(engine) as sesion:
         CatalogService(sesion).deactivate_token(BASE, USDC_BASE)
@@ -670,4 +669,19 @@ def test_cuaderno_token_edita_campos_y_reactiva_dado_de_baja(
     selector.value = catalog_ui.NEW
     selector.value = clave_base
     assert not symbol.disabled and not decimals.disabled and not asset.disabled
-    assert guardar.disabled and baja.disabled and not reactivar.disabled
+    assert not alta.disabled and guardar.disabled and baja.disabled
+
+    decimals.value = 18
+    asset.value = "USDC_BASE_V2"
+    alta.click()
+
+    with Session(engine) as sesion:
+        filas = sesion.scalars(
+            select(CatalogToken).where(
+                CatalogToken.chain_id == BASE, CatalogToken.contract_address == USDC_BASE
+            )
+        ).all()
+        assert len(filas) == 1
+        assert filas[0].activo is True
+        assert filas[0].decimals == 18
+        assert filas[0].asset_code == "USDC_BASE_V2"

@@ -176,7 +176,6 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
     token_confirmar = _boton("Confirmar baja", "deactivate")
     token_confirmar.add_class(BUTTON_CLASS_DEACTIVATE)
     token_confirmar.layout = CONFIRM_LAYOUT
-    token_reactivar = _boton("Dar de alta de nuevo", "primary")
 
     def _redes_y_tokens() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         with Session(engine) as session:
@@ -222,9 +221,9 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
         token_asset.value = "" if nuevo else actual["asset_code"]
         for campo in (token_red, token_contrato):
             campo.disabled = not nuevo
+        token_alta.disabled = not nuevo and actual["activo"]
         token_guardar.disabled = nuevo or not actual["activo"]
         token_baja.disabled = nuevo or not actual["activo"]
-        token_reactivar.disabled = nuevo or actual["activo"]
 
     def _alta_red(_: Any) -> None:
         dato = NetworkCreate(
@@ -280,28 +279,56 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
             return
         out.value = render_probe(resultado)
 
-    def _alta_token(_: Any) -> None:
-        dato = TokenCreate(
-            chain_id=token_red.value,
-            contract_address=token_contrato.value,
-            symbol=token_symbol.value,
-            decimals=token_decimals.value,
-            asset_code=token_asset.value,
-        )
-
-        def accion(servicio: CatalogService) -> str:
-            creado = servicio.create_token(dato, reason="alta desde el cuaderno")
-            return f"Token «{creado.asset_code}» dado de alta."
-
-        if _ejecutar(accion):
-            _reload(red_selector.value, token_selector.value)
-
     def _cambios_token() -> dict[str, Any]:
         return {
             "symbol": token_symbol.value,
             "decimals": token_decimals.value,
             "asset_code": token_asset.value,
         }
+
+    def _alta_token(_: Any) -> None:
+        """Crea el token si no existe; si ya existe dado de baja, lo da de alta de nuevo."""
+        chain = token_red.value
+        contrato = token_contrato.value
+        cambios = _cambios_token()
+        existente = next(
+            (
+                t
+                for t in _redes_y_tokens()[1]
+                if t["chain_id"] == chain
+                and t["contract_address"].lower() == str(contrato).strip().lower()
+            ),
+            None,
+        )
+        if existente is not None:
+
+            def accion(servicio: CatalogService) -> str:
+                servicio.reactivate_token(
+                    chain,
+                    existente["contract_address"],
+                    cambios,
+                    reason="alta de nuevo desde el cuaderno",
+                )
+                return f"Token «{cambios['asset_code']}» dado de alta de nuevo."
+
+            destino = _token_key(existente)
+        else:
+            dato = TokenCreate(
+                chain_id=chain,
+                contract_address=contrato,
+                symbol=cambios["symbol"],
+                decimals=cambios["decimals"],
+                asset_code=cambios["asset_code"],
+            )
+
+            def accion(servicio: CatalogService) -> str:
+                creado = servicio.create_token(dato, reason="alta desde el cuaderno")
+                return f"Token «{creado.asset_code}» dado de alta."
+
+            destino = NEW
+
+        if _ejecutar(accion):
+            _reload(red_selector.value, destino)
 
     def _guardar_token(_: Any) -> None:
         chain, contrato = _token_chain_address(token_selector.value)
@@ -313,21 +340,6 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
 
         if _ejecutar(accion):
             _reload(red_selector.value, token_selector.value)
-
-    def _reactivar_token(_: Any) -> None:
-        chain, contrato = _token_chain_address(token_selector.value)
-        cambios = _cambios_token()
-
-        def accion(servicio: CatalogService) -> str:
-            servicio.reactivate_token(
-                chain, contrato, cambios, reason="alta de nuevo desde el cuaderno"
-            )
-            return "Token dado de alta de nuevo."
-
-        if _ejecutar(accion):
-            _reload(
-                red_selector.value, _token_key({"chain_id": chain, "contract_address": contrato})
-            )
 
     def _baja_token(_: Any) -> None:
         token_confirmar.layout.display = ""
@@ -369,7 +381,6 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
     token_guardar.on_click(_guardar_token)
     token_baja.on_click(_baja_token)
     token_confirmar.on_click(_confirmar_baja_token)
-    token_reactivar.on_click(_reactivar_token)
 
     red_form = widgets.VBox(
         [
@@ -390,7 +401,7 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
             token_symbol,
             token_decimals,
             token_asset,
-            _fila(token_alta, token_guardar, token_baja, token_confirmar, token_reactivar),
+            _fila(token_alta, token_guardar, token_baja, token_confirmar),
         ],
         layout={"padding": "0", "width": "100%"},
     )
