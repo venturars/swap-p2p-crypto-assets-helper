@@ -36,10 +36,11 @@ from crypto_manager.models import (
 )
 from crypto_manager.operations.service import WalletService
 from crypto_manager.ui import clipboard, wallet_explorer
+from crypto_manager.ui.theme import LINK_CLASS
 from crypto_manager.ui.wallet_explorer import (
+    _transaction_detail,
     build_wallet_explorer,
     render_error,
-    render_transaction_detail,
     render_transactions,
     render_wallet_summary,
 )
@@ -217,6 +218,15 @@ def _detalle(widget: widgets.VBox) -> widgets.VBox:
     return widget.children[-1]
 
 
+def _texto_detalle(widget: widgets.VBox) -> str:
+    """Texto visible del detalle: cada campo es un widget propio, y Origen y Destino son botones."""
+    return " ".join(
+        str(w.value) if isinstance(w, widgets.HTML) else str(w.description)
+        for w in _descendientes(_detalle(widget))
+        if isinstance(w, (widgets.HTML, widgets.Button))
+    )
+
+
 def _lista(widget: widgets.VBox) -> widgets.VBox:
     """Caja de filas de la lista: el hijo de la raíz justo antes del selector de transacción."""
     hijos = list(widget.children)
@@ -229,8 +239,12 @@ def _lista(widget: widgets.VBox) -> widgets.VBox:
 
 
 def _filas(widget: widgets.VBox) -> list[widgets.HBox]:
-    """Filas de datos de la lista; la cabecera es un HTML, no cuenta."""
-    return [h for h in _lista(widget).children if isinstance(h, widgets.HBox)]
+    """Filas de datos de la lista; la cabecera tiene la clase «cm-row-head» y no cuenta."""
+    return [
+        h
+        for h in _lista(widget).children
+        if isinstance(h, widgets.HBox) and "cm-row-head" not in h._dom_classes
+    ]
 
 
 def _pagina(widget: widgets.VBox, nombre: str) -> widgets.Button:
@@ -252,8 +266,11 @@ def _grupo_paginacion(widget: widgets.VBox) -> widgets.HBox:
 
 
 def _boton_fila(fila: widgets.HBox, descripcion: str) -> widgets.Button:
+    """Botón de la fila con esa descripción; la Contraparte va dentro de su celda."""
     return next(
-        c for c in fila.children if isinstance(c, widgets.Button) and c.description == descripcion
+        c
+        for c in _descendientes(fila)
+        if isinstance(c, widgets.Button) and c.description == descripcion
     )
 
 
@@ -262,16 +279,22 @@ def _texto_fila(fila: widgets.HBox) -> str:
 
 
 def _texto_lista(widget: widgets.VBox) -> str:
-    """Texto HTML de toda la lista, cabecera incluida."""
-    return " ".join(w.value for w in _descendientes(_lista(widget)) if isinstance(w, widgets.HTML))
+    """Texto visible de toda la lista, cabecera incluida: HTML y descripciones de botón."""
+    return " ".join(
+        str(w.value) if isinstance(w, widgets.HTML) else str(w.description)
+        for w in _descendientes(_lista(widget))
+        if isinstance(w, (widgets.HTML, widgets.Button))
+    )
 
 
 def _cabecera_lista(widget: widgets.VBox) -> str:
-    return next(
-        c.value
+    """HTML de la cabecera de la lista: la fila con la clase «cm-row-head» y sus celdas."""
+    cabecera = next(
+        c
         for c in _lista(widget).children
-        if isinstance(c, widgets.HTML) and "cm-row-head" in c.value
+        if isinstance(c, widgets.HBox) and "cm-row-head" in c._dom_classes
     )
+    return " ".join(w.value for w in _descendientes(cabecera) if isinstance(w, widgets.HTML))
 
 
 def _abrev_de(valor: str) -> str:
@@ -443,7 +466,7 @@ def test_detalle_muestra_transaccion_completa(session: Session, settings: Settin
 
     _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
 
-    detalle = _html_con(widget, "Detalle de la transacción")
+    detalle = _texto_detalle(widget)
     assert ids["out_hash"] in detalle
     assert WALLET_A in detalle and WALLET_B in detalle
     assert "2026-03-02 13:00" in detalle
@@ -461,7 +484,7 @@ def test_detalle_sin_valor_para_moneda_no_aceptada(session: Session, settings: S
 
     _ctl(widget, widgets.Dropdown, "Transacción").value = ids["eth"]
 
-    detalle = _html_con(widget, "Detalle de la transacción")
+    detalle = _texto_detalle(widget)
     assert "sin valor" in detalle
     assert " USD" not in detalle.replace("Valor en USD", "")
 
@@ -574,12 +597,17 @@ def test_render_escapa_valores_de_la_base(session: Session, settings: Settings) 
 
     resumen = render_wallet_summary(servicio.wallet_summary(a.id))
     lista = render_transactions(servicio.wallet_transactions(a.id))
-    detalle = render_transaction_detail(servicio.wallet_transactions(a.id)[0])
+    fila_detalle = servicio.wallet_transactions(a.id)[0]
+    bloque = _transaction_detail(fila_detalle, lambda *_: None)
+    detalle = " ".join(w.value for w in _descendientes(bloque) if isinstance(w, widgets.HTML))
 
     assert "<script>x</script>" not in resumen
     assert "&lt;script&gt;x&lt;/script&gt;" in resumen
     assert "<b>x</b>" not in lista and "&lt;b&gt;x&lt;/b&gt;" in lista
-    assert "<b>x</b>" not in detalle and "&lt;b&gt;x&lt;/b&gt;" in detalle
+    assert "<b>x</b>" not in detalle
+    # Origen y Destino son botones: su descripción es texto plano, no HTML.
+    origen = _ctl(bloque, widgets.Button, "<b>x</b>")
+    assert origen.description == "<b>x</b>"
 
 
 def test_actividad_y_sincronizacion_en_cabecera(session: Session, settings: Settings) -> None:
@@ -702,43 +730,94 @@ def test_cuaderno_usa_tema_y_texto_actual(settings: Settings) -> None:
 # Revisión 1 de la PR #13: copia directa en la lista, paginación, detalle separado y scanner.
 
 
-def _botones_fuera_del_detalle(widget: widgets.VBox) -> list[widgets.Button]:
-    """Botones del explorador que no están dentro del bloque de detalle (último hijo)."""
-    detalle = widget.children[-1]
-    dentro = {id(w) for w in _descendientes(detalle)}
+def _acciones_copiar(widget: widgets.Widget) -> list[widgets.Button]:
+    """Botones de copia del explorador: los enlaces subrayados y la acción compacta «⧉»."""
     return [
-        w for w in _descendientes(widget) if isinstance(w, widgets.Button) and id(w) not in dentro
+        w
+        for w in _descendientes(widget)
+        if isinstance(w, widgets.Button) and LINK_CLASS in w._dom_classes
     ]
 
 
-def test_cada_direccion_y_hash_de_la_lista_tiene_copia_directa(
+def _sin_copias_retiradas(widget: widgets.Widget) -> None:
+    """Revisión 3: no quedan «Copiar contraparte», «Copiar hash», «Copiar origen» ni «Copiar destino»."""
+    retirados = {"Copiar contraparte", "Copiar hash", "Copiar origen", "Copiar destino"}
+    descripciones = {
+        str(w.description) for w in _descendientes(widget) if isinstance(w, widgets.Button)
+    }
+    assert not descripciones & retirados, f"Quedan acciones retiradas: {descripciones & retirados}"
+    assert "Copiar hash" not in _textos(widget)
+
+
+def test_contraparte_de_la_lista_es_enlace_abreviado_que_copia_completa(
     session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Revisión escenario 1: la lista copia contrapartes y hashes sin seleccionar la fila."""
+    """Revisión 3, escenario 1: la Contraparte es un valor abreviado subrayado que copia la dirección."""
     ids = _datos(session)
-    esperados: set[str] = set()
-    for tx in session.scalars(
-        select(BlockchainTransaction).where(BlockchainTransaction.wallet_id == ids["a"])
-    ):
-        esperados.add(tx.tx_hash)
-        esperados.add(tx.to_address if tx.direction == "outgoing" else tx.from_address)
+    completas = {
+        tx.id: (tx.to_address if tx.direction == "outgoing" else tx.from_address)
+        for tx in session.scalars(
+            select(BlockchainTransaction).where(BlockchainTransaction.wallet_id == ids["a"])
+        )
+    }
     session.close()
     copiados: list[str] = []
     monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
     widget = _abrir(settings)
+    _sin_copias_retiradas(widget)
 
-    for boton in _botones_fuera_del_detalle(widget):
-        if str(boton.description).startswith("Copiar"):
-            boton.click()
+    contrapartes = [
+        w
+        for w in _descendientes(_lista(widget))
+        if isinstance(w, widgets.Button) and LINK_CLASS in w._dom_classes
+    ]
+    assert len(contrapartes) == len(_filas(widget)), "Una contraparte clicable por fila"
+    for boton in contrapartes:
+        assert boton.description in {_abrev_de(v) for v in completas.values()}, "Forma abreviada"
+        assert boton.style.button_color is None, "El enlace no lleva estilo de botón"
+    for boton in contrapartes:
+        boton.click()
 
-    faltan = esperados - set(copiados)
-    assert not faltan, f"Valores de la lista sin copia directa: {len(faltan)}"
+    assert set(copiados) == set(completas.values())
+    assert all(len(v) > 20 for v in copiados), "Ningún enlace copia la forma abreviada"
 
 
-def test_detalle_copia_hash_origen_y_destino(
+def test_hash_de_la_lista_no_tiene_boton_de_copia(session: Session, settings: Settings) -> None:
+    """Revisión 3, escenario 1: la celda del Hash enlaza al scanner y no lleva acción de copia."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+
+    lista_botones = [w for w in _descendientes(_lista(widget)) if isinstance(w, widgets.Button)]
+    assert all(b.description not in {"⧉", "Copiar hash"} for b in lista_botones)
+    assert 'target="_blank"' in _texto_lista(widget)
+
+
+def test_detalle_origen_destino_copian_valor_completo(
     session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 1: en el detalle, cada botón copia el valor completo de la transacción."""
+    """Revisión 3, escenario 2: Origen y Destino son celdas clicables que copian el valor completo."""
+    ids = _datos(session)
+    session.close()
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+
+    origen = _ctl(_detalle(widget), widgets.Button, WALLET_A)
+    destino = _ctl(_detalle(widget), widgets.Button, WALLET_B)
+    assert LINK_CLASS in origen._dom_classes and LINK_CLASS in destino._dom_classes
+    origen.click()
+    destino.click()
+
+    assert copiados == [WALLET_A, WALLET_B]
+    _sin_copias_retiradas(widget)
+
+
+def test_detalle_hash_conserva_scanner_y_copia_compacta(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Revisión 3, escenario 2: el Hash enlaza al scanner y «⧉» copia el hash completo."""
     ids = _datos(session)
     hash_salida = session.get(BlockchainTransaction, ids["out"]).tx_hash
     session.close()
@@ -747,11 +826,15 @@ def test_detalle_copia_hash_origen_y_destino(
     widget = _abrir(settings)
     _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
 
-    _ctl(_detalle(widget), widgets.Button, "Copiar hash").click()
-    _ctl(_detalle(widget), widgets.Button, "Copiar origen").click()
-    _ctl(_detalle(widget), widgets.Button, "Copiar destino").click()
+    detalle = _texto_detalle(widget)
+    assert f'href="https://basescan.org/tx/{hash_salida}"' in detalle
+    compacta = _ctl(_detalle(widget), widgets.Button, "⧉")
+    assert LINK_CLASS in compacta._dom_classes
+    assert compacta.tooltip == "Copiar hash completo"
+    compacta.click()
 
-    assert copiados == [hash_salida, WALLET_A, WALLET_B]
+    assert copiados == [hash_salida]
+    _sin_copias_retiradas(widget)
 
 
 def _dieciseis_transacciones(session: Session) -> dict[str, Any]:
@@ -835,10 +918,10 @@ def test_cabecera_sin_subtitulo_de_saldos_ni_de_red(session: Session, settings: 
         assert retirado not in todo
 
 
-def test_todas_las_copias_son_enlaces_sin_boton(
+def test_copias_de_la_vista_son_enlaces_que_copian_valor_completo(
     session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Revisión escenario 2: cada acción de copiar es un enlace subrayado y copia el valor completo."""
+    """Revisión 3: los enlaces de copia de la lista y del detalle copian valores completos."""
     ids = _dieciseis_transacciones(session)
     completos: set[str] = set()
     for tx in session.scalars(
@@ -851,26 +934,15 @@ def test_todas_las_copias_son_enlaces_sin_boton(
     copiados: list[str] = []
     monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
     widget = _abrir(settings)
+    _sin_copias_retiradas(widget)
 
-    acciones = [
-        w
-        for w in _descendientes(widget)
-        if isinstance(w, widgets.Button) and str(w.description).startswith("Copiar")
-    ]
-    assert acciones, "Hay acciones de copiar"
-    for accion in acciones:
-        assert "cm-address-link" in accion._dom_classes, f"{accion.description} no es un enlace"
-        assert accion.style.button_color is None, "El enlace no lleva estilo de botón"
-    assert not any(
-        isinstance(w, widgets.Button)
-        and w.description.startswith("Copiar")
-        and "cm-address-link" not in w._dom_classes
-        for w in _descendientes(widget)
-    )
-
-    for accion in acciones:
-        if not accion.disabled:
-            accion.click()
+    enlaces = _acciones_copiar(widget)
+    assert enlaces, "Hay enlaces de copia"
+    for enlace in enlaces:
+        assert enlace.style.button_color is None, "El enlace no lleva estilo de botón"
+    for enlace in enlaces:
+        if not enlace.disabled:
+            enlace.click()
 
     assert copiados, "Al pulsar los enlaces se copia"
     assert set(copiados) <= completos, "Se copian valores completos de la base"
@@ -923,7 +995,9 @@ def test_detalle_queda_en_bloque_separado_de_la_lista(session: Session, settings
     assert isinstance(bloque, widgets.VBox)
     assert espacio not in ("0", "0px"), "El detalle debe separarse de la lista"
     textos_bloque = [w.value for w in _descendientes(bloque) if isinstance(w, widgets.HTML)]
-    assert any('class="cm-card"' in t and "Detalle de la transacción" in t for t in textos_bloque)
+    tarjetas = [w for w in _descendientes(bloque) if "cm-card" in w._dom_classes]
+    assert tarjetas, "El detalle va en una tarjeta con borde"
+    assert "Detalle de la transacción" in _texto_detalle(widget)
     assert not any("Contraparte" in t for t in textos_bloque), "La lista no está dentro del bloque"
 
 
@@ -956,7 +1030,7 @@ def test_hash_del_detalle_enlaza_sin_abrir_nada(
 
     _ctl(widget, widgets.Dropdown, "Transacción").value = ids["poly"]
 
-    detalle = _html_con(widget, "Detalle de la transacción")
+    detalle = _texto_detalle(widget)
     assert f'href="https://polygonscan.com/tx/{hash_polygon}"' in detalle
     assert abiertos == []
     for html_vista in (detalle, _texto_lista(widget)):
@@ -988,43 +1062,29 @@ def test_render_transactions_escapa_url_y_hash_sin_scanner() -> None:
     assert "<a " not in sin_url and "&lt;b&gt;h&lt;/b&gt;" in sin_url
 
 
-def test_copia_por_fila_copia_valor_completo_y_confirma_abreviado(
+def test_contraparte_de_la_fila_confirma_forma_abreviada(
     session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Revisión escenario 1: cada fila copia su contraparte y su hash completos, sin seleccionarla."""
-    ids = _datos(session)
-    esperados: set[str] = set()
-    for tx in session.scalars(
-        select(BlockchainTransaction).where(BlockchainTransaction.wallet_id == ids["a"])
-    ):
-        esperados.add(tx.tx_hash)
-        esperados.add(tx.to_address if tx.direction == "outgoing" else tx.from_address)
+    """Revisión 3: copiar la contraparte de la fila confirma solo la forma abreviada."""
+    _datos(session)
     session.close()
     copiados: list[str] = []
     monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
     widget = _abrir(settings)
-    fila = _filas(widget)[0]
     primera = _ctl(widget, widgets.Dropdown, "Transacción").options[0][1]
     contraparte = _contraparte_completa(session, primera)
+    boton = _boton_fila(_filas(widget)[0], _abrev_de(contraparte))
 
-    _boton_fila(fila, "Copiar contraparte").click()
+    boton.click()
 
     assert copiados == [contraparte]
     confirmacion = _html_con(_detalle(widget), "Copiado (contraparte)")
     assert _abrev_de(contraparte) in confirmacion
     assert contraparte not in confirmacion
 
-    copiados.clear()
-    for fila in _filas(widget):
-        _boton_fila(fila, "Copiar contraparte").click()
-        _boton_fila(fila, "Copiar hash").click()
-
-    assert set(copiados) == esperados
-    assert len(copiados) == 2 * len(_filas(widget))
-
 
 def test_contraparte_vacia_no_ofrece_copia(session: Session, settings: Settings) -> None:
-    """CB-02: una fila sin contraparte muestra «sin dirección» y su botón está desactivado."""
+    """CB-02: una fila sin contraparte muestra «sin dirección» y su enlace está desactivado."""
     a = _wallet(session, WALLET_A, "Alfa")
     _tx(
         session,
@@ -1042,9 +1102,8 @@ def test_contraparte_vacia_no_ofrece_copia(session: Session, settings: Settings)
 
     fila = _filas(widget)[0]
 
-    assert "sin dirección" in _texto_fila(fila)
-    assert _boton_fila(fila, "Copiar contraparte").disabled is True
-    assert _boton_fila(fila, "Copiar hash").disabled is False
+    assert _boton_fila(fila, "sin dirección").disabled is True
+    _sin_copias_retiradas(widget)
 
 
 def test_detalle_inicial_muestra_primera_transaccion(session: Session, settings: Settings) -> None:
@@ -1057,7 +1116,7 @@ def test_detalle_inicial_muestra_primera_transaccion(session: Session, settings:
     selector = _ctl(widget, widgets.Dropdown, "Transacción")
     assert selector.value == selector.options[0][1]
     hash_primera = session.get(BlockchainTransaction, selector.value).tx_hash
-    detalle = _html_con(_detalle(widget), "Detalle de la transacción")
+    detalle = _texto_detalle(widget)
     assert hash_primera in detalle
     assert "Sin transacción" not in detalle
 
@@ -1081,3 +1140,29 @@ def test_lista_vacia_no_muestra_detalle(session: Session, settings: Settings) ->
     assert not any(
         isinstance(w, widgets.Button) and w.tooltip == "Anterior" for w in _descendientes(widget)
     )
+
+
+# Revisión 3 de la PR #13: «Copiar dirección» vuelve a ser un botón y «Sincronizar cartera» no se corta.
+
+
+def test_copiar_direccion_es_boton_junto_a_sincronizar_sin_recorte(
+    session: Session, settings: Settings
+) -> None:
+    """Revisión 3, escenario 3: «Copiar dirección» es un botón y «Sincronizar cartera» no recorta su texto."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+
+    copiar = _ctl(widget, widgets.Button, "Copiar dirección")
+    sincronizar = _ctl(widget, widgets.Button, "Sincronizar cartera")
+
+    assert LINK_CLASS not in copiar._dom_classes, "Copiar dirección no es un enlace"
+    assert copiar.style.button_color is not None, "Copiar dirección lleva estilo de botón"
+    assert sincronizar.layout.min_width == "max-content", "El ancho mínimo sigue al texto"
+    assert sincronizar.layout.flex == "0 0 auto", "El botón no se comprime en la fila"
+    fila = next(
+        h
+        for h in _descendientes(widget)
+        if isinstance(h, widgets.HBox) and any(c is sincronizar for c in h.children)
+    )
+    assert any(c is copiar for c in fila.children), "Copiar dirección va junto a Sincronizar"
