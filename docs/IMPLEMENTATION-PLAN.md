@@ -35,7 +35,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 - `blockchain/transfers.py`: decodificación de `Transfer` y conversión de `uint256` a `Decimal` con los decimales del token.
 - `blockchain/sync.py`: resolución del bloque de inicio a partir de `CHAIN_SYNC_START_DATE` (primer bloque igual o posterior a la fecha), lotes de bloques, escritura de `blockchain_transactions` y `sync_history` (`checkpoint` con `start_date` y `last_completed_block`, `start_block`, `end_block`), y reanudación desde el último bloque completado.
 - `CHAIN_SYNC_START_DATE` sin valor por defecto: `Settings` acepta el texto y `sync_start_date` valida el formato al sincronizar, no al cargar la configuración. `checkpoint.start_date` conserva la fecha de la primera resolución.
-- `WalletService.sync_chain`, `sync_all`, `overview` y `sync_wallet` (una entrada por red de la cartera), y pestaña Wallets del tablero con datos reales y botón de sincronización. La sincronización recorre los tokens que cada cartera sigue en cada red.
+- `WalletService.sync_chain`, `sync_all`, `overview`, `sync_wallet` (delega en `sync_chain` por cada red de la cartera) y `reset_chain_sync` (rebobinado explícito del punto de control de una red), y pestaña Wallets del tablero con datos reales y botón de sincronización. La sincronización recorre los tokens que las carteras activas siguen en cada red, con un único checkpoint por red y diagnóstico saneado del error del RPC.
 - Un evento entre carteras propias se guarda como una sola fila `outgoing` y queda fuera de los saldos.
 
 **Criterios de aceptación**
