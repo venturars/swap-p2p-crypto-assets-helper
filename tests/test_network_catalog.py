@@ -239,13 +239,44 @@ def test_edicion_registra_before_y_after_y_rechaza_name(session: Session) -> Non
     assert service.network_config(POLYGON).name == "polygon"
 
 
-def test_edicion_de_campos_no_editables_de_token_se_rechaza(session: Session) -> None:
-    """RF-05: `decimals` y `asset_code` no cambian tras el alta."""
+def test_edicion_de_symbol_decimals_y_asset_code_de_token(session: Session) -> None:
+    """`symbol`, `decimals` y `asset_code` se editan con validación, unicidad y auditoría."""
     service = CatalogService(session)
-    for campo in ("decimals", "asset_code", "contract_address"):
-        with pytest.raises(DomainError) as exc:
-            service.update_token(BASE, USDC_BASE, {campo: "1"})
-        assert exc.value.code == "CAMPO_NO_EDITABLE"
+    service.update_token(
+        BASE,
+        USDC_BASE,
+        {"symbol": "USDC+", "decimals": 18, "asset_code": "USDC_BASE_V2"},
+    )
+    session.commit()
+
+    fila = next(
+        t
+        for t in service.list_catalog()["tokens"]
+        if t["chain_id"] == BASE and t["contract_address"] == USDC_BASE
+    )
+    assert fila["symbol"] == "USDC+"
+    assert fila["decimals"] == 18
+    assert fila["asset_code"] == "USDC_BASE_V2"
+
+    (cambio,) = _audit(session, "catalog_token", "USDC_BASE")
+    assert cambio.action == "update"
+    assert cambio.before_json is not None and cambio.after_json is not None
+    assert cambio.before_json["decimals"] == 6
+    assert cambio.before_json["asset_code"] == "USDC_BASE"
+    assert cambio.after_json["decimals"] == 18
+    assert cambio.after_json["asset_code"] == "USDC_BASE_V2"
+
+    antes = _count(session, AuditLog)
+    with pytest.raises(DomainError) as decimal_invalido:
+        service.update_token(BASE, USDC_BASE, {"decimals": -1})
+    assert decimal_invalido.value.code == "DECIMALS_NO_VALIDOS"
+    with pytest.raises(ConflictError) as asset_duplicado:
+        service.update_token(BASE, USDC_BASE, {"asset_code": "USDC_POLYGON"})
+    assert asset_duplicado.value.code == "ASSET_DUPLICADO"
+    with pytest.raises(DomainError) as no_editable:
+        service.update_token(BASE, USDC_BASE, {"contract_address": USDC_POLYGON})
+    assert no_editable.value.code == "CAMPO_NO_EDITABLE"
+    assert _count(session, AuditLog) == antes
 
 
 def test_baja_conserva_filas_y_excluye_altas_y_sincronizacion(
@@ -549,3 +580,95 @@ def test_network_config_no_tiene_url_de_rpc(session: Session) -> None:
     assert isinstance(cfg, NetworkConfig)
     assert cfg.rpc_env_var == "BASE_RPC_URL"
     assert not any("https://" in str(getattr(cfg, campo)) for campo in ("name", "rpc_env_var"))
+
+
+def test_baja_y_alta_de_nuevo_de_token_sin_duplicar_contrato(session: Session) -> None:
+    """Un token dado de baja vuelve a activarse sobre la misma fila y sin duplicar contrato."""
+    service = CatalogService(session)
+    service.deactivate_token(POLYGON, USDC_POLYGON, reason="prueba")
+    session.commit()
+
+    with pytest.raises(ConflictError) as duplicado:
+        service.create_token(
+            _token(chain_id=POLYGON, contract_address=USDC_POLYGON, asset_code="OTRO_POLYGON")
+        )
+    assert duplicado.value.code == "TOKEN_DUPLICADO"
+
+    def filas_contrato() -> list[CatalogToken]:
+        return list(
+            session.scalars(
+                select(CatalogToken).where(
+                    CatalogToken.chain_id == POLYGON,
+                    CatalogToken.contract_address == USDC_POLYGON,
+                )
+            ).all()
+        )
+
+    assert len(filas_contrato()) == 1 and filas_contrato()[0].activo is False
+
+    reactivado = service.reactivate_token(
+        POLYGON,
+        USDC_POLYGON,
+        {"symbol": "USDCx", "decimals": 18, "asset_code": "USDC_POLYGON_V2"},
+        reason="prueba",
+    )
+    session.commit()
+
+    assert reactivado.activo is True
+    assert reactivado.decimals == 18
+    assert reactivado.asset_code == "USDC_POLYGON_V2"
+    assert len(filas_contrato()) == 1
+    altas = [
+        registro
+        for registro in _audit(session, "catalog_token", "USDC_POLYGON")
+        if registro.action == "reactivate"
+    ]
+    assert len(altas) == 1
+    assert altas[0].before_json is not None and altas[0].after_json is not None
+    assert altas[0].before_json["activo"] is False
+    assert altas[0].after_json["activo"] is True
+    assert altas[0].after_json["asset_code"] == "USDC_POLYGON_V2"
+
+    with pytest.raises(DomainError) as ya_activo:
+        service.reactivate_token(POLYGON, USDC_POLYGON)
+    assert ya_activo.value.code == "YA_ACTIVO"
+
+
+def test_alta_de_nuevo_de_token_con_red_dada_de_baja_se_rechaza(session: Session) -> None:
+    """No se reactiva un token si su red sigue dada de baja."""
+    service = CatalogService(session)
+    service.deactivate_network(BASE)
+    service.deactivate_token(BASE, USDC_BASE)
+    session.commit()
+
+    with pytest.raises(DomainError) as red_inactiva:
+        service.reactivate_token(BASE, USDC_BASE)
+    assert red_inactiva.value.code == "RED_INACTIVA"
+
+
+def test_cuaderno_token_edita_campos_y_reactiva_dado_de_baja(
+    settings: Settings, engine: Engine
+) -> None:
+    """Símbolo, decimales y código son editables; un token inactivo se da de alta de nuevo."""
+    import ipywidgets as widgets
+
+    tablero = catalog_ui.show_catalog(settings)
+    pestanas = next(c for c in tablero.children if isinstance(c, widgets.Tab))
+    token_form = next(c for c in pestanas.children[1].children if isinstance(c, widgets.VBox))
+    selector, red, contrato, symbol, decimals, asset, fila = token_form.children
+    _alta, guardar, baja, _confirmar, reactivar = fila.children
+    clave_base = f"{BASE}:{USDC_BASE}"
+
+    selector.value = clave_base
+    assert red.disabled and contrato.disabled
+    assert not symbol.disabled and not decimals.disabled and not asset.disabled
+    assert not guardar.disabled and not baja.disabled and reactivar.disabled
+
+    with Session(engine) as sesion:
+        CatalogService(sesion).deactivate_token(BASE, USDC_BASE)
+        sesion.commit()
+
+    selector.value = catalog_ui.NEW
+    selector.value = clave_base
+    assert not symbol.disabled and not decimals.disabled and not asset.disabled
+    assert guardar.disabled and baja.disabled and not reactivar.disabled

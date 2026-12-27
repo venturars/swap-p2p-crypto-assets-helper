@@ -688,7 +688,7 @@ Catálogo de contratos ERC-20 aceptados en una red del catálogo. Se siembra con
 
 - Única: `uq_catalog_tokens_chain_contract (chain_id, contract_address)`.
 - Checks: `ck_catalog_tokens_chain_id_positive (chain_id > 0)` y `ck_catalog_tokens_decimals_non_negative (decimals >= 0)`.
-- No tiene relación ORM con `tokens` ni con `wallet_tokens`: el catálogo es una tabla de referencia y las filas operativas guardan los mismos valores que antes. `symbol` es el único campo editable; `decimals` y `asset_code` no cambian tras el alta.
+- No tiene relación ORM con `tokens` ni con `wallet_tokens`: el catálogo es una tabla de referencia y las filas operativas guardan los mismos valores que antes. `symbol`, `decimals` y `asset_code` son editables; una baja lógica se revierte dando de alta de nuevo la misma fila, sin duplicar el par red-contrato.
 - La baja es lógica (`activo=false`), como en redes; un token dado de baja no admite altas de carteras ni sincronización.
 
 **Convenciones de tipo**

@@ -27,7 +27,7 @@ from crypto_manager.repositories.audit import record_audit
 ENTITY_NETWORK = "catalog_network"
 ENTITY_TOKEN = "catalog_token"
 NETWORK_EDITABLE = frozenset({"explorer_url", "poa", "rpc_env_var"})
-TOKEN_EDITABLE = frozenset({"symbol"})
+TOKEN_EDITABLE = frozenset({"symbol", "decimals", "asset_code"})
 NAME_MAX = 32
 URL_MAX = 255
 RPC_VAR_MAX = 64
@@ -276,8 +276,7 @@ class CatalogService:
         row = self._token_or_raise(chain_id, contract_address)
         self._check_editable(changes, TOKEN_EDITABLE)
         before = _token_view(row)
-        if "symbol" in changes:
-            row.symbol = _text(changes["symbol"], "symbol", SYMBOL_MAX)
+        self._apply_token_changes(row, changes)
         after = _token_view(row)
         if after == before:
             return row
@@ -285,7 +284,7 @@ class CatalogService:
         record_audit(
             self.session,
             ENTITY_TOKEN,
-            row.asset_code,
+            before["asset_code"],
             "update",
             before,
             after,
@@ -306,7 +305,7 @@ class CatalogService:
         record_audit(
             self.session,
             ENTITY_TOKEN,
-            row.asset_code,
+            before["asset_code"],
             "deactivate",
             before,
             _token_view(row),
@@ -314,6 +313,56 @@ class CatalogService:
         )
         self._flush("CATALOGO_CONFLICTO", "El catálogo cambió: reintente la baja")
         return row
+
+    def reactivate_token(
+        self,
+        chain_id: int,
+        contract_address: str,
+        changes: Mapping[str, object] | None = None,
+        *,
+        reason: str = "",
+    ) -> CatalogToken:
+        """Da de alta de nuevo un token dado de baja, reutilizando su única fila por red-contrato."""
+        row = self._token_or_raise(chain_id, contract_address)
+        if row.activo:
+            raise DomainError("El token ya está activo", code="YA_ACTIVO")
+        network = catalog.get_network(self.session, row.chain_id)
+        if network is None or not network.activo:
+            raise DomainError("La red está dada de baja en el catálogo", code="RED_INACTIVA")
+        cambios = dict(changes or {})
+        self._check_editable(cambios, TOKEN_EDITABLE)
+        before = _token_view(row)
+        self._apply_token_changes(row, cambios)
+        row.activo = True
+        after = _token_view(row)
+        self._flush("CATALOGO_CONFLICTO", "El catálogo cambió: reintente el alta")
+        record_audit(
+            self.session,
+            ENTITY_TOKEN,
+            before["asset_code"],
+            "reactivate",
+            before,
+            after,
+            reason=reason or "Alta de nuevo de token en el catálogo",
+        )
+        self._flush("CATALOGO_CONFLICTO", "El catálogo cambió: reintente el alta")
+        return row
+
+    def _apply_token_changes(self, row: CatalogToken, changes: Mapping[str, object]) -> None:
+        """Valida y aplica los campos editables de un token, sin escribir la sesión."""
+        if "symbol" in changes:
+            row.symbol = _text(changes["symbol"], "symbol", SYMBOL_MAX)
+        if "decimals" in changes:
+            row.decimals = _decimals(changes["decimals"])
+        if "asset_code" in changes:
+            asset_code = _text(changes["asset_code"], "asset_code", ASSET_CODE_MAX)
+            otro = catalog.get_token_by_asset(self.session, asset_code)
+            if otro is not None and (
+                otro.chain_id,
+                otro.contract_address,
+            ) != (row.chain_id, row.contract_address):
+                raise ConflictError("Ya existe un token con ese asset_code", code="ASSET_DUPLICADO")
+            row.asset_code = asset_code
 
     # Prueba del RPC y configuración para consumidores
 

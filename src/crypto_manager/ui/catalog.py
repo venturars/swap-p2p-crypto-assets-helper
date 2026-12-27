@@ -171,12 +171,13 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
     token_asset = widgets.Text(description="Código", layout=FIELD_LAYOUT, style=field_style())
     token_tabla = widgets.HTML()
     token_alta = _boton("Dar de alta", "primary")
-    token_guardar = _boton("Guardar símbolo")
+    token_guardar = _boton("Guardar cambios")
     token_baja = _boton("Dar de baja", "deactivate")
     token_baja.add_class(BUTTON_CLASS_DEACTIVATE)
     token_confirmar = _boton("Confirmar baja", "deactivate")
     token_confirmar.add_class(BUTTON_CLASS_DEACTIVATE)
     token_confirmar.layout = CONFIRM_LAYOUT
+    token_reactivar = _boton("Dar de alta de nuevo", "primary")
 
     def _redes_y_tokens() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         with Session(engine) as session:
@@ -221,10 +222,11 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
         token_symbol.value = "" if nuevo else actual["symbol"]
         token_decimals.value = 0 if nuevo else actual["decimals"]
         token_asset.value = "" if nuevo else actual["asset_code"]
-        for campo in (token_red, token_contrato, token_decimals, token_asset):
+        for campo in (token_red, token_contrato):
             campo.disabled = not nuevo
-        token_guardar.disabled = nuevo
-        token_baja.disabled = nuevo
+        token_guardar.disabled = nuevo or not actual["activo"]
+        token_baja.disabled = nuevo or not actual["activo"]
+        token_reactivar.disabled = nuevo or actual["activo"]
 
     def _alta_red(_: Any) -> None:
         dato = NetworkCreate(
@@ -298,16 +300,38 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
         if _ejecutar(accion):
             _reload(red_selector.value, token_selector.value)
 
+    def _cambios_token() -> dict[str, Any]:
+        return {
+            "symbol": token_symbol.value,
+            "decimals": token_decimals.value,
+            "asset_code": token_asset.value,
+        }
+
     def _guardar_token(_: Any) -> None:
         chain, contrato = _token_chain_address(token_selector.value)
-        cambios = {"symbol": token_symbol.value}
+        cambios = _cambios_token()
 
         def accion(servicio: CatalogService) -> str:
             servicio.update_token(chain, contrato, cambios, reason="edición desde el cuaderno")
-            return "Símbolo actualizado."
+            return "Token actualizado."
 
         if _ejecutar(accion):
             _reload(red_selector.value, token_selector.value)
+
+    def _reactivar_token(_: Any) -> None:
+        chain, contrato = _token_chain_address(token_selector.value)
+        cambios = _cambios_token()
+
+        def accion(servicio: CatalogService) -> str:
+            servicio.reactivate_token(
+                chain, contrato, cambios, reason="alta de nuevo desde el cuaderno"
+            )
+            return "Token dado de alta de nuevo."
+
+        if _ejecutar(accion):
+            _reload(
+                red_selector.value, _token_key({"chain_id": chain, "contract_address": contrato})
+            )
 
     def _baja_token(_: Any) -> None:
         token_confirmar.layout.display = ""
@@ -349,6 +373,7 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
     token_guardar.on_click(_guardar_token)
     token_baja.on_click(_baja_token)
     token_confirmar.on_click(_confirmar_baja_token)
+    token_reactivar.on_click(_reactivar_token)
 
     red_form = widgets.VBox(
         [
@@ -370,7 +395,7 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
             token_symbol,
             token_decimals,
             token_asset,
-            _fila(token_alta, token_guardar, token_baja, token_confirmar),
+            _fila(token_alta, token_guardar, token_baja, token_confirmar, token_reactivar),
         ],
         layout={"padding": "0", "width": "100%"},
     )
