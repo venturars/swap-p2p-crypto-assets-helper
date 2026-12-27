@@ -17,6 +17,8 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 - `DocumentService.resolve_path` rechaza rutas absolutas y resuelve la ruta con `Path.resolve()`, verificando `is_relative_to(documents_dir)`; `_sanitize_filename` rechaza `/`, `\`, `..` y bytes nulos.
 - El borrado de un documento exige `confirm_delete=True` y la casilla de confirmación de la UI; elimina fichero y fila y registra en `audit_log` el `before_json` con `after_json=None`.
 
+Si JupyterLab o un cuaderno se ejecutan con `src/crypto_manager/ui/` como directorio de trabajo, la ruta relativa `sqlite:///./data/app.db` puede crear o encontrar `src/crypto_manager/ui/data/app.db`, con sus `-wal` y `-shm`. La base canónica es `data/app.db` en la raíz del proyecto. Un fichero `ui/data/app.db` existente es local, está ignorado por git y contiene datos personales: no se borra ni se mueve sin decisión de la persona titular.
+
 ## Secretos, logs y cuadernos
 
 - La aplicación no guarda contraseñas bancarias, tokens de Open Banking ni claves privadas; `bank_accounts` solo prevé `iban_last4` y `external_account_id`, sin IBAN completo.
