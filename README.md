@@ -30,6 +30,7 @@ Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base S
 | `FX_API_BASE_URL`, `FX_RATE_SOURCE`, `FX_RATE_PROVIDER`                                | Tipos EUR/USD de Frankfurter/BCE, gratuitos y sin clave; se cachean en `exchange_rates`.                                                                                             |
 | `CHAIN_SYNC_START_DATE`                                                                | Fecha de inicio de la sincronización on-chain en formato `AAAA-MM-DD`. Sin valor por defecto: si falta o está mal formada, la sincronización no se ejecuta y se informa al lanzarla. |
 | `BASE_RPC_URL`, `POLYGON_RPC_URL`                                                      | Endpoints RPC de solo lectura de Base y Polygon PoS; se pueden cambiar por otro público o por un nodo local.                                                                         |
+| `RPC_MAX_BLOCK_RANGE`                                                                  | Lotes máximos de `eth_getLogs`; el cliente reduce el rango si el proveedor anuncia un tope menor.                                                                               |
 | `ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY_PATH`, `ENABLEBANKING_REDIRECT_URL` | Lectura AIS autónoma de Revolut (opcional; ver abajo). La clave RSA queda fuera del repositorio.                                                                                     |
 | `TAX_REPURCHASE_RULE`                                                                  | `allow_loss` (por defecto) o `defer_loss`; política fiscal de recompra con pérdidas.                                                                                                 |
 
@@ -50,7 +51,7 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 446 tests
+uv run pytest                  # 450 tests
 uv run alembic upgrade head    # 5 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```

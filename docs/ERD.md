@@ -571,7 +571,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 | `finished_at` | `UTCDateTime` | nullable |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
-La tabla existe desde la migración inicial. La sincronización on-chain (Fase 2, implementada) escribe una fila por ejecución de red: en `checkpoint` guarda `start_date` (fecha de la primera resolución, que no cambia al modificar la configuración) y `last_completed_block` (último bloque completado, desde el que se reanuda). La escritura de banca corresponde a la Fase 3, pendiente.
+La tabla existe desde la migración inicial. La sincronización on-chain (Fase 2, implementada) escribe una fila por ejecución de red: en `checkpoint` guarda `start_date` (fecha de inicio registrada, que no cambia al modificar la configuración salvo rebobinado explícito) y `last_completed_block` (último bloque completado, desde el que se reanuda). `WalletService.reset_chain_sync` añade una fila con `checkpoint.reset=true` y `start_date` nuevo que invalida el `start_block` y el `last_completed_block` anteriores sin borrar transacciones. Las filas antiguas con `target` `wallet:<id>:<chain_id>` quedan como histórico y no gobiernan la reanudación. La escritura de banca corresponde a la Fase 3, pendiente.
 
 ### 15. `audit_log`
 

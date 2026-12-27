@@ -1,4 +1,4 @@
-"""Sincronización por cartera: lectura desde el bloque 0, reanudación propia, idempotencia,
+"""Sincronización de carteras por red compartida: reanudación, rebobinado, idempotencia,
 servicio ``WalletService.sync_wallet``, filtro del tablero y botón del explorador.
 
 Reutiliza ``FakeRpc`` y ``_transfer`` de ``test_blockchain_sync``: un RPC en memoria que filtra
@@ -7,18 +7,20 @@ logs por bloque, dirección y topics. No se consulta ninguna red real.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
 import ipywidgets as widgets
 import pytest
+from requests import HTTPError, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_blockchain_sync import (
     BASE,
     EXTERNAL,
     SECRET_URL,
+    START,
     WALLET_A,
     WALLET_B,
     FakeRpc,
@@ -28,12 +30,11 @@ from test_blockchain_sync import (
 from web3.exceptions import Web3RPCError
 
 from crypto_manager.blockchain import rpc as rpc_module
-from crypto_manager.blockchain.networks import NETWORKS, contracts_for_chain
+from crypto_manager.blockchain.networks import NETWORKS, contracts_for_chain, get_network
+from crypto_manager.blockchain.rpc import RetryPolicy, RpcClient, _is_retryable
 from crypto_manager.blockchain.sync import (
     _resume_block,
     ensure_chain_token,
-    sync_chain,
-    sync_wallet,
     wallet_sync_target,
 )
 from crypto_manager.config.settings import Settings
@@ -44,7 +45,7 @@ from crypto_manager.models import (
     WalletNetwork,
     WalletToken,
 )
-from crypto_manager.operations.errors import NotFoundError
+from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.service import AccountingService, WalletService
 from crypto_manager.ui.wallet_explorer import (
     build_wallet_explorer,
@@ -90,287 +91,117 @@ def _setup_wallets(session: Session) -> tuple[Wallet, Wallet]:
     return a, b
 
 
-# --- wallet_sync_target y sync_wallet (blockchain) -----------------------------------------
+def _patch_rpc(monkeypatch: pytest.MonkeyPatch, fake: FakeRpc) -> None:
+    monkeypatch.setattr(rpc_module, "RpcClient", lambda **_kwargs: fake)
 
 
-def test_wallet_sync_target_formato() -> None:
-    """El target de la cartera en una red es ``wallet:<id>:<chain_id>``."""
+# --- Punto de control compartido y rebobinado ----------------------------------------------
+
+
+def test_wallet_sync_target_formato_heredado() -> None:
+    """El target ``wallet:<id>:<chain>`` se conserva solo para filas históricas."""
     assert wallet_sync_target(7, BASE) == "wallet:7:8453"
 
 
-def test_sync_wallet_lee_desde_bloque_cero(settings: Settings, session: Session) -> None:
-    """Escenario 9: envío en el bloque 10 e ingreso ajeno en el 5000; empieza en 0 y guarda ambos."""
-    a, _ = _setup_wallets(session)
-    logs = [
-        _transfer(WALLET_A, EXTERNAL, 1_500_000, block=10),
-        _transfer(EXTERNAL, WALLET_A, 2_000_000, block=5000),
-    ]
-    rpc = FakeRpc(logs, latest=6000, max_block_range=1000)
-
-    result = sync_wallet(session, rpc, a, BASE)  # type: ignore[arg-type]
-
-    assert result.status == "completed"
-    assert result.start_block == 0
-    assert result.end_block == 6000
-    assert result.records_inserted == 2
-    assert min(rpc.get_logs_calls) == 0
-    rows = _rows(session)
-    assert {row.direction for row in rows} == {"outgoing", "incoming"}
-    assert all(row.wallet_id == a.id for row in rows)
-    assert all(isinstance(row.amount, Decimal) for row in rows)
-    assert {row.amount for row in rows} == {Decimal("1.5"), Decimal("2")}
-    (row,) = _history(session)
-    assert row.target == wallet_sync_target(a.id, BASE) == f"wallet:{a.id}:{BASE}"
-    assert row.source_type == "blockchain"
-    assert row.provider == "json-rpc"
-    assert row.start_block == 0
-    assert row.status == "completed"
-    assert row.end_block == 6000
-
-
-def test_sync_wallet_envio_interno_solo_en_origen(settings: Settings, session: Session) -> None:
-    """Escenario 10: A envía 1,5 a B. B no guarda fila; A guarda una sola fila outgoing."""
-    a, b = _setup_wallets(session)
-    logs = [_transfer(WALLET_A, WALLET_B, 1_500_000, block=20)]
-
-    sync_b = sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), b, BASE)  # type: ignore[arg-type]
-    assert sync_b.records_inserted == 0
-    assert [r for r in _rows(session) if r.wallet_id == b.id] == []
-
-    sync_a = sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), a, BASE)  # type: ignore[arg-type]
-    assert sync_a.records_inserted == 1
-    (row,) = _rows(session)
-    assert row.wallet_id == a.id
-    assert row.direction == "outgoing"
-    assert row.amount == Decimal("1.5")
-
-
-def test_sync_wallet_saldos_de_origen_y_destino(settings: Settings, session: Session) -> None:
-    """Escenario 10 con el resumen: A sale 1,5 y B lo recibe, con la misma cifra en ambos."""
-    a, b = _setup_wallets(session)
-    logs = [_transfer(WALLET_A, WALLET_B, 1_500_000, block=20)]
-    sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), b, BASE)  # type: ignore[arg-type]
-    sync_wallet(session, FakeRpc(logs, latest=50, max_block_range=100), a, BASE)  # type: ignore[arg-type]
-
-    service = WalletService(session, _cfg(settings))
-    res_a = service.wallet_summary(a.id)
-    res_b = service.wallet_summary(b.id)
-
-    usdc_a = next(x for x in res_a["by_network"][0]["assets"] if x["asset"] == "USDC_BASE")
-    usdc_b = next(x for x in res_b["by_network"][0]["assets"] if x["asset"] == "USDC_BASE")
-    assert usdc_a["salidas"] == Decimal("1.5")
-    assert usdc_a["saldo"] == Decimal("-1.5")
-    assert usdc_b["entradas"] == Decimal("1.5")
-    assert usdc_b["saldo"] == Decimal("1.5")
-    salida = service.wallet_transactions(a.id)[0]
-    entrada = service.wallet_transactions(b.id)[0]
-    assert (salida["direction"], salida["kind"]) == ("enviada", "interna")
-    assert (entrada["direction"], entrada["kind"]) == ("recibida", "interna")
-
-
-def test_sync_wallet_repetir_no_duplica(settings: Settings, session: Session) -> None:
-    """Escenario 11: repetir con la cartera al día inserta 0 y no cambia el número de filas."""
-    a, _ = _setup_wallets(session)
-    logs = [_transfer(EXTERNAL, WALLET_A, 1_000_000, block=60)]
-    first = sync_wallet(session, FakeRpc(logs, latest=100, max_block_range=10), a, BASE)  # type: ignore[arg-type]
-    assert first.records_inserted == 1
-
-    second = sync_wallet(session, FakeRpc(logs, latest=100, max_block_range=10), a, BASE)  # type: ignore[arg-type]
-    assert second.status == "completed"
-    assert second.records_inserted == 0
-    assert len(_rows(session)) == 1
-
-    # Sin puntos de control, la misma ventana vuelve a leerse: la clave única evita duplicados.
-    for row in _history(session):
-        row.checkpoint = None
-    session.flush()
-    third = sync_wallet(session, FakeRpc(logs, latest=100, max_block_range=10), a, BASE)  # type: ignore[arg-type]
-    assert third.records_inserted == 0
-    assert third.records_skipped == 1
-    assert len(_rows(session)) == 1
-
-
-def test_sync_wallet_reanuda_desde_su_checkpoint(settings: Settings, session: Session) -> None:
-    """Escenario 12: tras un fallo en el lote 60-69, la siguiente consulta empieza en 60."""
-    a, _ = _setup_wallets(session)
-    logs = [
-        _transfer(EXTERNAL, WALLET_A, 1_000_000, block=50),
-        _transfer(EXTERNAL, WALLET_A, 3_000_000, block=62),
-    ]
-    failing = FakeRpc(logs, latest=100, max_block_range=10, fail_from=60)
-    first = sync_wallet(session, failing, a, BASE)  # type: ignore[arg-type]
-    assert first.status == "failed"
-    assert first.end_block == 59
-
-    healthy = FakeRpc(logs, latest=100, max_block_range=10)
-    resumed = sync_wallet(session, healthy, a, BASE)  # type: ignore[arg-type]
-
-    assert resumed.status == "completed"
-    assert min(healthy.get_logs_calls) == 60
-    assert 0 not in healthy.get_logs_calls
-    assert resumed.records_inserted == 1
-    assert len(_rows(session)) == 2
-
-
-def test_sync_wallet_fallo_rpc_guarda_error_saneado(settings: Settings, session: Session) -> None:
-    """Escenario 13: fallo tras un lote; error saneado sin URL, lotes confirmados conservados."""
-    a, _ = _setup_wallets(session)
-    logs = [
-        _transfer(EXTERNAL, WALLET_A, 1_000_000, block=50),
-        _transfer(EXTERNAL, WALLET_A, 3_000_000, block=62),
-    ]
-    failing = FakeRpc(logs, latest=100, max_block_range=10, fail_from=60)
-
-    result = sync_wallet(session, failing, a, BASE)  # type: ignore[arg-type]
-
-    assert result.status == "failed"
-    assert result.error_summary is not None
-    assert result.error_summary.startswith("RuntimeError:")
-    assert SECRET_URL not in result.error_summary
-    assert "SECRETKEY" not in result.error_summary
-    assert "https://" not in result.error_summary
-    row = _history(session)[-1]
-    assert row.status == "failed"
-    assert row.error_summary == result.error_summary
-    assert row.checkpoint["last_completed_block"] == 59
-    assert len(_rows(session)) == 1
-
-
-def test_sync_wallet_limite_no_menor_registra_fallo(settings: Settings, session: Session) -> None:
-    """CB-12: si el proveedor anuncia un tope que no es menor que el configurado, es un fallo."""
-
-    class CappedRpc(FakeRpc):
-        def get_logs(self, **kwargs: Any) -> list[dict[str, Any]]:
-            raise Web3RPCError({"code": -32602, "message": "block range exceeds maximum 100"})
-
-    a, _ = _setup_wallets(session)
-    result = sync_wallet(session, CappedRpc(latest=100, max_block_range=100), a, BASE)  # type: ignore[arg-type]
-
-    assert result.status == "failed"
-    assert result.error_summary is not None
-    assert _history(session)[-1].status == "failed"
-
-
-def test_sync_wallet_rango_rechazado_reduce_el_lote(settings: Settings, session: Session) -> None:
-    """CB-12: el proveedor rechaza el rango; el lote se reduce al tope anunciado y sigue."""
-
-    class CappedRpc(FakeRpc):
-        def get_logs(
-            self,
-            *,
-            from_block: int,
-            to_block: int,
-            address: str | None = None,
-            topics: list[Any] | None = None,
-        ) -> list[dict[str, Any]]:
-            if to_block - from_block + 1 > 20:
-                raise Web3RPCError(
-                    {
-                        "code": -32602,
-                        "message": "invalid argument 0: block range exceeds maximum 20",
-                    }
-                )
-            return super().get_logs(
-                from_block=from_block, to_block=to_block, address=address, topics=topics
-            )
-
-    a, _ = _setup_wallets(session)
-    logs = [_transfer(EXTERNAL, WALLET_A, 1_000_000, block=50)]
-    rpc = CappedRpc(logs, latest=100, max_block_range=100)
-
-    result = sync_wallet(session, rpc, a, BASE)  # type: ignore[arg-type]
-
-    assert result.status == "completed"
-    assert result.records_inserted == 1
-    assert rpc.max_block_range == 20
-    assert min(rpc.get_logs_calls) == 0
-
-
-def test_sync_wallet_sin_movimientos_no_inserta_filas(settings: Settings, session: Session) -> None:
-    """CB-11: cartera sin movimientos termina completed con cero insertados."""
-    a, _ = _setup_wallets(session)
-
-    result = sync_wallet(session, FakeRpc(latest=30, max_block_range=100), a, BASE)  # type: ignore[arg-type]
-
-    assert result.status == "completed"
-    assert result.end_block == 30
-    assert result.records_inserted == 0
-    assert result.records_skipped == 0
-    assert _rows(session) == []
-
-
-def test_sync_wallet_no_altera_sincronizacion_de_red(settings: Settings, session: Session) -> None:
-    """Escenario 14: el punto de control y el estado de la red no cambian tras sincronizar la cartera."""
+def test_reset_invalida_start_block_y_reanudacion(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tras rebobinar, la sincronización vuelve a resolver la fecha y lee desde el inicio."""
     a, _ = _setup_wallets(session)
     cfg = _cfg(settings)
-    sync_chain(session, cfg, FakeRpc(latest=80, max_block_range=100), BASE)  # type: ignore[arg-type]
-    red_antes = _resume_block(session, "base")
-    filas_red = [
-        (row.target, row.status, row.checkpoint)
-        for row in _history(session)
-        if row.target == "base"
-    ]
+    rpc = FakeRpc([_transfer(EXTERNAL, WALLET_A, 1_000_000, block=50)], latest=100)
+    _patch_rpc(monkeypatch, rpc)
+    service = WalletService(session, cfg)
 
-    sync_wallet(session, FakeRpc([_transfer(EXTERNAL, WALLET_A, 1, block=60)], latest=200), a, BASE)  # type: ignore[arg-type]
+    first = service.sync_wallet(a.id)
+    assert first[0]["status"] == "completed"
+    assert _resume_block(session, "base") == 100
+    assert len(_rows(session)) == 1
 
-    assert _resume_block(session, "base") == red_antes
-    assert [
-        (row.target, row.status, row.checkpoint)
-        for row in _history(session)
-        if row.target == "base"
-    ] == filas_red
-    assert _resume_block(session, wallet_sync_target(a.id, BASE)) == 200
+    # Se rebobina a 2026-01-01: el bloque 0 del RPC falso tiene medianoche de esa fecha.
+    reset = service.reset_chain_sync(BASE, start_date=date(2026, 1, 1))
+    assert reset == {
+        "chain_id": BASE,
+        "network": "base",
+        "status": "reset",
+        "start_date": "2026-01-01",
+    }
+
+    second = service.sync_wallet(a.id)
+    assert second[0]["status"] == "completed"
+    assert second[0]["start_block"] == 0
+    assert min(rpc.get_logs_calls) == 0
+    assert len(_rows(session)) == 1  # el evento del bloque 50 ya existía, no se duplica
+    assert _history(session)[-2].checkpoint["reset"] is True
+    assert _history(session)[-1].checkpoint["last_completed_block"] == 100
 
 
-def test_dashboard_ignora_filas_de_cartera(settings: Settings, session: Session) -> None:
-    """Escenario 14: una ejecución de cartera posterior no cambia el último estado del tablero."""
+def test_reset_permite_fecha_anterior_y_resuelve_bloque_inicial(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un reset a una fecha más antigua resuelve un start_block menor sin borrar eventos."""
     a, _ = _setup_wallets(session)
-    antes = datetime.now(UTC) - timedelta(hours=1)
+    cfg = _cfg(settings)
+    rpc = FakeRpc([_transfer(EXTERNAL, WALLET_A, 1_000_000, block=50)], latest=100)
+    _patch_rpc(monkeypatch, rpc)
+    service = WalletService(session, cfg)
+    service.sync_wallet(a.id)
+
+    # Un bloque con timestamp de 2025-12-31 (offline, sin RPC) queda resuelto en la fecha antigua.
+    class EarlierRpc(FakeRpc):
+        def block_timestamp(self, number: int) -> int:
+            return super().block_timestamp(number) - 86_400
+
+    earlier = EarlierRpc([_transfer(EXTERNAL, WALLET_A, 3_000_000, block=5)], latest=100)
+    _patch_rpc(monkeypatch, earlier)
+    service.reset_chain_sync(BASE, start_date=date(2025, 12, 31))
+    result = service.sync_wallet(a.id)
+
+    assert result[0]["start_block"] == 0
+    assert min(earlier.get_logs_calls) == 0
+    assert len(_rows(session)) == 2
+    assert {r.amount for r in _rows(session)} == {Decimal("1"), Decimal("3")}
+
+
+def test_ejecuciones_running_huerfanas_se_cierran_y_se_reanuda(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Una celda interrumpida deja ``running``; la siguiente ejecución la cierra y reanuda."""
+    a, _ = _setup_wallets(session)
     session.add(
         SyncHistory(
             source_type="blockchain",
             provider="json-rpc",
             target="base",
             start_block=48,
-            status="completed",
-            checkpoint={"start_date": "2026-01-02", "last_completed_block": 80},
-            started_at=antes,
-            finished_at=antes,
+            status="running",
+            checkpoint={"start_date": START.isoformat(), "last_completed_block": 60},
         )
     )
-    session.flush()
-    assert AccountingService(session).dashboard_summary()["last_sync_status"] == "completed"
+    session.commit()
+    logs = [
+        _transfer(EXTERNAL, WALLET_A, 1_000_000, block=50),
+        _transfer(EXTERNAL, WALLET_A, 2_000_000, block=65),
+    ]
+    healthy = FakeRpc(logs, latest=100, max_block_range=10)
+    _patch_rpc(monkeypatch, healthy)
 
-    failing = FakeRpc(latest=100, max_block_range=10, fail_from=0)
-    sync_wallet(session, failing, a, BASE)  # type: ignore[arg-type]
+    result = WalletService(session, _cfg(settings)).sync_wallet(a.id)
 
-    assert _history(session)[-1].target == wallet_sync_target(a.id, BASE)
-    assert AccountingService(session).dashboard_summary()["last_sync_status"] == "completed"
-
-
-def test_sync_wallet_red_sin_tokens_no_llama_al_rpc(settings: Settings, session: Session) -> None:
-    """CB-09: una red sin token seguido queda completed con cero registros y sin RPC."""
-    wallet = _wallet(session, WALLET_A, chain_id=CHAIN_ETH)
-    rpc = FakeRpc(latest=10)
-
-    result = sync_wallet(session, rpc, wallet, CHAIN_ETH)  # type: ignore[arg-type]
-
-    assert result.status == "completed"
-    assert result.records_inserted == 0
-    assert rpc.get_logs_calls == []
+    assert result[0]["status"] == "completed"
+    assert min(healthy.get_logs_calls) == 61
+    assert [(r.amount, r.block_number) for r in _rows(session)] == [(Decimal("2"), 65)]
+    assert _history(session)[0].status == "failed"
+    assert _history(session)[0].checkpoint["last_completed_block"] == 60
 
 
-# --- WalletService.sync_wallet -------------------------------------------------------------
-
-
-def _patch_rpc(monkeypatch: pytest.MonkeyPatch, fake: FakeRpc) -> None:
-    monkeypatch.setattr(rpc_module, "RpcClient", lambda **_kwargs: fake)
+# --- WalletService.sync_wallet (unificado con sync_chain) -----------------------------------
 
 
 def test_wallet_service_cartera_no_valida_lanza_not_found(
     settings: Settings, session: Session
 ) -> None:
-    """Escenario 15: identificador inexistente o cartera no propia; el mensaje no lleva direcciones."""
+    """Identificador inexistente o cartera no propia; el mensaje no lleva direcciones."""
     ajena = _wallet(session, WALLET_B, own=False)
     service = WalletService(session, _cfg(settings))
 
@@ -411,11 +242,12 @@ def test_wallet_service_sync_wallet_devuelve_resultado_saneado(
     assert data["chain_id"] == BASE
     assert data["network"] == "base"
     assert data["status"] == "completed"
-    assert data["start_block"] == 0
+    assert data["start_block"] == 48
     assert data["end_block"] == 100
     assert data["records_inserted"] == 1
     assert data["error_summary"] is None
     assert SECRET_URL not in str(data)
+    assert [row.target for row in _history(session)] == ["base"]
 
 
 def test_wallet_service_red_sin_soporte_queda_failed_sin_url(
@@ -445,19 +277,130 @@ def test_sync_wallet_sin_url_rpc_no_muestra_valor(settings: Settings, session: S
     assert _history(session) == []
 
 
-def test_wallet_service_fallo_rpc_devuelve_failed(
+def test_wallet_service_fallo_rpc_devuelve_causa_saneada(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Un fallo del RPC no es excepción: vuelve como status failed con error saneado."""
+    """Un fallo del RPC no es excepción: vuelve como failed con la causa, sin URL ni secreto."""
+
+    class ForbiddenRpc(FakeRpc):
+        def get_logs(self, **kwargs: Any) -> list[dict[str, Any]]:
+            response = Response()
+            response.status_code = 403
+            response.url = SECRET_URL
+            raise HTTPError("403 Client Error: Forbidden", response=response)
+
     a, _ = _setup_wallets(session)
-    _patch_rpc(monkeypatch, FakeRpc(latest=100, fail_from=0, max_block_range=10))
+    _patch_rpc(monkeypatch, ForbiddenRpc(latest=100, max_block_range=10))
 
     (data,) = WalletService(session, _cfg(settings)).sync_wallet(a.id)
 
     assert data["status"] == "failed"
     assert data["error_summary"] is not None
+    assert data["error_summary"].startswith("HTTPError: 403")
     assert SECRET_URL not in data["error_summary"]
     assert "https://" not in data["error_summary"]
+
+
+def test_wallet_service_fallo_tras_reintentos_incluye_causa(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El error final conserva el motivo del RPC, saneado y sin el endpoint."""
+    a, _ = _setup_wallets(session)
+    failing = FakeRpc(latest=100, max_block_range=10, fail_from=0)
+    _patch_rpc(monkeypatch, failing)
+
+    (data,) = WalletService(session, _cfg(settings)).sync_wallet(a.id)
+
+    assert data["status"] == "failed"
+    assert data["error_summary"] is not None
+    assert "Fallo RPC tras 4 intentos" in data["error_summary"]
+    assert "SECRETKEY" not in data["error_summary"]
+    assert "https://" not in data["error_summary"]
+    assert _history(session)[-1].status == "failed"
+
+
+def test_rpc_client_conserva_la_causa_al_agotar_reintentos() -> None:
+    """El mensaje final de RpcClient incluye el motivo, sin endpoint ni credenciales."""
+
+    class FallingEth:
+        @property
+        def chain_id(self) -> int:
+            raise TimeoutError(f"timeout en {SECRET_URL} token=secreto-123")
+
+    class FallingWeb3:
+        eth = FallingEth()
+
+    rpc = RpcClient(
+        network=get_network(BASE),
+        rpc_url=SECRET_URL,
+        retry_policy=RetryPolicy(max_attempts=1),
+    )
+    rpc._w3 = FallingWeb3()
+
+    with pytest.raises(RuntimeError) as info:
+        rpc.chain_id()
+
+    message = str(info.value)
+    assert "Fallo RPC tras 1 intentos" in message
+    assert "timeout" in message
+    assert "secreto-123" not in message
+    assert SECRET_URL not in message
+
+
+def test_is_retryable_no_reintenta_errores_deterministas() -> None:
+    """Un 403 o un límite de resultados no se reintenta; un 429 o timeout sí."""
+    forbidden = Response()
+    forbidden.status_code = 403
+    throttled = Response()
+    throttled.status_code = 429
+    assert _is_retryable(HTTPError("403", response=forbidden)) is False
+    assert _is_retryable(HTTPError("429", response=throttled)) is True
+    assert (
+        _is_retryable(
+            Web3RPCError({"code": -32005, "message": "query returned more than 1000 results"})
+        )
+        is False
+    )
+    assert (
+        _is_retryable(
+            Web3RPCError(
+                {"code": 4444, "message": "pruned history unavailable: earliest available 56500000"}
+            )
+        )
+        is False
+    )
+    assert _is_retryable(TimeoutError("tiempo agotado")) is True
+
+
+def test_wallet_service_red_no_pertenece_a_la_cartera(settings: Settings, session: Session) -> None:
+    """Con chain_id de otra red, la validación devuelve RED_NO_VALIDA_PARA_CARTERA."""
+    a = _wallet(session, WALLET_A, chain_id=CHAIN_POLYGON)
+    session.add(WalletNetwork(wallet_id=a.id, chain_id=BASE))
+    session.flush()
+
+    with pytest.raises(DomainError) as info:
+        WalletService(session, _cfg(settings)).sync_wallet(a.id, chain_id=CHAIN_ETH)
+    assert info.value.code == "RED_NO_VALIDA_PARA_CARTERA"
+
+
+def test_saldo_sin_entradas_previas_es_cero_en_resumen(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Con historial completo desde el inicio, el saldo de la cartera nunca baja de cero."""
+    a, _ = _setup_wallets(session)
+    logs = [
+        _transfer(EXTERNAL, WALLET_A, 2_000_000, block=60),
+        _transfer(WALLET_A, EXTERNAL, 1_500_000, block=62),
+        _transfer(WALLET_A, EXTERNAL, 500_000, block=64),
+    ]
+    _patch_rpc(monkeypatch, FakeRpc(logs, latest=100))
+    service = WalletService(session, _cfg(settings))
+    service.sync_wallet(a.id)
+
+    summary = service.wallet_summary(a.id)
+    usdc = next(x for x in summary["by_network"][0]["assets"] if x["asset"] == "USDC_BASE")
+    assert usdc["saldo"] == Decimal("0")
+    assert AccountingService(session)._asset_balances()["USDC_BASE"][BASE] == Decimal("0")
 
 
 # --- Presentación del explorador -----------------------------------------------------------
@@ -552,7 +495,7 @@ def test_boton_sincroniza_la_cartera_seleccionada(
                 "chain_id": BASE,
                 "network": "base",
                 "status": "completed",
-                "start_block": 0,
+                "start_block": 48,
                 "end_block": 100,
                 "records_inserted": 2,
                 "records_skipped": 0,
@@ -608,7 +551,7 @@ def test_boton_queda_desactivado_mientras_sincroniza(
                 "chain_id": BASE,
                 "network": "base",
                 "status": "completed",
-                "start_block": 0,
+                "start_block": 48,
                 "end_block": 1,
                 "records_inserted": 0,
                 "records_skipped": 0,

@@ -138,24 +138,41 @@ def render_wallet_summary(summary: dict[str, Any]) -> str:
         )
         parts.append(f"<p>Transacciones confirmadas: {_esc(summary['transaction_count'])}</p>")
     else:
+        negativos = [a for net in summary["by_network"] for a in net["assets"] if a["saldo"] < 0]
+        if negativos:
+            parts.append(
+                status_banner(
+                    "Historial incompleto: hay saldos que darían negativo y se muestran en 0. "
+                    "Rebobina el punto de control de la red y sincronízala de nuevo desde el inicio.",
+                    "warning",
+                )
+            )
+        usd_total = summary["usd_total"]
+        if usd_total is not None and usd_total < 0:
+            usd_total = Decimal(0)
         parts.append(
             f"<p>Transacciones confirmadas: {_esc(summary['transaction_count'])} · "
-            f"Valor total en USD: {_esc(_usd(summary['usd_total']))}</p>"
+            f"Valor total en USD: {_esc(_usd(usd_total))}</p>"
         )
-        balance_rows = [
-            _row(
-                [
-                    net["network"],
-                    a["asset"],
-                    _num(a["entradas"]),
-                    _num(a["salidas"]),
-                    _num(a["saldo"]),
-                    _usd(a["usd_value"]),
-                ]
-            )
-            for net in summary["by_network"]
-            for a in net["assets"]
-        ]
+        balance_rows = []
+        for net in summary["by_network"]:
+            for a in net["assets"]:
+                saldo = max(a["saldo"], Decimal(0))
+                usd_value = a["usd_value"]
+                if usd_value is not None and usd_value < 0:
+                    usd_value = Decimal(0)
+                balance_rows.append(
+                    _row(
+                        [
+                            net["network"],
+                            a["asset"],
+                            _num(a["entradas"]),
+                            _num(a["salidas"]),
+                            _num(saldo),
+                            _usd(usd_value),
+                        ]
+                    )
+                )
         parts.append(
             section_card(
                 "Saldos por red y moneda",
@@ -270,6 +287,7 @@ def _transaction_widgets(
     head = widgets.HBox([_cell_html(_esc(h)) for h in _LIST_HEADERS], layout=fila_layout)
     head.add_class("cm-row")
     head.add_class("cm-row-head")
+    head.add_class("cm-list-head")
     children: list[widgets.Widget] = [head]
     for row in rows[:PAGE_SIZE]:
         counterparty = _counterparty(row)
@@ -304,7 +322,8 @@ def _transaction_detail(
 
     El Hash mantiene el enlace al scanner y añade una acción compacta de copia en la misma celda.
     """
-    hash_html = _hash_html(row["tx_hash"], row.get("explorer_tx_url"), False)
+    # Forma abreviada como enlace; la URL del scanner queda completa en el href.
+    hash_html = _hash_html(row["tx_hash"], row.get("explorer_tx_url"), True)
     copiar_hash = widgets.Button(
         description="⧉",
         tooltip="Copiar hash completo",
@@ -315,7 +334,7 @@ def _transaction_detail(
     copiar_hash.on_click(lambda _b: copy_value(row["tx_hash"], "hash"))
     hash_box = widgets.HBox(
         [widgets.HTML(value=hash_html), copiar_hash],
-        layout=widgets.Layout(align_items="center"),
+        layout=widgets.Layout(align_items="center", min_width="0", max_width="100%"),
     )
 
     def _direccion(campo: str, etiqueta: str) -> widgets.Widget:
@@ -671,6 +690,7 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         """Sincroniza la red elegida o todas, y refresca toda la vista al terminar."""
         wallet_id = selector.value
         sync_button.disabled = True
+        sync_view.value = status_banner("Sincronizando la red…", "ok")
         try:
             with _service() as service:
                 if network.value is None:
@@ -747,9 +767,9 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             widgets.HBox([date_from_text, date_to_text, sort_by, sort_desc]),
             widgets.HBox([apply_button, clear_button]),
             filter_view,
+            list_box,
             pagination_box,
             page_view,
-            list_box,
             tx_select,
             widgets.VBox(
                 [detail_view, tx_copy_view],
