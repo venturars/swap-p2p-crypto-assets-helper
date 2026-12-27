@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import ast
 import json
+import re
+import webbrowser
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -210,6 +212,61 @@ def _html_con(widget: widgets.Widget, marca: str) -> str:
     )
 
 
+def _detalle(widget: widgets.VBox) -> widgets.VBox:
+    """Bloque de detalle: el último hijo de la raíz, con su confirmación de copia."""
+    return widget.children[-1]
+
+
+def _lista(widget: widgets.VBox) -> widgets.VBox:
+    """Caja de filas de la lista: el hijo de la raíz justo antes del selector de transacción."""
+    hijos = list(widget.children)
+    indice = next(
+        i
+        for i, c in enumerate(hijos)
+        if isinstance(c, widgets.Dropdown) and c.description == "Transacción"
+    )
+    return hijos[indice - 1]
+
+
+def _filas(widget: widgets.VBox) -> list[widgets.HBox]:
+    """Filas de datos de la lista; la cabecera es un HTML, no cuenta."""
+    return [h for h in _lista(widget).children if isinstance(h, widgets.HBox)]
+
+
+def _boton_fila(fila: widgets.HBox, descripcion: str) -> widgets.Button:
+    return next(
+        c for c in fila.children if isinstance(c, widgets.Button) and c.description == descripcion
+    )
+
+
+def _texto_fila(fila: widgets.HBox) -> str:
+    return " ".join(w.value for w in _descendientes(fila) if isinstance(w, widgets.HTML))
+
+
+def _texto_lista(widget: widgets.VBox) -> str:
+    """Texto HTML de toda la lista, cabecera incluida."""
+    return " ".join(w.value for w in _descendientes(_lista(widget)) if isinstance(w, widgets.HTML))
+
+
+def _cabecera_lista(widget: widgets.VBox) -> str:
+    return next(
+        c.value
+        for c in _lista(widget).children
+        if isinstance(c, widgets.HTML) and "cm-row-head" in c.value
+    )
+
+
+def _abrev_de(valor: str) -> str:
+    """Forma abreviada de una dirección o hash, como la pinta la UI."""
+    return f"{valor[:6]}…{valor[-4:]}"
+
+
+def _contraparte_completa(session: Session, tx_id: int) -> str:
+    """Contraparte completa de una transacción, como la muestra la lista."""
+    tx = session.get(BlockchainTransaction, tx_id)
+    return tx.to_address if tx.direction == "outgoing" else tx.from_address
+
+
 def _tras(widget: widgets.Widget, descripcion: str) -> str:
     """Valor de la vista que va justo después del control con esa descripción."""
     hijos = list(widget.children)
@@ -330,9 +387,9 @@ def test_copiar_direccion_completa_y_confirma(
     _ctl(widget, widgets.Button, "Copiar dirección").click()
 
     assert copiados == [WALLET_A]
-    texto = _textos(widget)
-    assert f"Dirección copiada: {CORTA_A}" in texto
-    assert WALLET_A not in texto
+    confirmacion = _html_con(widget, "Dirección copiada")
+    assert f"Dirección copiada: {CORTA_A}" in confirmacion
+    assert WALLET_A not in confirmacion
 
 
 def test_copia_sin_portapapeles_muestra_error(
@@ -350,11 +407,9 @@ def test_copia_sin_portapapeles_muestra_error(
 
     _ctl(widget, widgets.Button, "Copiar dirección").click()
 
-    texto = _textos(widget)
-    assert "Error al copiar la dirección" in texto
-    assert "No hay una herramienta de portapapeles" in texto
-    assert CORTA_A in texto
-    assert WALLET_A not in texto
+    aviso = _html_con(widget, "Error al copiar la dirección")
+    assert "No hay una herramienta de portapapeles" in aviso
+    assert WALLET_A not in aviso
 
 
 def test_ui_usa_la_copia_del_modulo_compartido() -> None:
@@ -406,9 +461,10 @@ def test_lista_muestra_direcciones_abreviadas_y_filtra_por_moneda(
     _ctl(widget, widgets.Button, "Aplicar filtros").click()
 
     assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 2
-    lista = _html_con(widget, "Contraparte")
+    lista = _texto_lista(widget)
     assert EXTERNAL not in lista and WALLET_B not in lista
     assert "0x9999…9999" in lista
+    assert len(_filas(widget)) == 2
 
 
 def test_fecha_no_valida_no_cambia_la_lista(session: Session, settings: Settings) -> None:
@@ -623,3 +679,272 @@ def test_cuaderno_usa_tema_y_texto_actual(settings: Settings) -> None:
     widget = build_wallet_explorer(settings)
 
     assert widget.children[0].value.startswith("<style>")
+
+
+# Revisión 1 de la PR #13: copia directa en la lista, paginación, detalle separado y scanner.
+
+
+def _botones_fuera_del_detalle(widget: widgets.VBox) -> list[widgets.Button]:
+    """Botones del explorador que no están dentro del bloque de detalle (último hijo)."""
+    detalle = widget.children[-1]
+    dentro = {id(w) for w in _descendientes(detalle)}
+    return [
+        w for w in _descendientes(widget) if isinstance(w, widgets.Button) and id(w) not in dentro
+    ]
+
+
+def test_cada_direccion_y_hash_de_la_lista_tiene_copia_directa(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Revisión escenario 1: la lista copia contrapartes y hashes sin seleccionar la fila."""
+    ids = _datos(session)
+    esperados: set[str] = set()
+    for tx in session.scalars(
+        select(BlockchainTransaction).where(BlockchainTransaction.wallet_id == ids["a"])
+    ):
+        esperados.add(tx.tx_hash)
+        esperados.add(tx.to_address if tx.direction == "outgoing" else tx.from_address)
+    session.close()
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
+    widget = _abrir(settings)
+
+    for boton in _botones_fuera_del_detalle(widget):
+        if str(boton.description).startswith("Copiar"):
+            boton.click()
+
+    faltan = esperados - set(copiados)
+    assert not faltan, f"Valores de la lista sin copia directa: {len(faltan)}"
+
+
+def test_detalle_copia_hash_origen_y_destino(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 1: en el detalle, cada botón copia el valor completo de la transacción."""
+    ids = _datos(session)
+    hash_salida = session.get(BlockchainTransaction, ids["out"]).tx_hash
+    session.close()
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+
+    _ctl(_detalle(widget), widgets.Button, "Copiar hash").click()
+    _ctl(_detalle(widget), widgets.Button, "Copiar origen").click()
+    _ctl(_detalle(widget), widgets.Button, "Copiar destino").click()
+
+    assert copiados == [hash_salida, WALLET_A, WALLET_B]
+
+
+def test_lista_pagina_de_10_con_navegacion(session: Session, settings: Settings) -> None:
+    """Revisión escenario 2: 16 transacciones dan dos páginas de 10 y 6 filas."""
+    ids = _datos(session)
+    cartera = session.get(Wallet, ids["a"])
+    for indice in range(12):
+        _tx(
+            session,
+            cartera,
+            code="USDC_BASE",
+            direction="incoming",
+            amount="1",
+            frm=EXTERNAL,
+            to=WALLET_A,
+            day=indice % 28 + 1,
+        )
+    session.commit()
+    session.close()
+    widget = _abrir(settings)
+
+    assert len(_filas(widget)) == 10
+    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 10
+    assert "Página 1 de 2" in _textos(widget)
+
+    _ctl(widget, widgets.Button, "Siguiente").click()
+
+    assert len(_filas(widget)) == 6
+    assert "Página 2 de 2" in _textos(widget)
+
+    _ctl(widget, widgets.Button, "Anterior").click()
+
+    assert len(_filas(widget)) == 10
+
+
+def test_lista_sin_columnas_de_tipo_ni_sentido(session: Session, settings: Settings) -> None:
+    """Revisión escenario 2: la cabecera de la lista no tiene columna de tipo ni de sentido."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+
+    cabeceras = re.findall(r'<div class="cm-cell">(.*?)</div>', _cabecera_lista(widget))
+
+    assert cabeceras == ["Fecha", "Red", "Moneda", "Importe", "Valor USD", "Contraparte", "Hash"]
+    assert "Tipo" not in cabeceras and "Sentido" not in cabeceras
+
+
+def test_detalle_queda_en_bloque_separado_de_la_lista(session: Session, settings: Settings) -> None:
+    """Revisión escenario 2: el detalle es un bloque propio, con espacio y tarjeta con borde."""
+    ids = _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+
+    bloque = widget.children[-1]
+    espacio = str(bloque.layout.margin or "0").split()[0]
+
+    assert isinstance(bloque, widgets.VBox)
+    assert espacio not in ("0", "0px"), "El detalle debe separarse de la lista"
+    textos_bloque = [w.value for w in _descendientes(bloque) if isinstance(w, widgets.HTML)]
+    assert any('class="cm-card"' in t and "Detalle de la transacción" in t for t in textos_bloque)
+    assert not any("Contraparte" in t for t in textos_bloque), "La lista no está dentro del bloque"
+
+
+def test_hash_de_la_lista_enlaza_al_scanner_de_su_red(session: Session, settings: Settings) -> None:
+    """Revisión escenario 3: el hash de Base y el de Polygon enlazan a su scanner."""
+    ids = _datos(session)
+    hash_base = session.get(BlockchainTransaction, ids["out"]).tx_hash
+    hash_polygon = session.get(BlockchainTransaction, ids["poly"]).tx_hash
+    session.close()
+    widget = _abrir(settings)
+
+    lista = _texto_lista(widget)
+
+    assert f'href="https://basescan.org/tx/{hash_base}"' in lista
+    assert f'href="https://polygonscan.com/tx/{hash_polygon}"' in lista
+    assert 'target="_blank"' in lista and 'rel="noopener noreferrer"' in lista
+    assert hash_base not in re.sub(r'href="[^"]*"', "", lista), "El texto visible va abreviado"
+
+
+def test_hash_del_detalle_enlaza_sin_abrir_nada(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Revisión escenario 3: el enlace del detalle no abre pestañas ni scripts automáticamente."""
+    ids = _datos(session)
+    hash_polygon = session.get(BlockchainTransaction, ids["poly"]).tx_hash
+    session.close()
+    abiertos: list[str] = []
+    monkeypatch.setattr(webbrowser, "open", lambda url, *_a, **_k: abiertos.append(url) or True)
+    widget = _abrir(settings)
+
+    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["poly"]
+
+    detalle = _html_con(widget, "Detalle de la transacción")
+    assert f'href="https://polygonscan.com/tx/{hash_polygon}"' in detalle
+    assert abiertos == []
+    for html_vista in (detalle, _texto_lista(widget)):
+        bajo = html_vista.lower()
+        assert "<script" not in bajo and "window.open" not in bajo and "onclick" not in bajo
+
+
+def test_render_transactions_escapa_url_y_hash_sin_scanner() -> None:
+    """Revisión escenario 3: la URL y el hash se escapan; sin URL válida no hay enlace."""
+    fila = {
+        "occurred_at": datetime(2026, 3, 1, 12, 0, tzinfo=UTC),
+        "network": "base",
+        "asset": "USDC_BASE",
+        "amount": Decimal("1"),
+        "usd_value": None,
+        "direction": "recibida",
+        "from_address": WALLET_B,
+        "to_address": WALLET_A,
+        "tx_hash": "<b>h</b>",
+        "explorer_tx_url": 'https://basescan.org/tx/x" onmouseover="alert(1)',
+    }
+
+    con_url = render_transactions([fila])
+    sin_url = render_transactions([{**fila, "explorer_tx_url": None}])
+
+    assert 'onmouseover="alert(1)' not in con_url
+    assert "&quot; onmouseover=" in con_url
+    assert "<b>h</b>" not in con_url and "&lt;b&gt;h&lt;/b&gt;" in con_url
+    assert "<a " not in sin_url and "&lt;b&gt;h&lt;/b&gt;" in sin_url
+
+
+def test_copia_por_fila_copia_valor_completo_y_confirma_abreviado(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Revisión escenario 1: cada fila copia su contraparte y su hash completos, sin seleccionarla."""
+    ids = _datos(session)
+    esperados: set[str] = set()
+    for tx in session.scalars(
+        select(BlockchainTransaction).where(BlockchainTransaction.wallet_id == ids["a"])
+    ):
+        esperados.add(tx.tx_hash)
+        esperados.add(tx.to_address if tx.direction == "outgoing" else tx.from_address)
+    session.close()
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
+    widget = _abrir(settings)
+    fila = _filas(widget)[0]
+    primera = _ctl(widget, widgets.Dropdown, "Transacción").options[0][1]
+    contraparte = _contraparte_completa(session, primera)
+
+    _boton_fila(fila, "Copiar contraparte").click()
+
+    assert copiados == [contraparte]
+    confirmacion = _html_con(_detalle(widget), "Copiado (contraparte)")
+    assert _abrev_de(contraparte) in confirmacion
+    assert contraparte not in confirmacion
+
+    copiados.clear()
+    for fila in _filas(widget):
+        _boton_fila(fila, "Copiar contraparte").click()
+        _boton_fila(fila, "Copiar hash").click()
+
+    assert set(copiados) == esperados
+    assert len(copiados) == 2 * len(_filas(widget))
+
+
+def test_contraparte_vacia_no_ofrece_copia(session: Session, settings: Settings) -> None:
+    """CB-02: una fila sin contraparte muestra «sin dirección» y su botón está desactivado."""
+    a = _wallet(session, WALLET_A, "Alfa")
+    _tx(
+        session,
+        a,
+        code="USDC_BASE",
+        direction="incoming",
+        amount="1",
+        frm=None,
+        to=WALLET_A,
+        day=1,
+    )
+    session.commit()
+    session.close()
+    widget = _abrir(settings)
+
+    fila = _filas(widget)[0]
+
+    assert "sin dirección" in _texto_fila(fila)
+    assert _boton_fila(fila, "Copiar contraparte").disabled is True
+    assert _boton_fila(fila, "Copiar hash").disabled is False
+
+
+def test_detalle_inicial_muestra_primera_transaccion(session: Session, settings: Settings) -> None:
+    """RF-04: al cargar, el detalle es la primera transacción de la lista sin seleccionar nada."""
+    _datos(session)
+    session.close()
+
+    widget = _abrir(settings)
+
+    selector = _ctl(widget, widgets.Dropdown, "Transacción")
+    assert selector.value == selector.options[0][1]
+    hash_primera = session.get(BlockchainTransaction, selector.value).tx_hash
+    detalle = _html_con(_detalle(widget), "Detalle de la transacción")
+    assert hash_primera in detalle
+    assert "Sin transacción" not in detalle
+
+
+def test_lista_vacia_no_muestra_detalle(session: Session, settings: Settings) -> None:
+    """CB-04: si los filtros dejan la lista vacía, no hay detalle ni paginación."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Text, "Importe").value = "999"
+
+    _ctl(widget, widgets.Button, "Aplicar filtros").click()
+
+    assert len(_filas(widget)) == 0
+    assert "No hay transacciones" in _texto_lista(widget)
+    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 0
+    assert "Sin transacción" in _html_con(_detalle(widget), "Sin transacción")
+    assert _ctl(widget, widgets.Button, "Siguiente").disabled is True
+    assert _ctl(widget, widgets.Button, "Anterior").disabled is True

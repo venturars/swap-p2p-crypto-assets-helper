@@ -31,7 +31,7 @@ from crypto_manager.models import (
 )
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import WalletTransactionFilter
-from crypto_manager.operations.service import WalletService
+from crypto_manager.operations.service import WalletService, explorer_tx_url
 from crypto_manager.ui.wallet_explorer import render_wallet_summary
 
 CHAIN_BASE = 8453
@@ -704,3 +704,59 @@ def test_autotransferencia_no_cambia_saldo(session: Session, settings: Settings)
     assert usdc["entradas"] == Decimal("6")
     assert usdc["salidas"] == Decimal("2")
     assert summary["transaction_count"] == 2
+
+
+_HASH_BASE = "0x" + "ab" * 32
+_HASH_POLYGON = "0x" + "cd" * 32
+
+
+def test_explorer_tx_url_solo_para_redes_y_hash_validos() -> None:
+    """RF-03: la URL sale de NETWORKS y solo para hash hexadecimal de 32 bytes."""
+    assert explorer_tx_url(CHAIN_BASE, _HASH_BASE) == f"https://basescan.org/tx/{_HASH_BASE}"
+    assert explorer_tx_url(CHAIN_POLYGON, _HASH_POLYGON) == (
+        f"https://polygonscan.com/tx/{_HASH_POLYGON}"
+    )
+    assert explorer_tx_url(CHAIN_ETH, _HASH_BASE) is None
+    assert explorer_tx_url(CHAIN_BASE, None) is None
+    assert explorer_tx_url(CHAIN_BASE, '0x"><script>alert(1)</script>') is None
+
+
+def test_lista_entrega_url_del_scanner_por_red(session: Session, settings: Settings) -> None:
+    """RF-03: cada transacción lleva la URL de su red; una red sin scanner, ninguna."""
+    a = _wallet(session, _addr("a"), label="A")
+    _red(session, a, CHAIN_POLYGON)
+    _tx(session, a, direction="incoming", amount="5", frm=_addr("x"), to=_addr("a"), day=1)
+    _tx(
+        session,
+        a,
+        code="USDC_POLYGON",
+        chain_id=CHAIN_POLYGON,
+        direction="incoming",
+        amount="7",
+        frm=_addr("x"),
+        to=_addr("a"),
+        day=2,
+    )
+    _tx(
+        session,
+        a,
+        code="ETH_BASE",
+        chain_id=CHAIN_ETH,
+        direction="incoming",
+        amount="1",
+        frm=_addr("x"),
+        to=_addr("a"),
+        day=3,
+    )
+    session.commit()
+
+    filas = WalletService(session, settings).wallet_transactions(a.id)
+
+    assert len(filas) == 3
+    for fila in filas:
+        if fila["network"] == "base":
+            assert fila["explorer_tx_url"] == f"https://basescan.org/tx/{fila['tx_hash']}"
+        elif fila["network"] == "polygon":
+            assert fila["explorer_tx_url"] == f"https://polygonscan.com/tx/{fila['tx_hash']}"
+        else:
+            assert fila["explorer_tx_url"] is None

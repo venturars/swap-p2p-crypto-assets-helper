@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -27,6 +27,7 @@ from crypto_manager.operations.service import WalletService
 from crypto_manager.operations.wallets import WalletRegistryService
 from crypto_manager.ui.clipboard import copy_text
 from crypto_manager.ui.theme import (
+    CELL_LAYOUT,
     button_style,
     empty_state,
     header,
@@ -48,6 +49,7 @@ _STATUS_LABELS = {
 _KIND_LABELS = {"externa": "externa", "interna": "interna entre carteras propias"}
 _SORT_OPTIONS = [("Tiempo", "time"), ("Moneda", "asset"), ("Red", "network"), ("Valor USD", "usd")]
 _PERIOD_OPTIONS = [("Día", "day"), ("Semana", "week"), ("Mes", "month"), ("Año", "year")]
+PAGE_SIZE = 10
 
 
 def _esc(value: Any) -> str:
@@ -86,6 +88,17 @@ def _when(value: datetime | None) -> str:
 
 def _block(number: int | None) -> str:
     return "—" if number is None else str(number)
+
+
+def _hash_html(tx_hash: str | None, url: str | None, abbreviate: bool) -> str:
+    """Hash como enlace al scanner de la red, en pestaña nueva; sin URL, texto plano."""
+    text = _abbrev(tx_hash) if abbreviate else (tx_hash or "sin hash")
+    if not url:
+        return _esc(text)
+    return (
+        f'<a href="{html.escape(url, quote=True)}" target="_blank" '
+        f'rel="noopener noreferrer">{_esc(text)}</a>'
+    )
 
 
 def _row(cells: list[Any]) -> str:
@@ -183,60 +196,97 @@ def _sync_block(sync: dict[str, Any]) -> str:
     return line
 
 
+_LIST_HEADERS = ["Fecha", "Red", "Moneda", "Importe", "Valor USD", "Contraparte", "Hash"]
+
+
+def _counterparty(row: dict[str, Any]) -> str | None:
+    """Contraparte de la fila: destino si se envió, origen si se recibió."""
+    return row["to_address"] if row["direction"] == "enviada" else row["from_address"]
+
+
+def _transaction_cells(row: dict[str, Any]) -> list[str]:
+    """Celdas de una transacción ya escapadas; direcciones y hash abreviados, hash como enlace."""
+    return [
+        _esc(_when(row["occurred_at"])),
+        _esc(row["network"]),
+        _esc(row["asset"]),
+        _esc(_num(row["amount"])),
+        _esc(_usd(row["usd_value"])),
+        _esc(_abbrev(_counterparty(row))),
+        _hash_html(row["tx_hash"], row.get("explorer_tx_url"), True),
+    ]
+
+
 def render_transactions(rows: list[dict[str, Any]]) -> str:
-    """Lista de transacciones con direcciones y hash abreviados; el detalle va aparte."""
+    """Una página de transacciones en HTML: direcciones y hash abreviados, sin botones de copia.
+
+    No muestra columna de tipo ni de sentido. La lista interactiva usa ``_transaction_widgets``.
+    """
     if not rows:
         return empty_state("No hay transacciones que cumplan los criterios.")
-    body = []
-    for row in rows:
-        counterparty = row["to_address"] if row["direction"] == "enviada" else row["from_address"]
-        body.append(
-            _row(
+    body = ["".join(f"<td>{cell}</td>" for cell in _transaction_cells(r)) for r in rows[:PAGE_SIZE]]
+    return table_html(_LIST_HEADERS, body)
+
+
+def _transaction_widgets(
+    rows: list[dict[str, Any]],
+    copy_counterparty: Callable[[dict[str, Any]], None],
+    copy_hash: Callable[[dict[str, Any]], None],
+) -> list[widgets.Widget]:
+    """Filas de la página: celdas abreviadas y dos botones que copian el valor completo."""
+    if not rows:
+        return [widgets.HTML(value=empty_state("No hay transacciones que cumplan los criterios."))]
+    head_cells = "".join(f'<div class="cm-cell">{_esc(h)}</div>' for h in _LIST_HEADERS)
+    children: list[widgets.Widget] = [
+        widgets.HTML(value=f'<div class="cm-row cm-row-head">{head_cells}</div>')
+    ]
+    for row in rows[:PAGE_SIZE]:
+        cells = "".join(f'<div class="cm-cell">{c}</div>' for c in _transaction_cells(row))
+        contraparte_button = widgets.Button(
+            description="Copiar contraparte",
+            icon="copy",
+            style=button_style("neutral"),
+            disabled=not _counterparty(row),
+            layout=widgets.Layout(width="auto", min_width="150px"),
+        )
+        hash_button = widgets.Button(
+            description="Copiar hash",
+            icon="copy",
+            style=button_style("neutral"),
+            disabled=not row["tx_hash"],
+            layout=widgets.Layout(width="auto", min_width="120px"),
+        )
+        contraparte_button.on_click(lambda _b, r=row: copy_counterparty(r))
+        hash_button.on_click(lambda _b, r=row: copy_hash(r))
+        children.append(
+            widgets.HBox(
                 [
-                    _when(row["occurred_at"]),
-                    row["network"],
-                    row["asset"],
-                    row["direction"],
-                    _KIND_LABELS.get(row["kind"], row["kind"]),
-                    _num(row["amount"]),
-                    _usd(row["usd_value"]),
-                    _abbrev(counterparty),
-                    _abbrev(row["tx_hash"]),
-                ]
+                    widgets.HTML(value=f'<div class="cm-row">{cells}</div>', layout=CELL_LAYOUT),
+                    contraparte_button,
+                    hash_button,
+                ],
+                layout=widgets.Layout(align_items="center"),
             )
         )
-    headers = [
-        "Fecha",
-        "Red",
-        "Moneda",
-        "Sentido",
-        "Tipo",
-        "Importe",
-        "Valor USD",
-        "Contraparte",
-        "Hash",
-    ]
-    return table_html(headers, body)
+    return children
 
 
 def render_transaction_detail(row: dict[str, Any]) -> str:
     """Detalle de una transacción con direcciones y hash completos."""
+    # Cada campo: (etiqueta, celda ya escapada).
     fields = [
-        ("Hash", row["tx_hash"], True),
-        ("Fecha y hora", _when(row["occurred_at"]), False),
-        ("Red", row["network"], False),
-        ("Moneda", row["asset"], False),
-        ("Importe", _num(row["amount"]), False),
-        ("Origen", row["from_address"] or "—", True),
-        ("Destino", row["to_address"] or "—", True),
-        ("Sentido desde la cartera", row["direction"], False),
-        ("Tipo", _KIND_LABELS.get(row["kind"], row["kind"]), False),
-        ("Valor en USD", _usd(row["usd_value"]), False),
+        ("Hash", _hash_html(row["tx_hash"], row.get("explorer_tx_url"), False)),
+        ("Fecha y hora", _esc(_when(row["occurred_at"]))),
+        ("Red", _esc(row["network"])),
+        ("Moneda", _esc(row["asset"])),
+        ("Importe", _esc(_num(row["amount"]))),
+        ("Origen", mono(row["from_address"] or "—")),
+        ("Destino", mono(row["to_address"] or "—")),
+        ("Sentido desde la cartera", _esc(row["direction"])),
+        ("Tipo", _esc(_KIND_LABELS.get(row["kind"], row["kind"]))),
+        ("Valor en USD", _esc(_usd(row["usd_value"]))),
     ]
-    body = [
-        f"<td>{_esc(label)}</td><td>{mono(value) if full else _esc(value)}</td>"
-        for label, value, full in fields
-    ]
+    body = [f"<td>{_esc(label)}</td><td>{cell}</td>" for label, cell in fields]
     return section_card("Detalle de la transacción", table_html(["Campo", "Valor"], body))
 
 
@@ -402,17 +452,72 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     )
     clear_button = widgets.Button(description="Limpiar", style=button_style("neutral"))
     filter_view = widgets.HTML(value="")
-    list_view = widgets.HTML(value="")
+    prev_button = widgets.Button(description="Anterior", style=button_style("neutral"))
+    next_button = widgets.Button(description="Siguiente", style=button_style("neutral"))
+    page_view = widgets.HTML(value="")
+    list_box = widgets.VBox()
     tx_select = widgets.Dropdown(options=[], description="Transacción")
     detail_view = widgets.HTML(value="")
+    copy_hash_button = widgets.Button(description="Copiar hash", style=button_style("neutral"))
+    copy_from_button = widgets.Button(description="Copiar origen", style=button_style("neutral"))
+    copy_to_button = widgets.Button(description="Copiar destino", style=button_style("neutral"))
+    tx_copy_view = widgets.HTML(value="")
 
-    state: dict[str, list[dict[str, Any]]] = {"rows": []}
+    state: dict[str, Any] = {"rows": [], "page": 0}
+
+    def _selected_row() -> dict[str, Any] | None:
+        return next((r for r in state["rows"] if r["id"] == tx_select.value), None)
 
     def _show_detail(tx_id: int | None) -> None:
         row = next((r for r in state["rows"] if r["id"] == tx_id), None)
         detail_view.value = (
             render_transaction_detail(row) if row is not None else empty_state("Sin transacción.")
         )
+
+    def _render_page() -> None:
+        """Pinta la página actual de la lista; cada página muestra como máximo PAGE_SIZE filas."""
+        rows = state["rows"]
+        pages = max(1, -(-len(rows) // PAGE_SIZE))
+        state["page"] = min(max(state["page"], 0), pages - 1)
+        start = state["page"] * PAGE_SIZE
+        current = rows[start : start + PAGE_SIZE]
+        list_box.children = _transaction_widgets(current, _copy_counterparty, _copy_row_hash)
+        page_view.value = (
+            f"<p>Página {state['page'] + 1} de {pages} · {_esc(len(rows))} transacciones</p>"
+            if rows
+            else ""
+        )
+        prev_button.disabled = state["page"] == 0
+        next_button.disabled = state["page"] >= pages - 1
+        tx_select.options = [(_tx_label(r), r["id"]) for r in current]
+        # El detalle toma la primera transacción de esta página, nunca una de otra página.
+        tx_select.value = current[0]["id"] if current else None
+        _show_detail(tx_select.value)
+
+    def _copy_value(value: str | None, label: str) -> None:
+        """Copia un valor completo; la confirmación muestra solo la forma abreviada."""
+        if not value:
+            tx_copy_view.value = status_banner(f"No hay {label} que copiar.", "warning")
+            return
+        try:
+            copy_text(value)
+        except Exception as exc:
+            tx_copy_view.value = render_error(exc, f"copiar el {label}")
+            return
+        tx_copy_view.value = status_banner(f"Copiado ({label}): {_abbrev(value)}", "ok")
+
+    def _copy_counterparty(row: dict[str, Any]) -> None:
+        _copy_value(_counterparty(row), "contraparte")
+
+    def _copy_row_hash(row: dict[str, Any]) -> None:
+        _copy_value(row["tx_hash"], "hash")
+
+    def _copy_selected(field: str, label: str) -> None:
+        row = _selected_row()
+        if row is None:
+            tx_copy_view.value = status_banner("Selecciona una transacción.", "warning")
+            return
+        _copy_value(row[field], label)
 
     def _apply_filters() -> None:
         """Aplica los filtros; si fallan, la lista anterior no cambia."""
@@ -437,9 +542,8 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             return
         filter_view.value = ""
         state["rows"] = rows
-        list_view.value = render_transactions(rows)
-        tx_select.options = [(_tx_label(r), r["id"]) for r in rows]
-        _show_detail(tx_select.value)
+        state["page"] = 0
+        _render_page()
 
     def _render_volume() -> None:
         try:
@@ -456,10 +560,12 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
                 summary = service.wallet_summary(wallet_id)
         except Exception as exc:
             summary_view.value = render_error(exc)
-            list_view.value = ""
+            list_box.children = []
             volume_view.value = ""
             detail_view.value = ""
             state["rows"] = []
+            state["page"] = 0
+            page_view.value = ""
             tx_select.options = []
             return
         summary_view.value = render_wallet_summary(summary)
@@ -518,6 +624,14 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         sort_desc.value = True
         _apply_filters()
 
+    def _on_prev(_button: widgets.Button) -> None:
+        state["page"] -= 1
+        _render_page()
+
+    def _on_next(_button: widgets.Button) -> None:
+        state["page"] += 1
+        _render_page()
+
     def _on_tx(change: dict[str, Any]) -> None:
         if change["name"] == "value":
             _show_detail(change["new"])
@@ -534,6 +648,11 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     sync_button.on_click(_on_sync)
     copy_button.on_click(_on_copy)
     apply_button.on_click(lambda _b: _apply_filters())
+    prev_button.on_click(_on_prev)
+    next_button.on_click(_on_next)
+    copy_hash_button.on_click(lambda _b: _copy_selected("tx_hash", "hash"))
+    copy_from_button.on_click(lambda _b: _copy_selected("from_address", "origen"))
+    copy_to_button.on_click(lambda _b: _copy_selected("to_address", "destino"))
     clear_button.on_click(_on_clear)
 
     _load_wallet(selector.value)
@@ -560,9 +679,18 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             widgets.HBox([date_from_text, date_to_text, sort_by, sort_desc]),
             widgets.HBox([apply_button, clear_button]),
             filter_view,
-            list_view,
+            widgets.HBox([prev_button, next_button]),
+            page_view,
+            list_box,
             tx_select,
-            detail_view,
+            widgets.VBox(
+                [
+                    detail_view,
+                    widgets.HBox([copy_hash_button, copy_from_button, copy_to_button]),
+                    tx_copy_view,
+                ],
+                layout=widgets.Layout(margin="20px 0 0 0", padding="0 0 8px 0"),
+            ),
         ],
         layout={"padding": "8px"},
     )

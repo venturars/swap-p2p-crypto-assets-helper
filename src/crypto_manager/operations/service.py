@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
@@ -50,9 +51,19 @@ def _required(session: Session, model: type[Any], entity_id: Any) -> Any:
     return entity
 
 
+_TX_HASH_PATTERN = re.compile(r"0x[0-9a-fA-F]{64}")
+
+
 def network_name(chain_id: int) -> str:
     """Nombre de red de NETWORKS, o el chain_id si la red no está soportada."""
     return NETWORKS[chain_id].name if chain_id in NETWORKS else str(chain_id)
+
+
+def explorer_tx_url(chain_id: int, tx_hash: str | None) -> str | None:
+    """URL del scanner de la red para un hash de transacción, o None si no hay red o hash válido."""
+    if chain_id not in NETWORKS or not tx_hash or not _TX_HASH_PATTERN.fullmatch(tx_hash):
+        return None
+    return f"{NETWORKS[chain_id].explorer}/tx/{tx_hash}"
 
 
 class OperationService:
@@ -740,6 +751,7 @@ class WalletService:
                     "usd_value": _usd_value(code, amount),
                     "occurred_at": occurred_at,
                     "tx_hash": tx.tx_hash,
+                    "explorer_tx_url": explorer_tx_url(tx.chain_id, tx.tx_hash),
                     "from_address": tx.from_address,
                     "to_address": tx.to_address,
                     "_ts": as_utc(tx.block_timestamp),
