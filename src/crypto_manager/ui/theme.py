@@ -100,6 +100,12 @@ CSS = f"""
   font-weight: 600;
   color: var(--cm-muted);
 }}
+.cm-list-head {{
+  margin-top: 16px;
+}}
+.cm-row .cm-cell {{
+  padding: 0 6px;
+}}
 .cm-cell {{
   min-width: 0;
   overflow-wrap: anywhere;

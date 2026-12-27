@@ -270,6 +270,7 @@ def _transaction_widgets(
     head = widgets.HBox([_cell_html(_esc(h)) for h in _LIST_HEADERS], layout=fila_layout)
     head.add_class("cm-row")
     head.add_class("cm-row-head")
+    head.add_class("cm-list-head")
     children: list[widgets.Widget] = [head]
     for row in rows[:PAGE_SIZE]:
         counterparty = _counterparty(row)
@@ -304,7 +305,8 @@ def _transaction_detail(
 
     El Hash mantiene el enlace al scanner y añade una acción compacta de copia en la misma celda.
     """
-    hash_html = _hash_html(row["tx_hash"], row.get("explorer_tx_url"), False)
+    # Forma abreviada como enlace; la URL del scanner queda completa en el href.
+    hash_html = _hash_html(row["tx_hash"], row.get("explorer_tx_url"), True)
     copiar_hash = widgets.Button(
         description="⧉",
         tooltip="Copiar hash completo",
@@ -315,7 +317,7 @@ def _transaction_detail(
     copiar_hash.on_click(lambda _b: copy_value(row["tx_hash"], "hash"))
     hash_box = widgets.HBox(
         [widgets.HTML(value=hash_html), copiar_hash],
-        layout=widgets.Layout(align_items="center"),
+        layout=widgets.Layout(align_items="center", min_width="0", max_width="100%"),
     )
 
     def _direccion(campo: str, etiqueta: str) -> widgets.Widget:
@@ -747,9 +749,9 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             widgets.HBox([date_from_text, date_to_text, sort_by, sort_desc]),
             widgets.HBox([apply_button, clear_button]),
             filter_view,
+            list_box,
             pagination_box,
             page_view,
-            list_box,
             tx_select,
             widgets.VBox(
                 [detail_view, tx_copy_view],

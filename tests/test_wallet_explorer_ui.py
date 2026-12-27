@@ -35,8 +35,8 @@ from crypto_manager.models import (
     WalletNetwork,
 )
 from crypto_manager.operations.service import WalletService
-from crypto_manager.ui import clipboard, wallet_explorer
-from crypto_manager.ui.theme import LINK_CLASS
+from crypto_manager.ui import clipboard, theme, wallet_explorer
+from crypto_manager.ui.theme import JOIN_CLASS, LINK_CLASS
 from crypto_manager.ui.wallet_explorer import (
     _transaction_detail,
     build_wallet_explorer,
@@ -228,14 +228,8 @@ def _texto_detalle(widget: widgets.VBox) -> str:
 
 
 def _lista(widget: widgets.VBox) -> widgets.VBox:
-    """Caja de filas de la lista: el hijo de la raíz justo antes del selector de transacción."""
-    hijos = list(widget.children)
-    indice = next(
-        i
-        for i, c in enumerate(hijos)
-        if isinstance(c, widgets.Dropdown) and c.description == "Transacción"
-    )
-    return hijos[indice - 1]
+    """Caja de filas de la lista: la única caja de la raíz antes del bloque de detalle."""
+    return next(c for c in list(widget.children)[:-1] if isinstance(c, widgets.VBox))
 
 
 def _filas(widget: widgets.VBox) -> list[widgets.HBox]:
@@ -828,6 +822,9 @@ def test_detalle_hash_conserva_scanner_y_copia_compacta(
 
     detalle = _texto_detalle(widget)
     assert f'href="https://basescan.org/tx/{hash_salida}"' in detalle
+    visible = re.sub(r'href="[^"]*"', "", detalle)
+    assert _abrev_de(hash_salida) in visible, "El hash del detalle va abreviado"
+    assert hash_salida not in visible, "El hash completo no se pinta como texto"
     compacta = _ctl(_detalle(widget), widgets.Button, "⧉")
     assert LINK_CLASS in compacta._dom_classes
     assert compacta.tooltip == "Copiar hash completo"
@@ -1166,3 +1163,112 @@ def test_copiar_direccion_es_boton_junto_a_sincronizar_sin_recorte(
         if isinstance(h, widgets.HBox) and any(c is sincronizar for c in h.children)
     )
     assert any(c is copiar for c in fila.children), "Copiar dirección va junto a Sincronizar"
+
+
+# Revisión 4 de la PR #13: paginación debajo de la lista, separación de filtros y relleno de celdas.
+
+
+def _regla_css(selector: str) -> str:
+    """Cuerpo de la regla del tema para ese selector exacto."""
+    coincidencia = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", theme.CSS)
+    assert coincidencia, f"El tema no define {selector}"
+    return coincidencia.group(1)
+
+
+def _es_cabecera_lista(widget: widgets.Widget) -> bool:
+    return isinstance(widget, widgets.HBox) and "cm-row-head" in widget._dom_classes
+
+
+def test_paginacion_va_debajo_de_las_filas(session: Session, settings: Settings) -> None:
+    """Revisión escenario 1: las 10 filas van antes de la paginación, el texto de página y el selector."""
+    _dieciseis_transacciones(session)
+    session.close()
+    widget = _abrir(settings)
+    hijos = list(widget.children)
+
+    assert len(_filas(widget)) == 10
+    lista = hijos.index(_lista(widget))
+    paginacion = next(
+        i
+        for i, c in enumerate(hijos)
+        if isinstance(c, widgets.HBox) and JOIN_CLASS in c._dom_classes
+    )
+    pagina = next(
+        i for i, c in enumerate(hijos) if isinstance(c, widgets.HTML) and "Página 1 de 2" in c.value
+    )
+    selector = hijos.index(_ctl(widget, widgets.Dropdown, "Transacción"))
+    assert lista < paginacion < pagina < selector, "Orden: lista, paginación, página y selector"
+
+    _pagina(widget, "»").click()
+
+    assert len(_filas(widget)) == 6
+    assert hijos.index(_lista(widget)) == lista, "La lista conserva su lugar tras paginar"
+
+
+def test_cabecera_de_lista_separada_de_los_filtros(session: Session, settings: Settings) -> None:
+    """Revisión escenario 2: margen vertical entre los filtros y la cabecera de columnas."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    hijos = list(widget.children)
+    filtros = hijos.index(
+        next(
+            c
+            for c in hijos
+            if isinstance(c, widgets.HBox)
+            and c.children
+            and any(
+                isinstance(x, widgets.Button) and x.description == "Aplicar filtros"
+                for x in c.children
+            )
+        )
+    )
+    lista = hijos.index(_lista(widget))
+    cabecera = next(c for c in _lista(widget).children if _es_cabecera_lista(c))
+
+    assert filtros < lista, "Los filtros van antes de la lista"
+    assert "cm-list-head" in cabecera._dom_classes
+    margen = int(re.search(r"margin-top:\s*(\d+)px", _regla_css(".cm-list-head")).group(1))
+    assert margen >= 8, "Separación vertical visible entre filtros y cabecera"
+
+
+def test_celdas_de_la_lista_tienen_relleno_horizontal(session: Session, settings: Settings) -> None:
+    """Revisión escenario 2: cada celda de fila y de cabecera lleva la clase de celda y relleno lateral."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+
+    relleno = re.search(r"padding:\s*0\s+(\d+)px", _regla_css(".cm-row .cm-cell"))
+    assert relleno and int(relleno.group(1)) > 0, "Las celdas tienen relleno horizontal"
+    filas = [h for h in _lista(widget).children if isinstance(h, widgets.HBox)]
+    assert len(filas) == len(_filas(widget)) + 1, "Cabecera y filas tienen celdas"
+    for fila in filas:
+        for celda in fila.children:
+            es_celda = (isinstance(celda, widgets.HTML) and 'class="cm-cell"' in celda.value) or (
+                isinstance(celda, widgets.HBox) and "cm-cell" in celda._dom_classes
+            )
+            assert es_celda, "Cada celda de fila usa la clase cm-cell"
+
+
+def test_hash_del_detalle_va_acotado_con_enlace_completo(
+    session: Session, settings: Settings
+) -> None:
+    """Revisión escenario 3: el hash se ve abreviado, la caja no crece y el enlace lleva la URL completa."""
+    ids = _datos(session)
+    hash_salida = session.get(BlockchainTransaction, ids["out"]).tx_hash
+    session.close()
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+
+    caja = next(
+        c
+        for c in _descendientes(_detalle(widget))
+        if isinstance(c, widgets.HBox)
+        and any(isinstance(x, widgets.HTML) and f"/tx/{hash_salida}" in x.value for x in c.children)
+    )
+    texto = next(x.value for x in caja.children if isinstance(x, widgets.HTML))
+
+    assert caja.layout.min_width == "0" and caja.layout.max_width == "100%"
+    assert f'href="https://basescan.org/tx/{hash_salida}"' in texto
+    assert f">{_abrev_de(hash_salida)}</a>" in texto
+    assert hash_salida not in re.sub(r'href="[^"]*"', "", texto)
