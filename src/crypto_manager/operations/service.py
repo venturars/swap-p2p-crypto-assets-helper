@@ -12,12 +12,13 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from crypto_manager.config.constants import DISPLAY_TZ, USD_RATES_ACCEPTED
+from crypto_manager.config.constants import DISPLAY_TZ, USD_RATES_ACCEPTED, USD_STABLECOIN_SYMBOLS
 from crypto_manager.models import (
     Asset,
     BankTransaction,
     BlockchainTransaction,
     CashMovement,
+    CatalogToken,
     Operation,
     SyncHistory,
     Wallet,
@@ -745,6 +746,7 @@ class WalletService:
             .order_by(BlockchainTransaction.id)
         ).all()
 
+        rates = self._usd_rates()
         movements: list[dict[str, Any]] = []
         for tx, code in rows:
             own_row = tx.wallet_id == wallet.id
@@ -768,7 +770,7 @@ class WalletService:
                     "network": network_name(self.session, tx.chain_id),
                     "asset": code,
                     "amount": amount,
-                    "usd_value": _usd_value(code, amount),
+                    "usd_value": _usd_value(code, amount, rates),
                     "occurred_at": occurred_at,
                     "tx_hash": tx.tx_hash,
                     "explorer_tx_url": explorer_tx_url(self.session, tx.chain_id, tx.tx_hash),
@@ -787,7 +789,8 @@ class WalletService:
         actividad y última sincronización por red.
 
         Saldo = entradas menos salidas, con filas confirmadas y no revertidas. El valor USD
-        solo existe para las monedas de ``USD_RATES_ACCEPTED``; el resto tiene ``None``.
+        existe para las monedas de ``USD_RATES_ACCEPTED`` y para los códigos del catálogo con
+        símbolo en ``USD_STABLECOIN_SYMBOLS``; el resto tiene ``None``.
         Lanza ``NotFoundError`` si la cartera no existe o está dada de baja. No llama al RPC.
         """
         from crypto_manager.config.settings import get_settings
@@ -796,6 +799,7 @@ class WalletService:
         wallet = self._active_wallet(wallet_id)
         movements = self._movements(wallet)
 
+        rates = self._usd_rates()
         chains = sorted({n.chain_id for n in wallet.networks} | {m["chain_id"] for m in movements})
         by_network: list[dict[str, Any]] = []
         for chain_id in chains:
@@ -814,7 +818,7 @@ class WalletService:
                     "entradas": item["entradas"],
                     "salidas": item["salidas"],
                     "saldo": item["entradas"] - item["salidas"],
-                    "usd_value": _usd_value(code, item["entradas"] - item["salidas"]),
+                    "usd_value": _usd_value(code, item["entradas"] - item["salidas"], rates),
                 }
                 for code, item in sorted(acc.items())
             ]
@@ -881,7 +885,8 @@ class WalletService:
         Los filtros se combinan (Y). ``date_from`` y ``date_to`` son inclusivos en la zona de
         visualización; ``counterparty`` busca en origen o destino sin distinguir mayúsculas.
         El orden ``usd`` deja las filas sin valor USD al final en ambos sentidos. Lanza
-        ``DomainError`` ``FILTRO_NO_VALIDO`` si el rango de fechas está invertido.
+        ``DomainError`` ``FILTRO_NO_VALIDO`` si el rango de fechas está invertido y
+        ``FILTRO_INCOMPATIBLE`` si la moneda elegida pertenece a otra red.
         """
         if sort_by not in {"asset", "network", "usd", "time"}:
             raise DomainError("Orden no válido", code="FILTRO_NO_VALIDO")
@@ -889,6 +894,19 @@ class WalletService:
         flt = filters or WalletTransactionFilter()
         if flt.date_from is not None and flt.date_to is not None and flt.date_from > flt.date_to:
             raise DomainError("El rango de fechas está invertido", code="FILTRO_NO_VALIDO")
+        if flt.asset is not None and flt.chain_id is not None:
+            chains = set(
+                self.session.scalars(
+                    select(CatalogToken.chain_id).where(
+                        func.upper(CatalogToken.asset_code) == flt.asset.upper()
+                    )
+                ).all()
+            )
+            if chains and flt.chain_id not in chains:
+                raise DomainError(
+                    "La moneda seleccionada no pertenece a la red seleccionada",
+                    code="FILTRO_INCOMPATIBLE",
+                )
 
         selected = [m for m in self._movements(wallet) if _matches(m, flt)]
         ordered = _ordenar(selected, sort_by, descending)
@@ -925,10 +943,19 @@ class WalletService:
             for (start, asset), item in sorted(acc.items())
         ]
 
+    def _usd_rates(self) -> dict[str, Decimal]:
+        """Tasas fijas 1:1: códigos declarados y stablecoins USD del catálogo."""
+        rates = dict(USD_RATES_ACCEPTED)
+        filas = self.session.execute(select(CatalogToken.asset_code, CatalogToken.symbol)).all()
+        for code, symbol in filas:
+            if symbol.strip().upper() in USD_STABLECOIN_SYMBOLS:
+                rates.setdefault(code, Decimal("1"))
+        return rates
 
-def _usd_value(asset: str, amount: Decimal) -> Decimal | None:
-    """Valor USD con la tasa fija de ``USD_RATES_ACCEPTED``; ``None`` si la moneda no se acepta."""
-    rate = USD_RATES_ACCEPTED.get(asset)
+
+def _usd_value(asset: str, amount: Decimal, rates: dict[str, Decimal]) -> Decimal | None:
+    """Valor USD con las tasas fijas disponibles; ``None`` si el activo no tiene tasa."""
+    rate = rates.get(asset)
     return None if rate is None else amount * rate
 
 

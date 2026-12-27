@@ -12,6 +12,7 @@ import ast
 import json
 import re
 import webbrowser
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -205,6 +206,10 @@ def _textos(widget: widgets.Widget) -> str:
     return " ".join(w.value for w in _descendientes(widget) if isinstance(w, widgets.HTML))
 
 
+def _textos_de(raices: Any) -> str:
+    return " ".join(w.value for w in _descendientes_de(raices) if isinstance(w, widgets.HTML))
+
+
 def _html_con(widget: widgets.Widget, marca: str) -> str:
     """Texto del primer HTML del árbol que contiene la marca."""
     return next(
@@ -240,20 +245,38 @@ def _filas(widget: widgets.VBox) -> list[widgets.HBox]:
     ]
 
 
-def _pagina(widget: widgets.VBox, nombre: str) -> widgets.Button:
-    """Botón de paginación: «« » o «»» por su texto, «Anterior» o «Siguiente» por su tooltip."""
+def _desde_seccion(widget: widgets.VBox, titulo: str) -> list[widgets.Widget]:
+    """Hijos de la raíz posteriores al encabezado de la sección indicada."""
+    hijos = list(widget.children)
+    idx = next(
+        i
+        for i, c in enumerate(hijos)
+        if isinstance(c, widgets.HTML) and f"<h4>{titulo}</h4>" in c.value
+    )
+    return hijos[idx + 1 :]
+
+
+def _descendientes_de(raices: Any) -> Iterator[widgets.Widget]:
+    """Recorre los widgets de una lista de raíces y sus descendientes."""
+    for raiz in raices:
+        yield raiz
+        yield from _descendientes_de(getattr(raiz, "children", ()) or ())
+
+
+def _pagina(widget: widgets.VBox, nombre: str, seccion: str = "Transacciones") -> widgets.Button:
+    """Botón de paginación de una sección, por texto ««/»» o por tooltip."""
     return next(
         w
-        for w in _descendientes(widget)
+        for w in _descendientes_de(_desde_seccion(widget, seccion))
         if isinstance(w, widgets.Button) and nombre in (w.description, w.tooltip)
     )
 
 
-def _grupo_paginacion(widget: widgets.VBox) -> widgets.HBox:
-    """Grupo unido de paginación: la caja con la clase de grupo del tema."""
+def _grupo_paginacion(widget: widgets.VBox, seccion: str = "Transacciones") -> widgets.HBox:
+    """Grupo unido de paginación de una sección: la caja con la clase de grupo del tema."""
     return next(
         w
-        for w in _descendientes(widget)
+        for w in _descendientes_de(_desde_seccion(widget, seccion))
         if isinstance(w, widgets.HBox) and "cm-join" in w._dom_classes
     )
 
@@ -1147,12 +1170,11 @@ def test_lista_vacia_no_muestra_detalle(session: Session, settings: Settings) ->
     assert "No hay transacciones" in _texto_lista(widget)
     assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 0
     assert "Sin transacción" in _html_con(_detalle(widget), "Sin transacción")
+    transacciones = _descendientes_de(_desde_seccion(widget, "Transacciones"))
     assert not any(
-        isinstance(w, widgets.Button) and w.tooltip == "Siguiente" for w in _descendientes(widget)
+        isinstance(w, widgets.Button) and w.tooltip == "Siguiente" for w in transacciones
     )
-    assert not any(
-        isinstance(w, widgets.Button) and w.tooltip == "Anterior" for w in _descendientes(widget)
-    )
+    assert not any(isinstance(w, widgets.Button) and w.tooltip == "Anterior" for w in transacciones)
 
 
 # Revisión 3 de la PR #13: «Copiar dirección» vuelve a ser un botón y «Sincronizar cartera» no se corta.
@@ -1206,11 +1228,13 @@ def test_paginacion_va_debajo_de_las_filas(session: Session, settings: Settings)
     lista = hijos.index(_lista(widget))
     paginacion = next(
         i
-        for i, c in enumerate(hijos)
+        for i, c in enumerate(hijos[lista + 1 :], lista + 1)
         if isinstance(c, widgets.HBox) and JOIN_CLASS in c._dom_classes
     )
     pagina = next(
-        i for i, c in enumerate(hijos) if isinstance(c, widgets.HTML) and "Página 1 de 2" in c.value
+        i
+        for i, c in enumerate(hijos[lista + 1 :], lista + 1)
+        if isinstance(c, widgets.HTML) and "Página 1 de 2" in c.value
     )
     selector = hijos.index(_ctl(widget, widgets.Dropdown, "Transacción"))
     assert lista < paginacion < pagina < selector, "Orden: lista, paginación, página y selector"
@@ -1288,3 +1312,53 @@ def test_hash_del_detalle_va_acotado_con_enlace_completo(
     assert f'href="https://basescan.org/tx/{hash_salida}"' in texto
     assert f">{_abrev_de(hash_salida)}</a>" in texto
     assert hash_salida not in re.sub(r'href="[^"]*"', "", texto)
+
+
+def test_volumen_pagina_de_10_con_navegacion_independiente(
+    session: Session, settings: Settings
+) -> None:
+    """El volumen se pagina igual que la lista, sin mover la página de transacciones."""
+    _dieciseis_transacciones(session)
+    session.close()
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Dropdown, "Periodo").value = "day"
+
+    def _texto_volumen() -> str:
+        return " ".join(
+            w.value
+            for w in _descendientes_de(_desde_seccion(widget, "Volumen"))
+            if isinstance(w, widgets.HTML)
+        )
+
+    assert "Página 1 de 2" in _texto_volumen()
+    assert "Página 1 de 2" in _textos_de(_desde_seccion(widget, "Transacciones"))
+
+    _pagina(widget, "Siguiente", seccion="Volumen").click()
+
+    assert "Página 2 de 2" in _texto_volumen()
+    assert "Página 1 de 2" in _textos_de(_desde_seccion(widget, "Transacciones"))
+
+
+def test_filtros_de_moneda_y_red_estan_acoplados(session: Session, settings: Settings) -> None:
+    """Elegir red limita las monedas a esa cadena y elegir moneda limita las redes."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    moneda = _ctl(widget, widgets.Dropdown, "Moneda")
+    # Dos desplegables «Red»: primero el de sincronización, segundo el de filtro.
+    red = [
+        w
+        for w in _descendientes(widget)
+        if isinstance(w, widgets.Dropdown) and w.description == "Red"
+    ][1]
+
+    red.value = 137
+    opciones_moneda = {o[1] for o in moneda.options}
+    assert None in opciones_moneda and "USDC_POLYGON" in opciones_moneda
+    assert "USDC_BASE" not in opciones_moneda and "ETH_BASE" not in opciones_moneda
+
+    red.value = None
+    moneda.value = "USDC_BASE"
+    opciones_red = {o[1] for o in red.options}
+    assert None in opciones_red and 8453 in opciones_red
+    assert 137 not in opciones_red

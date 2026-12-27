@@ -510,6 +510,9 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
 
     period = widgets.Dropdown(options=_PERIOD_OPTIONS, value="month", description="Periodo")
     volume_view = widgets.HTML(value="")
+    volume_pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="0 0 8px 0"))
+    volume_pagination_box.add_class(JOIN_CLASS)
+    volume_page_view = widgets.HTML(value="")
 
     asset_filter = widgets.Dropdown(options=[("Todas las monedas", None)], description="Moneda")
     network_filter = widgets.Dropdown(options=[("Todas las redes", None)], description="Red")
@@ -539,7 +542,14 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     detail_view = widgets.VBox()
     tx_copy_view = widgets.HTML(value="")
 
-    state: dict[str, Any] = {"rows": [], "page": 0}
+    state: dict[str, Any] = {
+        "rows": [],
+        "page": 0,
+        "volume_rows": [],
+        "volume_page": 0,
+        "summary": None,
+        "refreshing": False,
+    }
 
     def _show_detail(tx_id: int | None) -> None:
         row = next((r for r in state["rows"] if r["id"] == tx_id), None)
@@ -549,9 +559,9 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             else [widgets.HTML(value=empty_state("Sin transacción."))]
         )
 
-    def _pagination_buttons(pages: int) -> list[widgets.Widget]:
+    def _pagination_buttons(pages: int, page_key: str = "page") -> list[widgets.Widget]:
         """Grupo «« números »» con la página actual resaltada y los extremos deshabilitados."""
-        current = state["page"]
+        current = state[page_key]
         first = max(0, min(current - _PAGE_WINDOW // 2, pages - _PAGE_WINDOW))
         last = min(pages, first + _PAGE_WINDOW)
         prev_button = widgets.Button(
@@ -566,8 +576,8 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             disabled=current >= pages - 1,
             layout=widgets.Layout(width="auto"),
         )
-        prev_button.on_click(lambda _b: _go_to_page(current - 1))
-        next_button.on_click(lambda _b: _go_to_page(current + 1))
+        prev_button.on_click(lambda _b: _go_to_page(current - 1, page_key))
+        next_button.on_click(lambda _b: _go_to_page(current + 1, page_key))
         buttons: list[widgets.Widget] = [prev_button]
         for index in range(first, last):
             numero = widgets.Button(
@@ -577,16 +587,19 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             )
             if index == current:
                 numero.add_class(JOIN_ACTIVE_CLASS)
-            numero.on_click(lambda _b, destino=index: _go_to_page(destino))
+            numero.on_click(lambda _b, destino=index: _go_to_page(destino, page_key))
             buttons.append(numero)
         buttons.append(next_button)
         for boton in buttons:
             boton.add_class(JOIN_ITEM_CLASS)
         return buttons
 
-    def _go_to_page(page: int) -> None:
-        state["page"] = page
-        _render_page()
+    def _go_to_page(page: int, page_key: str = "page") -> None:
+        state[page_key] = page
+        if page_key == "page":
+            _render_page()
+        else:
+            _render_volume_page()
 
     def _render_page() -> None:
         """Pinta la página actual de la lista; cada página muestra como máximo PAGE_SIZE filas."""
@@ -648,13 +661,68 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         state["page"] = 0
         _render_page()
 
+    def _render_volume_page() -> None:
+        """Pinta la página actual del volumen; cada página muestra como máximo PAGE_SIZE filas."""
+        rows = state["volume_rows"]
+        pages = max(1, -(-len(rows) // PAGE_SIZE))
+        state["volume_page"] = min(max(state["volume_page"], 0), pages - 1)
+        start = state["volume_page"] * PAGE_SIZE
+        volume_view.value = render_volume(rows[start : start + PAGE_SIZE])
+        volume_page_view.value = (
+            f"<p>Página {state['volume_page'] + 1} de {pages} · {_esc(len(rows))} filas</p>"
+            if rows
+            else ""
+        )
+        volume_pagination_box.children = _pagination_buttons(pages, "volume_page") if rows else []
+
     def _render_volume() -> None:
         try:
             with _service() as service:
                 rows = service.wallet_volume(selector.value, period.value)
-            volume_view.value = render_volume(rows)
         except Exception as exc:
+            state["volume_rows"] = []
+            state["volume_page"] = 0
             volume_view.value = render_error(exc, "calcular el volumen")
+            volume_page_view.value = ""
+            volume_pagination_box.children = []
+            return
+        state["volume_rows"] = rows
+        state["volume_page"] = 0
+        _render_volume_page()
+
+    def _refresh_filter_options() -> None:
+        """Acopla las opciones de moneda y red para impedir combinaciones de otra cadena."""
+        summary = state["summary"] or {}
+        pares = {
+            (n["chain_id"], a["asset"]) for n in summary.get("by_network", []) for a in n["assets"]
+        }
+        redes = summary.get("by_network", [])
+        red_deseada = network_filter.value
+        moneda_deseada = asset_filter.value
+        state["refreshing"] = True
+        try:
+            monedas = sorted(
+                {a for chain, a in pares if red_deseada is None or chain == red_deseada}
+            )
+            if moneda_deseada not in {None, *monedas}:
+                moneda_deseada = None
+            asset_filter.options = [("Todas las monedas", None), *((a, a) for a in monedas)]
+            asset_filter.value = moneda_deseada
+
+            redes_visibles = [
+                n
+                for n in redes
+                if moneda_deseada is None or (n["chain_id"], moneda_deseada) in pares
+            ]
+            if red_deseada not in {None, *[n["chain_id"] for n in redes_visibles]}:
+                red_deseada = None
+            network_filter.options = [
+                ("Todas las redes", None),
+                *((n["network"], n["chain_id"]) for n in redes_visibles),
+            ]
+            network_filter.value = red_deseada
+        finally:
+            state["refreshing"] = False
 
     def _load_wallet(wallet_id: int) -> None:
         """Carga el resumen de la cartera y, con él, sus opciones, lista y volumen."""
@@ -668,15 +736,19 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             detail_view.children = []
             state["rows"] = []
             state["page"] = 0
+            state["volume_rows"] = []
+            state["volume_page"] = 0
+            state["summary"] = None
             page_view.value = ""
+            volume_page_view.value = ""
+            volume_pagination_box.children = []
             tx_select.options = []
             return
         summary_view.value = render_wallet_summary(summary)
+        state["summary"] = summary
         net_options = [(n["network"], n["chain_id"]) for n in summary["last_syncs"]]
         network.options = [("Todas las redes", None), *net_options]
-        network_filter.options = [("Todas las redes", None), *net_options]
-        assets = sorted({a["asset"] for n in summary["by_network"] for a in n["assets"]})
-        asset_filter.options = [("Todas las monedas", None), *((a, a) for a in assets)]
+        _refresh_filter_options()
         _apply_filters()
         _render_volume()
 
@@ -736,8 +808,15 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         if change["name"] == "value" and change["new"] is not None:
             _render_volume()
 
+    def _on_filter_change(change: dict[str, Any]) -> None:
+        if change["name"] == "value" and not state["refreshing"]:
+            _refresh_filter_options()
+            _apply_filters()
+
     selector.observe(_on_wallet, names="value")
     period.observe(_on_period, names="value")
+    asset_filter.observe(_on_filter_change, names="value")
+    network_filter.observe(_on_filter_change, names="value")
     sort_by.observe(lambda _c: _apply_filters(), names="value")
     sort_desc.observe(lambda _c: _apply_filters(), names="value")
     tx_select.observe(_on_tx, names="value")
@@ -761,6 +840,8 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             widgets.HTML(value="<h4>Volumen</h4>"),
             period,
             volume_view,
+            volume_pagination_box,
+            volume_page_view,
             widgets.HTML(value="<h4>Transacciones</h4>"),
             widgets.HBox([asset_filter, network_filter, direction_filter]),
             widgets.HBox([address_text, hash_text, amount_text]),

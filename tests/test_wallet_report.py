@@ -24,6 +24,7 @@ from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
     Asset,
     BlockchainTransaction,
+    CatalogToken,
     SyncHistory,
     Token,
     Wallet,
@@ -383,6 +384,64 @@ def test_filtro_de_fechas_invertido_lanza_dominio(session: Session, settings: Se
         _service(session, settings).wallet_transactions(a.id, flt)
 
     assert excinfo.value.code == "FILTRO_NO_VALIDO"
+
+
+def test_filtro_de_moneda_y_otra_red_se_rechaza(session: Session, settings: Settings) -> None:
+    """Una moneda del catálogo no puede filtrarse junto a una red a la que no pertenece."""
+    session.add(
+        CatalogToken(
+            chain_id=CHAIN_BASE,
+            contract_address=_contrato("USDT_BASE"),
+            symbol="USDT",
+            decimals=6,
+            asset_code="USDT_BASE",
+            activo=True,
+        )
+    )
+    a = _wallet(session, _addr("a"), label="A")
+    session.commit()
+    flt = WalletTransactionFilter(asset="USDT_BASE", chain_id=CHAIN_POLYGON)
+
+    with pytest.raises(DomainError) as excinfo:
+        _service(session, settings).wallet_transactions(a.id, flt)
+
+    assert excinfo.value.code == "FILTRO_INCOMPATIBLE"
+
+
+def test_valor_usd_de_stablecoin_del_catalogo(session: Session, settings: Settings) -> None:
+    """USDT_BASE recibe valor USD 1:1 por su símbolo en el catálogo, sin literal fijo."""
+    session.add(
+        CatalogToken(
+            chain_id=CHAIN_BASE,
+            contract_address=_contrato("USDT_BASE"),
+            symbol="USDT",
+            decimals=6,
+            asset_code="USDT_BASE",
+            activo=True,
+        )
+    )
+    a = _wallet(session, _addr("a"), label="A")
+    _tx(
+        session,
+        a,
+        code="USDT_BASE",
+        direction="incoming",
+        amount="12.5",
+        frm=_addr("x"),
+        to=_addr("a"),
+    )
+    session.commit()
+
+    service = _service(session, settings)
+    resumen = service.wallet_summary(a.id)
+    (movimiento,) = service.wallet_transactions(a.id)
+
+    assert movimiento["usd_value"] == Decimal("12.5")
+    assert resumen["usd_total"] == Decimal("12.5")
+    activo = next(
+        x for n in resumen["by_network"] for x in n["assets"] if x["asset"] == "USDT_BASE"
+    )
+    assert activo["usd_value"] == Decimal("12.5")
 
 
 def test_volumen_por_periodo_sin_ganancia(session: Session, settings: Settings) -> None:
