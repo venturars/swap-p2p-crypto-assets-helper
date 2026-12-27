@@ -25,13 +25,18 @@ PREVIOUS_STEP_HINT = (
     "Siga la sección «Migración de una base anterior a las migraciones» de docs/status.md: "
     "copia de seguridad, «alembic stamp d4e7b91c3a20» y después «alembic upgrade head»."
 )
+UPGRADE_HINT = (
+    "Haz una copia de seguridad y aplica las migraciones pendientes con "
+    "«uv run alembic upgrade head»."
+)
 
 
 class SchemaError(RuntimeError):
     """La base no tiene el esquema que esta versión espera; no se ha escrito nada."""
 
     def __init__(self, code: str, message: str) -> None:
-        super().__init__(f"{message} {PREVIOUS_STEP_HINT}")
+        hint = PREVIOUS_STEP_HINT if code == CODE_NO_VERSION else UPGRADE_HINT
+        super().__init__(f"{message} {hint}")
         self.code = code
 
 

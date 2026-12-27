@@ -125,6 +125,7 @@ def test_base_con_tablas_sin_version_falla_sin_escribir(settings: Settings) -> N
 
     assert error.value.code == CODE_NO_VERSION == "BASE_SIN_VERSION"
     assert "docs/status.md" in str(error.value)
+    assert "alembic stamp d4e7b91c3a20" in str(error.value)
     assert _snapshot(url) == antes
     assert "alembic_version" not in _tablas(url)
     assert _tablas(url) == {"legado"}
@@ -139,7 +140,8 @@ def test_base_en_version_antigua_falla_sin_modificar_nada(settings: Settings) ->
         ensure_schema(url)
 
     assert error.value.code == CODE_NOT_MIGRATED == "BASE_SIN_MIGRAR"
-    assert "alembic stamp d4e7b91c3a20" in str(error.value)
+    assert "uv run alembic upgrade head" in str(error.value)
+    assert "alembic stamp" not in str(error.value)
     assert _snapshot(url) == antes
     assert _versiones(url) == [PREVIA]
     assert "wallet_networks" not in _tablas(url)
