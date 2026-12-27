@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import os
 from datetime import datetime
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from dotenv import dotenv_values
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -31,8 +29,6 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/app.db"
     documents_dir: Path = Path("./private_documents")
     backup_dir: Path = Path("./backups")
-    base_rpc_url: str = "https://mainnet.base.org"
-    polygon_rpc_url: str = "https://polygon.drpc.org"
     rpc_max_block_range: int = 10000
     sync_on_startup: bool = True
     log_level: str = "INFO"
@@ -148,22 +144,3 @@ def reload_settings() -> Settings:
     """Descarta la caché y vuelve a leer la configuración (útil en tests)."""
     get_settings.cache_clear()
     return get_settings()
-
-
-def rpc_url_for(env_var: str, settings: Settings | None = None) -> str | None:
-    """Devuelve la URL de RPC indicada por el nombre de variable, o None si no está definida.
-
-    Si el nombre coincide con un campo de ``Settings`` (``BASE_RPC_URL``, ``POLYGON_RPC_URL``)
-    usa ese campo; si no, lee el entorno del proceso y después ``.env``. La URL no se registra.
-    """
-    name = env_var.strip()
-    field = name.lower()
-    if field in Settings.model_fields:
-        value = getattr(settings or get_settings(), field, None)
-        text = str(value).strip() if value is not None else ""
-        return text or None
-    raw = os.environ.get(name)
-    if raw is None:
-        raw = dotenv_values(project_root() / ".env").get(name)
-    text = (raw or "").strip()
-    return text or None

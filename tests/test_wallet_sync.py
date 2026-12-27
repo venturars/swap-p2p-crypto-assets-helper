@@ -594,7 +594,7 @@ def test_sync_wallet_con_red_consulta_solo_su_rpc(
     (data,) = WalletService(session, cfg).sync_wallet(a.id, chain_id=CHAIN_POLYGON)
 
     assert data["chain_id"] == CHAIN_POLYGON
-    assert consultadas == [(CHAIN_POLYGON, cfg.polygon_rpc_url)]
+    assert consultadas == [(CHAIN_POLYGON, "https://polygon.drpc.org")]
 
 
 def test_sync_wallet_todas_las_redes_consulta_cada_rpc(

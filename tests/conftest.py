@@ -36,8 +36,6 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settin
         "DATABASE_URL": f"sqlite:///{db_path}",
         "DOCUMENTS_DIR": str(tmp_path / "private_documents"),
         "BACKUP_DIR": str(tmp_path / "backups"),
-        "BASE_RPC_URL": "https://mainnet.base.org",
-        "POLYGON_RPC_URL": "https://polygon.drpc.org",
         "SYNC_ON_STARTUP": "false",
         "LOG_LEVEL": "INFO",
         "DISPLAY_TIMEZONE": "Europe/Madrid",

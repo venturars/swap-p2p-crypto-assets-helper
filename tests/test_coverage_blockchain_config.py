@@ -23,7 +23,7 @@ from crypto_manager.config.plan_lifecycle import (
     all_phases_completed,
     cleanup_completed_plan,
 )
-from crypto_manager.config.settings import Settings, reload_settings, rpc_url_for
+from crypto_manager.config.settings import Settings, reload_settings
 from crypto_manager.database import session as session_module
 from crypto_manager.database.session import _sqlite_file_path, init_db, session_scope
 
@@ -111,16 +111,6 @@ def test_rpc_client_sin_url_falla_de_forma_explicita() -> None:
         RpcClient(network=NET_BASE, rpc_url="")
     with pytest.raises(ValueError, match="RPC no configurado para la red"):
         RpcClient(network=NET_BASE, rpc_url="   ")
-
-
-def test_rpc_url_for_lee_campos_del_ajuste_y_variables_de_entorno(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """La URL sale del campo de Settings si existe, o del entorno; si no hay, None."""
-    assert rpc_url_for("BASE_RPC_URL", settings) == "https://mainnet.base.org"
-    monkeypatch.setenv("OPTIMISM_RPC_URL", "https://opt.local")
-    assert rpc_url_for("OPTIMISM_RPC_URL", settings) == "https://opt.local"
-    assert rpc_url_for("NO_DEFINIDA_RPC_URL", settings) is None
 
 
 def test_rpc_client_inyecta_middleware_poa_sin_configuracion(
