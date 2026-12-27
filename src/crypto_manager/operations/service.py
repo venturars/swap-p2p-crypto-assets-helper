@@ -434,7 +434,7 @@ class WalletService:
             rpc = RpcClient(
                 network=network,
                 rpc_url=rpc_url,
-                max_block_range=settings.max_block_range_for(chain_id),
+                max_block_range=settings.rpc_max_block_range,
             )
             result = run_sync(
                 self.session,
