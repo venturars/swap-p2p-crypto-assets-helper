@@ -253,7 +253,6 @@ erDiagram
         int chain_id UK
         string name UK
         string explorer_url
-        bool poa
         string rpc_env_var
         bool activo
         string updated_at
@@ -660,7 +659,6 @@ Catálogo de redes que la aplicación reconoce. Guarda datos públicos de la red
 | `chain_id` | `Integer` | `NOT NULL`, `UNIQUE` (`uq_catalog_networks_chain_id`) |
 | `name` | `String(32)` | `NOT NULL`, `UNIQUE` (`uq_catalog_networks_name`) |
 | `explorer_url` | `String(255)` | `NOT NULL`, esquema `https` validado por el servicio |
-| `poa` | `Boolean` | `NOT NULL`, `default=False` |
 | `rpc_env_var` | `String(64)` | `NOT NULL`, nombre de variable de entorno |
 | `activo` | `Boolean` | `NOT NULL`, `default=True` |
 | `updated_at` | `UTCDateTime` | `NOT NULL`, `onupdate=utcnow` |

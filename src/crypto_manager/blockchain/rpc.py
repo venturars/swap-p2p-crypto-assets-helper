@@ -136,10 +136,6 @@ class RpcClient:
             self._w3 = Web3(
                 Web3.HTTPProvider(self.url, request_kwargs={"timeout": self.request_timeout})
             )
-            if self.network.poa:
-                from web3.middleware import ExtraDataToPOAMiddleware
-
-                self._w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
         return self._w3
 
     def _read(self, method: str, *args: Any, **kwargs: Any) -> Any:

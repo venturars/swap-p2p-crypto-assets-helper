@@ -11,7 +11,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StrictBool,
     StrictInt,
     StrictStr,
     field_validator,
@@ -312,7 +311,6 @@ class NetworkCreate(BaseModel):
     chain_id: StrictInt
     name: StrictStr
     explorer_url: StrictStr
-    poa: StrictBool = False
     rpc_env_var: StrictStr
 
 

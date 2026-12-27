@@ -43,14 +43,12 @@ NETWORK_BY_CHAIN = {
         name="base",
         rpc_env_var="BASE_RPC_URL",
         explorer="https://basescan.org",
-        poa=False,
     ),
     137: NetworkConfig(
         chain_id=137,
         name="polygon",
         rpc_env_var="POLYGON_RPC_URL",
         explorer="https://polygonscan.com",
-        poa=True,
     ),
 }
 

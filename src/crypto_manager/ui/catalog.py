@@ -60,11 +60,11 @@ def render_network_table(networks: list[dict[str, Any]]) -> str:
         return empty_state("No hay redes en el catálogo.")
     rows = [
         f"<td>{_esc(n['name'])}</td><td>{_esc(n['chain_id'])}</td>"
-        f"<td>{_esc(n['explorer_url'])}</td><td>{'sí' if n['poa'] else 'no'}</td>"
+        f"<td>{_esc(n['explorer_url'])}</td>"
         f"<td>{mono(n['rpc_env_var'])}</td><td>{_estado(n['activo'])}</td>"
         for n in networks
     ]
-    return table_html(["Red", "chain_id", "Explorador", "PoA", "Variable RPC", "Estado"], rows)
+    return table_html(["Red", "chain_id", "Explorador", "Variable RPC", "Estado"], rows)
 
 
 def render_token_table(tokens: list[dict[str, Any]]) -> str:
@@ -148,7 +148,6 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
     red_chain = widgets.IntText(description="chain_id", layout=FIELD_LAYOUT, style=field_style())
     red_name = widgets.Text(description="Nombre", layout=FIELD_LAYOUT, style=field_style())
     red_explorer = widgets.Text(description="Explorador", layout=FIELD_LAYOUT, style=field_style())
-    red_poa = widgets.Checkbox(description="PoA", value=False, indent=False)
     red_rpc = widgets.Text(description="Variable RPC", layout=FIELD_LAYOUT, style=field_style())
     red_tabla = widgets.HTML()
     red_alta = _boton("Dar de alta", "primary")
@@ -204,11 +203,10 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
         red_chain.value = 0 if nueva else actual["chain_id"]
         red_name.value = "" if nueva else actual["name"]
         red_explorer.value = "" if nueva else actual["explorer_url"]
-        red_poa.value = False if nueva else actual["poa"]
         red_rpc.value = "" if nueva else actual["rpc_env_var"]
         red_chain.disabled = not nueva
         red_name.disabled = not nueva
-        for campo in (red_explorer, red_poa, red_rpc):
+        for campo in (red_explorer, red_rpc):
             campo.disabled = False
         red_guardar.disabled = nueva
         red_baja.disabled = nueva
@@ -233,7 +231,6 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
             chain_id=red_chain.value,
             name=red_name.value,
             explorer_url=red_explorer.value,
-            poa=red_poa.value,
             rpc_env_var=red_rpc.value,
         )
 
@@ -248,7 +245,6 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
         chain = red_selector.value
         cambios = {
             "explorer_url": red_explorer.value,
-            "poa": red_poa.value,
             "rpc_env_var": red_rpc.value,
         }
 
@@ -381,7 +377,6 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
             red_chain,
             red_name,
             red_explorer,
-            red_poa,
             red_rpc,
             _fila(red_alta, red_guardar, red_baja, red_confirmar, red_probar),
         ],

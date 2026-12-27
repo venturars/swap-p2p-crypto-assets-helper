@@ -337,7 +337,6 @@ class CatalogNetwork(Base):
     chain_id: Mapped[int] = mapped_column(Integer, nullable=False)
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     explorer_url: Mapped[str] = mapped_column(String(255), nullable=False)
-    poa: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     rpc_env_var: Mapped[str] = mapped_column(String(64), nullable=False)
     activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

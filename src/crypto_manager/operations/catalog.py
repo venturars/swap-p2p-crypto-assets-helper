@@ -26,7 +26,7 @@ from crypto_manager.repositories.audit import record_audit
 
 ENTITY_NETWORK = "catalog_network"
 ENTITY_TOKEN = "catalog_token"
-NETWORK_EDITABLE = frozenset({"explorer_url", "poa", "rpc_env_var"})
+NETWORK_EDITABLE = frozenset({"explorer_url", "rpc_env_var"})
 TOKEN_EDITABLE = frozenset({"symbol", "decimals", "asset_code"})
 NAME_MAX = 32
 URL_MAX = 255
@@ -83,12 +83,6 @@ def _decimals(value: object) -> int:
     return value
 
 
-def _poa(value: object) -> bool:
-    if not isinstance(value, bool):
-        raise DomainError("poa debe ser verdadero o falso", code="CAMPO_NO_VALIDO")
-    return value
-
-
 def _contract_address(value: object) -> str:
     """Devuelve la dirección en EIP-55; rechaza un checksum incorrecto si hay mayúsculas mixtas."""
     clean = _text(value, "contract_address", CONTRACT_LEN, code="DIRECCION_NO_VALIDA")
@@ -112,7 +106,6 @@ def _network_view(row: CatalogNetwork) -> dict[str, Any]:
         "chain_id": row.chain_id,
         "name": row.name,
         "explorer_url": row.explorer_url,
-        "poa": row.poa,
         "rpc_env_var": row.rpc_env_var,
         "activo": row.activo,
     }
@@ -161,7 +154,6 @@ class CatalogService:
             chain_id=chain_id,
             name=name,
             explorer_url=explorer_url,
-            poa=_poa(data.poa),
             rpc_env_var=rpc_env_var,
             activo=True,
         )
@@ -187,8 +179,6 @@ class CatalogService:
         before = _network_view(row)
         if "explorer_url" in changes:
             row.explorer_url = _explorer_url(changes["explorer_url"])
-        if "poa" in changes:
-            row.poa = _poa(changes["poa"])
         if "rpc_env_var" in changes:
             row.rpc_env_var = _rpc_env_var(changes["rpc_env_var"])
         after = _network_view(row)
@@ -376,7 +366,6 @@ class CatalogService:
             name=row.name,
             rpc_env_var=row.rpc_env_var,
             explorer_url=row.explorer_url,
-            poa=row.poa,
         )
 
     def probe_network(

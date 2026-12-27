@@ -33,14 +33,12 @@ NET_BASE = NetworkConfig(
     name="base",
     rpc_env_var="BASE_RPC_URL",
     explorer="https://basescan.org",
-    poa=False,
 )
 NET_POLYGON = NetworkConfig(
     chain_id=137,
     name="polygon",
     rpc_env_var="POLYGON_RPC_URL",
     explorer="https://polygonscan.com",
-    poa=True,
 )
 
 
@@ -125,31 +123,27 @@ def test_rpc_url_for_lee_campos_del_ajuste_y_variables_de_entorno(
     assert rpc_url_for("NO_DEFINIDA_RPC_URL", settings) is None
 
 
-def test_rpc_client_inyecta_middleware_poa_en_polygon(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Polygon PoS necesita ExtraDataToPOAMiddleware en la capa 0 del onion."""
-    from web3.middleware import ExtraDataToPOAMiddleware
-
+def test_rpc_client_no_inyecta_middleware_poa(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El cliente no inyecta middleware PoA: el catálogo no gestiona ese dato."""
     web3_cls = MagicMock(name="Web3")
     monkeypatch.setattr("web3.Web3", web3_cls)
     client = RpcClient(rpc_url=RPC_URL, network=NET_POLYGON)
     _ = client.w3
-    web3_cls.return_value.middleware_onion.inject.assert_called_once_with(
-        ExtraDataToPOAMiddleware, layer=0
-    )
+    web3_cls.return_value.middleware_onion.inject.assert_not_called()
 
 
 def test_rpc_client_no_reintenta_errores_deterministas(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Un error PoA o HTTP 4xx no se reintenta; 429 y 5xx sí."""
+    """Un error de extraData o HTTP 4xx no se reintenta; 429 y 5xx sí."""
     monkeypatch.setattr(rpc_module.time, "sleep", lambda _seconds: None)
     client = RpcClient(rpc_url=RPC_URL, network=NET_BASE, rate_limiter=MagicMock())
     attempts = {"count": 0}
 
-    def poa_error() -> None:
+    def extra_data_error() -> None:
         attempts["count"] += 1
         raise ExtraDataLengthError("extraData demasiado largo")
 
     with pytest.raises(ExtraDataLengthError):
-        client._read(poa_error)
+        client._read(extra_data_error)
     assert attempts["count"] == 1
 
     def http_error(status: int) -> None:

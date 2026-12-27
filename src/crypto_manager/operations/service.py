@@ -455,7 +455,6 @@ class WalletService:
             name=row.name,
             rpc_env_var=row.rpc_env_var,
             explorer_url=row.explorer_url,
-            poa=row.poa,
         )
         try:
             rpc = RpcClient(

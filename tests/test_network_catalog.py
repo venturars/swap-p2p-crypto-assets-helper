@@ -52,7 +52,6 @@ def _net(**update: Any) -> NetworkCreate:
         "chain_id": OPTIMISM,
         "name": "optimism",
         "explorer_url": "https://optimistic.etherscan.io",
-        "poa": False,
         "rpc_env_var": "OPTIMISM_RPC_URL",
     }
     values.update(update)
@@ -229,7 +228,7 @@ def test_edicion_registra_before_y_after_y_rechaza_name(session: Session) -> Non
     assert cambio.before_json is not None and cambio.after_json is not None
     assert cambio.before_json["explorer_url"] == "https://polygonscan.com"
     assert cambio.after_json["explorer_url"] == "https://polygonscan.com/"
-    assert cambio.after_json["poa"] is True
+    assert cambio.after_json["rpc_env_var"] == "POLYGON_RPC_URL"
 
     antes = _count(session, AuditLog)
     with pytest.raises(DomainError) as exc:
@@ -540,17 +539,17 @@ def test_cuaderno_explorador_y_variable_rpc_son_editables(
     tablero = catalog_ui.show_catalog(settings)
     pestanas = next(c for c in tablero.children if isinstance(c, widgets.Tab))
     red_form = next(c for c in pestanas.children[0].children if isinstance(c, widgets.VBox))
-    selector, chain, name, explorer, poa, rpc, _botones = red_form.children
+    selector, chain, name, explorer, rpc, _botones = red_form.children
 
     assert selector.value == catalog_ui.NEW
     assert not chain.disabled and not name.disabled
-    assert not explorer.disabled and not poa.disabled and not rpc.disabled
+    assert not explorer.disabled and not rpc.disabled
 
     selector.value = BASE
     assert explorer.value == "https://basescan.org"
     assert rpc.value == "BASE_RPC_URL"
     assert chain.disabled and name.disabled
-    assert not explorer.disabled and not poa.disabled and not rpc.disabled
+    assert not explorer.disabled and not rpc.disabled
 
 
 def test_cuaderno_error_se_sanea(session: Session) -> None:

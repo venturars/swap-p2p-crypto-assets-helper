@@ -27,7 +27,6 @@ class NetworkConfig:
     name: str
     rpc_env_var: str
     explorer: str
-    poa: bool = False
 
 
 def network_config_from_row(
@@ -36,7 +35,6 @@ def network_config_from_row(
     name: str,
     rpc_env_var: str,
     explorer_url: str,
-    poa: bool,
 ) -> NetworkConfig:
     """Construye la configuración a partir de valores planos de la fila del catálogo."""
     return NetworkConfig(
@@ -44,7 +42,6 @@ def network_config_from_row(
         name=name,
         rpc_env_var=rpc_env_var,
         explorer=explorer_url,
-        poa=poa,
     )
 
 
