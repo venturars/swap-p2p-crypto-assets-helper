@@ -18,7 +18,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 **Verificación realizada**
 
 - `uv run alembic upgrade head` crea el esquema sobre una base limpia sin `-c`.
-- `uv run pytest`: 99 tests en verde al cerrar la fase; la suite actual tiene 228 tests (configuración, 17 tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
+- `uv run pytest`: 99 tests en verde al cerrar la fase; la suite actual tiene 508 tests (configuración, tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
 - `uv run lint-imports`: 2 contratos kept, 0 broken.
 - `src/crypto_manager/ui/dashboard.ipynb` ejecutable en `127.0.0.1` con token.
 
@@ -51,26 +51,32 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 **Verificación realizada**
 
-- Registro histórico del cierre de la Fase 2. El recuento actual de tests figura en `README.md` (352 tras la unificación de carteras).
+- Registro histórico del cierre de la Fase 2. El recuento actual de tests figura en `README.md` (508 tras la Fase 3).
 - `uv run pytest`: 228 tests en verde, con los de decodificación de `Transfer`, reanudación, errores del RPC y saldos internos con dobles del cliente RPC, sin red pública.
 - `uv run lint-imports`, `uv run ruff check .`, `uv run ruff format --check .` y `uv run alembic check` en verde.
 
-## Fase 3 — Banca (pendiente)
+## Fase 3 — Banca (implementada y verificada)
 
-**Objetivo.** Importar extractos CSV/XLSX de Revolut España sin credenciales bancarias, conservando los originales.
+**Objetivo.** Importar extractos CSV/XLSX de Revolut España sin credenciales bancarias, conservando los originales, junto con la lectura AIS de solo lectura y los justificantes adjuntos a movimientos bancarios.
 
-**Entregables previstos**
+**Entregables**
 
-- Implementación de `banking/revolut_statements.py` sobre la interfaz `BankProvider` de `banking/base.py`, solo como respaldo para historial antiguo y manejo de `import_batches`, `bank_accounts`, `counterparties` y `bank_transactions`.
-- Detección de duplicados por `fingerprint` y `(account_id, provider_tx_id)`, conservación de `raw_payload` y del fichero original.
-- Pestaña Banca del tablero con saldos reales en `AccountingService.dashboard_summary` (hoy `eur_revolut_balance` es `Decimal("0.00")`).
+- `banking/revolut_statements.py` sobre la interfaz `BankProvider` de `banking/base.py`: parser CSV/XLSX con las cabeceras del extracto de muestra, detección de duplicados por `fingerprint` y `(account_id, provider_tx_id)`, conservación de `raw_payload` y del fichero original, y escritura de `import_batches`, `bank_accounts`, `counterparties`, `bank_transactions` y `sync_history` con traza en `audit_log`. Una fila en moneda distinta de EUR rechaza el extracto (`EXTRACTO_MONEDA_NO_SOPORTADA`).
+- `operations/banking_coverage.py`: si no hay movimientos o el último supera 90 días (`AIS_COVERAGE_DAYS`), `BANCA_HUECO_90_DIAS` bloquea la autorización y la sincronización AIS; la importación CSV/XLSX permanece disponible para cerrar el hueco.
+- `banking/enable_banking.py` guarda el saldo EUR (`CLBD`/`ITAV`) en `ImportBatch.summary_json`, y `AccountingService._latest_bank_balance_eur` lo lee para `dashboard_summary()["eur_revolut_balance"]`, también tras importar un extracto.
+- `DocumentService.upload` admite `bank_transaction_id` (migración `e7c4b2a9d310`) con asociación, desvinculación, listado por movimiento, inventario y auditoría; `BankSyncService` expone cobertura, filtros, detalle e importación.
+- Cuaderno `bank_explorer.ipynb` (`ui/bank_explorer.py`) y pestaña Banca del tablero con cobertura, saldo EUR real, importación CSV/XLSX, filtros, paginación, detalle y adjuntos.
 
 **Criterios de aceptación**
 
-- Un extracto de muestra se importa sin duplicados al repetirlo; las filas rechazadas no dejan escrituras parciales y `summary_json` documenta el resultado.
-- Sin IBAN completo, sin contraseñas bancarias y sin acceso a Open Banking (requiere TPP eIDAS/OBIE).
+- Un extracto de muestra se importa sin duplicados al repetirlo; las filas rechazadas no dejan escrituras parciales y `summary_json` documenta el resultado y el saldo de la fila más reciente en orden cronológico.
+- Sin IBAN completo, sin contraseñas bancarias y sin credenciales en el importador de extractos; AIS limitado a `GET /accounts/*` vía Enable Banking.
 
-**Tests previstos:** normalización de importes/fechas, idempotencia de lote y fila, constraints únicas y traza en `audit_log`.
+**Verificación realizada**
+
+- `uv run pytest`: 508 tests en verde, incluidos 20 de importación CSV/XLSX, cobertura de 90 días, adjuntos bancarios, explorador y tablero (`tests/test_bank_statement_import.py`).
+- `uv run lint-imports`, `uv run ruff check .`, `uv run ruff format --check .` y `uv run alembic check` en verde.
+- Comprobación manual con el extracto de muestra aportado por el titular: importación de su fila y aviso de 179 días sin actualizar frente al 2026-12-27.
 
 ## Fase 4 — Conciliación (pendiente)
 
