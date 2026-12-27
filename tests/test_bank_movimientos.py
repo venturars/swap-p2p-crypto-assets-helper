@@ -18,7 +18,7 @@ from crypto_manager.models.types import to_madrid
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import BankTransactionFilter
 from crypto_manager.operations.service import BankSyncService
-from crypto_manager.ui import bank_explorer, dashboard
+from crypto_manager.ui import bank_explorer
 from crypto_manager.ui.bank_explorer import render_transaction_detail, render_transactions
 
 
@@ -348,46 +348,31 @@ def test_explorador_pone_resumen_encima_de_los_filtros(
     assert movimientos < resumen < filtro_texto < boton_filtrar < detalle
 
 
-def test_explorador_y_tablero_sin_importacion_de_extractos(
-    settings: Settings, session: Session
-) -> None:
-    # Escenario 8 y RF-10: ni el explorador ni la pestaña Banca tienen subida o importación de
-    # extractos, y el explorador no tiene ninguna subida de adjuntos.
+def test_explorador_sin_importacion_de_extractos(settings: Settings, session: Session) -> None:
+    # Escenario 8 y RF-10: el explorador no tiene subida o importación de extractos, ni ninguna
+    # subida de adjuntos.
     session.commit()
-
-    def revisar(raiz: widgets.Widget, subidas_permitidas: set[str]) -> None:
-        for widget in _walk(raiz):
-            descripcion = str(getattr(widget, "description", "") or "")
-            assert "xtracto" not in descripcion.lower(), descripcion
-            assert "mportar" not in descripcion.lower(), descripcion
-            assert "mportación" not in descripcion.lower(), descripcion
-            if isinstance(widget, widgets.FileUpload):
-                assert descripcion in subidas_permitidas, descripcion
-
     explorador = bank_explorer.build_bank_explorer(settings)
-    revisar(explorador, set())
+    for widget in _walk(explorador):
+        descripcion = str(getattr(widget, "description", "") or "")
+        assert "xtracto" not in descripcion.lower(), descripcion
+        assert "mportar" not in descripcion.lower(), descripcion
+        assert "mportación" not in descripcion.lower(), descripcion
+        assert not isinstance(widget, widgets.FileUpload), descripcion
     assert "Importación de extractos" not in _html(explorador)
 
-    tablero = dashboard.build_dashboard(settings)
-    revisar(tablero, {"Seleccionar"})
-    assert "Importación de extractos" not in _html(tablero)
 
-
-def test_explorador_y_tablero_sin_codigo_manual_ni_proveedor(
-    settings: Settings, session: Session
-) -> None:
+def test_explorador_sin_codigo_manual_ni_proveedor(settings: Settings, session: Session) -> None:
     # Escenario 4, RF-05 y RF-09: sin «Código SCA», sin «Completar y sincronizar» y sin filtro
     # «Proveedor»; sí «Iniciar autorización», «Sincronizar» y «Revocar sesión».
     session.commit()
     explorador = bank_explorer.build_bank_explorer(settings)
-    tablero = dashboard.build_dashboard(settings)
 
-    for raiz in (explorador, tablero):
-        descripciones = {str(getattr(w, "description", "") or "") for w in _walk(raiz)}
-        assert "Código SCA" not in descripciones
-        assert "Completar y sincronizar" not in descripciones
-        for boton in ("Iniciar autorización", "Sincronizar", "Revocar sesión"):
-            assert boton in descripciones, boton
+    descripciones = {str(getattr(w, "description", "") or "") for w in _walk(explorador)}
+    assert "Código SCA" not in descripciones
+    assert "Completar y sincronizar" not in descripciones
+    for boton in ("Iniciar autorización", "Sincronizar", "Revocar sesión"):
+        assert boton in descripciones, boton
 
     filtros = {
         w.description for w in _walk(explorador) if isinstance(w, (widgets.Text, widgets.Dropdown))

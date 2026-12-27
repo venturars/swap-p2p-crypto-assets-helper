@@ -10,7 +10,9 @@
 | 6 · Hardening                      | Parcial (base en Fase 1)      | Logging con redacción de credenciales, `.gitignore`, permisos restrictivos, confirmación de borrado y respaldo verificado; restan bloqueo RGPD de las tablas distintas de carteras (el de carteras está implementado), `PRAGMA integrity_check`, mapeo de códigos de error, cifrado de copias y revisión final                                                     |
 
 
-`docs/IMPLEMENTATION-PLAN.md` es un fichero temporal de trabajo: cuando todas las fases de esta tabla quedan marcadas como *Implementada*, al construir el tablero (`build_dashboard`) se elimina automáticamente junto con sus enlaces en `README.md` y `AGENTS.md`.
+`docs/IMPLEMENTATION-PLAN.md` es un fichero temporal de trabajo: cuando todas las fases de esta tabla quedan marcadas como *Implementada*, se elimina a mano junto con sus enlaces en `README.md` y `AGENTS.md`. La función `cleanup_completed_plan` de `config/plan_lifecycle.py` ya no se invoca desde ningún punto del código, así que ya no lo borra nada al construir un tablero.
+
+Las filas 1 a 3 describen las fases en su estado de entrega. El tablero `dashboard.ipynb` que citan se retiró después y ya no existe; los cuadernos de `src/crypto_manager/ui/` son la interfaz vigente.
 
 
 H-01 cerrado el 2026-12-25: el titular quiere lectura autónoma de Revolut sin descargar extractos. Verificado en fuentes oficiales que Enable Banking ofrece acceso gratuito a cuentas propias vinculadas (sin contrato ni eIDAS propio), es AISP registrado ante FIN-FSA e integra Revolut ES personal (`REVOLT21`, consentimiento hasta 180 días). Límites PSD2: 4 lecturas en segundo plano cada 24 h y, tras la ventana inicial de consentimiento, historial de 90 días.

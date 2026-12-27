@@ -33,7 +33,7 @@ from crypto_manager.banking.local_callback import (
 from crypto_manager.config.settings import Settings
 from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.service import BankSyncService
-from crypto_manager.ui import bank_explorer, dashboard
+from crypto_manager.ui import bank_explorer
 
 OPENSSL = shutil.which("openssl")
 requiere_openssl = pytest.mark.skipif(OPENSSL is None, reason="openssl no está en el equipo")
@@ -594,61 +594,6 @@ def test_ui_completa_sincronizacion_con_el_code_del_hilo(
     assert codigos == ["CODIGO-UI"]
     assert "Autorización completada y sincronizada" in _html(viewer)
     assert "CODIGO-UI" not in _html(viewer)
-
-
-def test_tablero_inicia_retorno_local_sin_campo_manual(
-    monkeypatch: pytest.MonkeyPatch,
-    settings: Settings,
-    session: Session,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """RF-12: la pestaña Banca usa el retorno local y no tiene campo de código manual."""
-    retorno = _CallbackFalso(codigo="CODIGO-TABLERO")
-    codigos: list[str] = []
-
-    class ServicioFalso(BankSyncService):
-        def start_local_authorization(self) -> dict[str, Any]:
-            return {
-                "url": "https://sca.example/tablero",
-                "callback": retorno,
-                "timeout_seconds": 30,
-            }
-
-        def complete_and_sync(self, code: str, *, strategy: str = "longest") -> dict[str, Any]:
-            codigos.append(code)
-            return {"status": {}, "sync": {"creadas": 1}}
-
-    monkeypatch.setattr(dashboard, "BankSyncService", ServicioFalso)
-    tab = dashboard.build_dashboard(settings)
-
-    _boton(tab, "Iniciar autorización").click()
-    salida = capsys.readouterr().out
-    assert "https://sca.example/tablero" in salida
-    assert "certificado autofirmado" in salida
-
-    # Sin respaldo manual: el botón Sincronizar sustituye al campo de código.
-    assert _boton(tab, "Sincronizar") is not None
-    campos = [
-        w for w in _walk(tab) if isinstance(w, widgets.Text) and w.description == "Código SCA"
-    ]
-    assert campos == []
-
-    retorno.liberar.set()
-    _hilos_retorno()
-    assert codigos == ["CODIGO-TABLERO"]
-    assert "Sincronización AIS" in capsys.readouterr().out
-
-
-def test_tablero_no_importa_banking() -> None:
-    ruta = Path(dashboard.__file__)
-    arbol = ast.parse(ruta.read_text(encoding="utf-8"))
-    modulos: list[str] = []
-    for nodo in ast.walk(arbol):
-        if isinstance(nodo, ast.ImportFrom) and nodo.module:
-            modulos.append(nodo.module)
-        elif isinstance(nodo, ast.Import):
-            modulos.extend(alias.name for alias in nodo.names)
-    assert not [m for m in modulos if m.startswith("crypto_manager.banking")]
 
 
 def test_puerto_ocupado_no_muestra_url_en_la_ui(

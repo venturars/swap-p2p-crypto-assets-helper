@@ -12,7 +12,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 - `src/crypto_manager/models/base.py`, `types.py` y `entities.py`; `database/session.py` con `PRAGMA foreign_keys=ON`, `journal_mode=WAL` y `session_scope`; `repositories/audit.py` con `record_audit`.
 - `src/crypto_manager/operations/errors.py` (`DomainError`, `NotFoundError` y las clases previstas para fases futuras), `schemas.py` (Pydantic v2 con rechazo de `float`) y `service.py` (`create_operation`, `update_operation`, `link_bank_transaction`, `link_blockchain_transaction`, `get_operation`, `list_operations`, `add_movement`, `update_movement`, `cash_balance`, `list_movements`, `dashboard_summary`).
 - `src/crypto_manager/documents/service.py` (carga, validación, vista previa, asociación, baja confirmada, inventario), `backup/service.py` (ZIP con manifiesto y hashes), `reports/exporter.py` (CSV/XLSX con `Decimal` como texto).
-- `src/crypto_manager/ui/dashboard.py` con `build_dashboard`: 8 pestañas (4 operativas y 4 informativas de fases pendientes, sin datos simulados) y `src/crypto_manager/ui/dashboard.ipynb` como raíz de composición.
+- `src/crypto_manager/ui/dashboard.py` con `build_dashboard` (tablero retirado después; ver `docs/status.md`): 8 pestañas (4 operativas y 4 informativas de fases pendientes, sin datos simulados) y `src/crypto_manager/ui/dashboard.ipynb` como raíz de composición.
 - `tests/conftest.py` y `tests/test_*.py` planos: **99 tests** recogidos.
 
 **Verificación realizada**
@@ -20,7 +20,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 - `uv run alembic upgrade head` crea el esquema sobre una base limpia sin `-c`.
 - `uv run pytest`: 99 tests en verde al cerrar la fase; la suite actual tiene 576 tests (configuración, tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
 - `uv run lint-imports`: 2 contratos kept, 0 broken.
-- `src/crypto_manager/ui/dashboard.ipynb` ejecutable en `127.0.0.1` con token.
+- `src/crypto_manager/ui/dashboard.ipynb` ejecutable en `127.0.0.1` con token (tablero retirado después; ver `docs/status.md`).
 
 **Pendiente de fases posteriores:** escrituras de la sincronización AIS en `import_batches`/`bank_transactions` y en la parte bancaria de `sync_history` (Fase 3), motor de conciliación (Fase 4), cálculo de `tax_lots`/`tax_events` y tipos de cambio (Fase 5), y bloqueo RGPD, cifrado de copias, `PRAGMA integrity_check` y mapeo de `code` en la UI (Fase 6).
 
@@ -85,7 +85,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 - `reconciliation/engine.py`: sugerencias por importe `Decimal`, fecha y contraparte, confirmación manual y reglas de unicidad.
 - Vinculaciones auditadas sin destruir `raw_payload` ni los originales importados.
-- Pestaña Conciliación del tablero.
+- Vista de conciliación en la capa de presentación.
 
 **Criterios de aceptación**
 
@@ -100,7 +100,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 **Entregables previstos**
 
 - `taxation/engine.py`: lotes FIFO sobre `tax_lots` y eventos en `tax_events`, con `methodology`, `explanation` JSON y `review_status`; imputación al ejercicio de `occurred_at`, gastos y conversión EUR con `exchange_rates` (Frankfurter/BCE o tipo manual).
-- Pestaña Fiscalidad del tablero y exportación para revisión; sin presentación de declaraciones ni modelos 172/173/721.
+- Vista de fiscalidad en la capa de presentación y exportación para revisión; sin presentación de declaraciones ni modelos 172/173/721.
 
 **Criterios de aceptación**
 

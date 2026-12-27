@@ -328,7 +328,7 @@ class CashService:
 
 
 class AccountingService:
-    """Resumen contable del tablero por activo y red; Fase 1 sin saldo bancario importado."""
+    """Resumen contable por activo y red; Fase 1 sin saldo bancario importado."""
 
     def __init__(self, session: Session) -> None:
         self.session = session
@@ -791,7 +791,7 @@ class WalletService:
 
         Sin ``chain_id`` sincroniza cada red de la cartera; con ``chain_id`` solo esa red, que
         debe pertenecer a la cartera (``DomainError`` ``RED_NO_VALIDA_PARA_CARTERA`` si no).
-        Delega en ``sync_chain``: así el explorador y el tablero comparten el mismo punto de
+        Delega en ``sync_chain``: así el explorador y el registro comparten el mismo punto de
         control, no vuelven a recorrer la cadena desde el bloque 0 y leen todos los tokens
         seguidos de la red en una sola pasada. Lanza ``NotFoundError`` si la cartera no existe
         o está dada de baja. Un error de configuración de una red deja esa red como ``failed``

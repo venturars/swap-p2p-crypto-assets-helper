@@ -491,8 +491,8 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
                 style_tag(),
                 widgets.HTML(
                     value="<h3>Explorador de carteras</h3>"
-                    "<p>No hay carteras propias guardadas. Regístralas desde la pestaña "
-                    "Wallets del tablero.</p>"
+                    "<p>No hay carteras propias guardadas. Regístralas desde el cuaderno "
+                    "de registro de carteras.</p>"
                 ),
             ],
             layout={"padding": "8px"},

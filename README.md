@@ -16,7 +16,7 @@ uv run alembic upgrade head   # base nueva; una base anterior a las migraciones,
 uv run python -m crypto_manager.ui.launcher
 ```
 
-El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab y abre el cuaderno principal de esa carpeta **solo en `127.0.0.1`**. Lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador.
+El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab y abre esa raíz en el navegador **solo en `127.0.0.1`**; la persona elige el cuaderno desde ahí. Lee `JUPYTER_TOKEN` de `.env` (si no existe, genera un token aleatorio y lo guarda en `.env` con permisos `0600`, sin imprimirlo) y abre el navegador.
 
 Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`.
 
