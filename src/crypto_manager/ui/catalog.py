@@ -1,8 +1,8 @@
 """Cuaderno del catálogo de redes y tokens: alta, edición, baja y prueba del RPC.
 
-Solo llama a ``CatalogService``. No importa modelos, blockchain ni web3. La URL del RPC no
-se muestra nunca: solo el nombre de su variable de entorno. Cada acción abre una ``Session``,
-confirma si escribe y muestra el error saneado con ``redact_text``.
+Solo llama a ``CatalogService``. No importa modelos, blockchain ni web3. La URL del RPC se
+edita en el formulario y se enmascara en la tabla, los avisos y los errores. Cada acción abre
+una ``Session``, confirma si escribe y muestra el error saneado con ``redact_text``.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import html
 import re
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit
 
 import ipywidgets as widgets
 from sqlalchemy.orm import Session
@@ -54,17 +55,26 @@ def _estado(activo: bool) -> str:
     return badge("activa", "network") if activo else badge("inactiva", "inactive")
 
 
+def _mask_url(value: Any) -> str:
+    """Muestra esquema y host sin ruta ni consulta, para no exponer claves en la tabla."""
+    parts = urlsplit(str(value or ""))
+    if not parts.scheme or not parts.netloc:
+        return "—"
+    base = f"{parts.scheme}://{parts.netloc}"
+    return f"{base}/…" if parts.path or parts.query else base
+
+
 def render_network_table(networks: list[dict[str, Any]]) -> str:
-    """Tabla de redes del catálogo, activas e inactivas. Nunca incluye la URL del RPC."""
+    """Tabla de redes del catálogo, activas e inactivas, con el RPC enmascarado."""
     if not networks:
         return empty_state("No hay redes en el catálogo.")
     rows = [
         f"<td>{_esc(n['name'])}</td><td>{_esc(n['chain_id'])}</td>"
         f"<td>{_esc(n['explorer_url'])}</td>"
-        f"<td>{mono(n['rpc_env_var'])}</td><td>{_estado(n['activo'])}</td>"
+        f"<td>{mono(_mask_url(n['rpc_url']))}</td><td>{_estado(n['activo'])}</td>"
         for n in networks
     ]
-    return table_html(["Red", "chain_id", "Explorador", "Variable RPC", "Estado"], rows)
+    return table_html(["Red", "chain_id", "Explorador", "RPC", "Estado"], rows)
 
 
 def render_token_table(tokens: list[dict[str, Any]]) -> str:
@@ -84,7 +94,7 @@ def render_token_table(tokens: list[dict[str, Any]]) -> str:
 
 def render_probe(result: dict[str, Any]) -> str:
     """Resultado de la prueba del RPC: conectividad y coincidencia de chain_id."""
-    prefijo = f"{result['name']} ({result['rpc_env_var']}): "
+    prefijo = f"{result['name']}: "
     texto = prefijo + _sanear(str(result["message"]))
     if result["ok"] and result["matches"]:
         return status_banner(texto, "ok")
@@ -148,7 +158,7 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
     red_chain = widgets.IntText(description="chain_id", layout=FIELD_LAYOUT, style=field_style())
     red_name = widgets.Text(description="Nombre", layout=FIELD_LAYOUT, style=field_style())
     red_explorer = widgets.Text(description="Explorador", layout=FIELD_LAYOUT, style=field_style())
-    red_rpc = widgets.Text(description="Variable RPC", layout=FIELD_LAYOUT, style=field_style())
+    red_rpc = widgets.Text(description="RPC", layout=FIELD_LAYOUT, style=field_style())
     red_tabla = widgets.HTML()
     red_alta = _boton("Dar de alta", "primary")
     red_guardar = _boton("Guardar cambios")
@@ -202,10 +212,9 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
         red_chain.value = 0 if nueva else actual["chain_id"]
         red_name.value = "" if nueva else actual["name"]
         red_explorer.value = "" if nueva else actual["explorer_url"]
-        red_rpc.value = "" if nueva else actual["rpc_env_var"]
+        red_rpc.value = "" if nueva else actual["rpc_url"]
         red_chain.disabled = not nueva
-        red_name.disabled = not nueva
-        for campo in (red_explorer, red_rpc):
+        for campo in (red_name, red_explorer, red_rpc):
             campo.disabled = False
         red_guardar.disabled = nueva
         red_baja.disabled = nueva
@@ -230,7 +239,7 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
             chain_id=red_chain.value,
             name=red_name.value,
             explorer_url=red_explorer.value,
-            rpc_env_var=red_rpc.value,
+            rpc_url=red_rpc.value,
         )
 
         def accion(servicio: CatalogService) -> str:
@@ -243,8 +252,9 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
     def _guardar_red(_: Any) -> None:
         chain = red_selector.value
         cambios = {
+            "name": red_name.value,
             "explorer_url": red_explorer.value,
-            "rpc_env_var": red_rpc.value,
+            "rpc_url": red_rpc.value,
         }
 
         def accion(servicio: CatalogService) -> str:
@@ -273,7 +283,7 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
         chain = red_selector.value
         try:
             with Session(engine) as session:
-                resultado = CatalogService(session).probe_network(chain, settings=settings)
+                resultado = CatalogService(session).probe_network(chain)
         except Exception as exc:
             out.value = render_error(exc)
             return

@@ -23,7 +23,7 @@ from crypto_manager.blockchain.transfers import (
 )
 from crypto_manager.blockchain.wallets import ensure_chain_token
 from crypto_manager.config.logging import redact_text
-from crypto_manager.config.settings import Settings, rpc_url_for
+from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
     BlockchainTransaction,
     CatalogNetwork,
@@ -544,7 +544,7 @@ def sync_chain(
     ``on_batch_committed`` (opcional) se llama tras cada punto de control, tras un fallo y al
     completar la ejecución, para que el llamador confirme la sesión.
     """
-    if not rpc_url_for(network.rpc_env_var, settings):
+    if not network.rpc_url.strip():
         raise ValueError("RPC no configurado para la red")
     start_date = settings.sync_start_date()
     date_label = _registered_start_date(session, network.name, start_date)

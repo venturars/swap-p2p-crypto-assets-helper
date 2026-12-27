@@ -430,7 +430,7 @@ class WalletService:
         from crypto_manager.blockchain.rpc import RpcClient
         from crypto_manager.blockchain.sync import sync_chain as run_sync
         from crypto_manager.config.logging import redact_text
-        from crypto_manager.config.settings import get_settings, rpc_url_for
+        from crypto_manager.config.settings import get_settings
 
         settings = self.settings or get_settings()
         row = catalog.get_network(self.session, chain_id)
@@ -453,13 +453,13 @@ class WalletService:
         network = network_config_from_row(
             chain_id=row.chain_id,
             name=row.name,
-            rpc_env_var=row.rpc_env_var,
+            rpc_url=row.rpc_url,
             explorer_url=row.explorer_url,
         )
         try:
             rpc = RpcClient(
                 network=network,
-                rpc_url=rpc_url_for(network.rpc_env_var, settings) or "",
+                rpc_url=network.rpc_url,
                 max_block_range=settings.rpc_max_block_range,
             )
             result = run_sync(

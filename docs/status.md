@@ -34,7 +34,7 @@ CL-04 resuelta (orientativo, no certificación): las carteras propias se tratan 
 
 CL-05 resuelta (orientativo, no certificación): el ámbito es el uso exclusivamente personal (RGPD 2.2.c), sin comunicar ni publicar datos de carteras, salvo la consulta de lectura al RPC. El plazo de seis años de bloqueo y purga de carteras es un criterio prudencial de la persona: cuatro años de obligación legal (LGT art. 66.a; LIRPF art. 104.1; consulta AEPD 00148/2019) y dos de margen; los seis años del Código de Comercio art. 30.1 solo aplican a empresarios (LIRPF art. 104.2). No se invoca RGPD 6.1.c ni 17.3.b como obligación.
 
-CL-06 cerrada el 2026-12-27: la aplicación es de uso exclusivamente personal; las consultas RPC de solo lectura salen al proveedor configurado en `.env` (actualmente nodos propios de Tenderly con clave) y no requieren análisis de titulares, contratos ni transferencias internacionales. La clave vive solo en `.env` local y no aparece en logs ni en la UI. No se abren consultas legales sobre proveedores RPC mientras el uso siga siendo personal.
+CL-06 cerrada el 2026-12-27: la aplicación es de uso exclusivamente personal; las consultas RPC de solo lectura salen al proveedor indicado en `catalog_networks` (actualmente nodos propios de Tenderly con clave) y no requieren análisis de titulares, contratos ni transferencias internacionales. La URL con clave se edita en el cuaderno de catálogo, se enmascara en la tabla y los avisos, y no aparece en logs ni en errores; queda guardada en `data/app.db` y en sus respaldos. No se abren consultas legales sobre proveedores RPC mientras el uso siga siendo personal.
 
 ## Migración de una base anterior a las migraciones
 

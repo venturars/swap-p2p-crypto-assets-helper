@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 from web3 import Web3
 
 from crypto_manager.blockchain.networks import NetworkConfig
-from crypto_manager.blockchain.rpc import ProbeResult
 from crypto_manager.blockchain.wallets import ensure_chain_token
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
@@ -52,7 +51,7 @@ def _net(**update: Any) -> NetworkCreate:
         "chain_id": OPTIMISM,
         "name": "optimism",
         "explorer_url": "https://optimistic.etherscan.io",
-        "rpc_env_var": "OPTIMISM_RPC_URL",
+        "rpc_url": "https://optimism.drpc.org",
     }
     values.update(update)
     return NetworkCreate(**values)
@@ -137,7 +136,7 @@ def test_alta_red_valida_queda_activa_y_auditada(session: Session) -> None:
     (alta,) = _audit(session, "catalog_network", str(OPTIMISM))
     assert alta.action == "create"
     assert alta.before_json is None
-    assert alta.after_json is not None and alta.after_json["rpc_env_var"] == "OPTIMISM_RPC_URL"
+    assert alta.after_json is not None and alta.after_json["rpc_url"] == "https://optimism.drpc.org"
 
 
 def test_alta_token_normaliza_direccion_a_checksum(session: Session) -> None:
@@ -197,8 +196,8 @@ def test_validacion_local_rechaza_formatos_y_rangos(session: Session) -> None:
             "EXPLORER_NO_VALIDO",
         ),
         (
-            lambda: service.create_network(_net(rpc_env_var="OPTIMISM_URL")),
-            "RPC_VARIABLE_NO_VALIDA",
+            lambda: service.create_network(_net(rpc_url="ftp://optimism.example")),
+            "RPC_URL_NO_VALIDA",
         ),
         (lambda: service.create_token(_token(decimals=-1)), "DECIMALS_NO_VALIDOS"),
         (
@@ -217,25 +216,37 @@ def test_validacion_local_rechaza_formatos_y_rangos(session: Session) -> None:
     assert session.scalar(select(CatalogNetwork).where(CatalogNetwork.chain_id == 0)) is None
 
 
-def test_edicion_registra_before_y_after_y_rechaza_name(session: Session) -> None:
-    """Escenario 5: `explorer_url` cambia con `update`; `name` se rechaza sin escribir."""
+def test_edicion_de_red_registra_before_y_after_y_valida_nombre(session: Session) -> None:
+    """Escenario 5: `name`, `explorer_url` y `rpc_url` cambian con `update`."""
     service = CatalogService(session)
-    service.update_network(POLYGON, {"explorer_url": "https://polygonscan.com/"})
+    service.update_network(
+        POLYGON,
+        {
+            "name": "matic",
+            "explorer_url": "https://polygonscan.com/",
+            "rpc_url": "https://polygon.gateway.tenderly.co/abc123",
+        },
+    )
     session.commit()
 
     (cambio,) = _audit(session, "catalog_network", str(POLYGON))
     assert cambio.action == "update"
     assert cambio.before_json is not None and cambio.after_json is not None
-    assert cambio.before_json["explorer_url"] == "https://polygonscan.com"
+    assert cambio.before_json["name"] == "polygon"
+    assert cambio.before_json["rpc_url"] == "https://polygon.drpc.org"
+    assert cambio.after_json["name"] == "matic"
     assert cambio.after_json["explorer_url"] == "https://polygonscan.com/"
-    assert cambio.after_json["rpc_env_var"] == "POLYGON_RPC_URL"
+    assert cambio.after_json["rpc_url"] == "https://polygon.gateway.tenderly.co/abc123"
+    assert service.network_config(POLYGON).name == "matic"
 
     antes = _count(session, AuditLog)
-    with pytest.raises(DomainError) as exc:
-        service.update_network(POLYGON, {"name": "matic"})
-    assert exc.value.code == "CAMPO_NO_EDITABLE"
+    with pytest.raises(ConflictError) as duplicado:
+        service.update_network(POLYGON, {"name": "base"})
+    assert duplicado.value.code == "RED_DUPLICADA"
+    with pytest.raises(DomainError) as no_editable:
+        service.update_network(POLYGON, {"chain_id": 10})
+    assert no_editable.value.code == "CAMPO_NO_EDITABLE"
     assert _count(session, AuditLog) == antes
-    assert service.network_config(POLYGON).name == "polygon"
 
 
 def test_edicion_de_symbol_decimals_y_asset_code_de_token(session: Session) -> None:
@@ -379,18 +390,18 @@ def test_enlace_explorador_usa_catalogo_con_red_inactiva(session: Session) -> No
     [
         ("name", "   "),
         ("explorer_url", ""),
-        ("rpc_env_var", "  "),
+        ("rpc_url", "  "),
     ],
 )
 def test_casos_de_borde_catalogo_red_vacia_se_rechaza(
     session: Session, campo: str, valor: str
 ) -> None:
-    """CB-01: nombre, explorer o variable vacíos o con espacios se rechazan antes de tocar la base."""
+    """CB-01: nombre, explorer o RPC vacíos o con espacios se rechazan antes de tocar la base."""
     service = CatalogService(session)
     datos: dict[str, Any] = {campo: valor}
     with pytest.raises(DomainError) as exc:
         service.create_network(_net(**datos))
-    assert exc.value.code in {"CAMPO_VACIO", "EXPLORER_NO_VALIDO", "RPC_VARIABLE_NO_VALIDA"}
+    assert exc.value.code in {"CAMPO_VACIO", "EXPLORER_NO_VALIDO", "RPC_URL_NO_VALIDA"}
     assert session.scalar(select(CatalogNetwork).where(CatalogNetwork.chain_id == OPTIMISM)) is None
 
 
@@ -403,25 +414,6 @@ def test_casos_de_borde_catalogo_campos_nulos_y_simbolo_vacio(session: Session) 
     with pytest.raises(DomainError) as exc:
         CatalogService(session).create_token(_token(symbol="  "))
     assert exc.value.code == "CAMPO_VACIO"
-
-
-def test_casos_de_borde_catalogo_rpc_no_definida_no_llama_a_la_red(
-    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """CB-02 y CB-07: una variable sin valor no llama a la red, y la red se guarda igual."""
-    monkeypatch.setenv("CATALOGO_PRUEBA_RPC_URL", "")
-
-    def no_debe_llamar(*args: Any, **kwargs: Any) -> ProbeResult:
-        raise AssertionError("la prueba no debe llamar a la red")
-
-    monkeypatch.setattr(catalog_ops, "probe_endpoint", no_debe_llamar)
-    service = CatalogService(session)
-    service.create_network(_net(rpc_env_var="CATALOGO_PRUEBA_RPC_URL"))
-    session.commit()
-
-    resultado = service.probe_network(OPTIMISM, settings=settings)
-    assert resultado["ok"] is False
-    assert resultado["message"] == "Variable no definida: CATALOGO_PRUEBA_RPC_URL"
 
 
 def test_casos_de_borde_catalogo_checksum_mixto_incorrecto_se_rechaza(session: Session) -> None:
@@ -452,13 +444,13 @@ def test_casos_de_borde_catalogo_conflicto_concurrente_sin_traza_sql(
 
 
 def test_probe_informa_conectividad_y_chain_id_sin_escribir(
-    session: Session, settings: Settings, fake_web3: type[FakeWeb3]
+    session: Session, fake_web3: type[FakeWeb3]
 ) -> None:
     """Escenario 7: conectividad y coincidencia de chain_id; no hay escrituras en la base."""
     fake_web3.remote_chain = BASE
     antes = (_count(session, CatalogNetwork), _count(session, AuditLog))
 
-    resultado = CatalogService(session).probe_network(BASE, settings=settings)
+    resultado = CatalogService(session).probe_network(BASE)
 
     assert resultado["ok"] is True
     assert resultado["matches"] is True
@@ -466,59 +458,57 @@ def test_probe_informa_conectividad_y_chain_id_sin_escribir(
     assert (_count(session, CatalogNetwork), _count(session, AuditLog)) == antes
 
 
-def test_probe_informa_chain_id_distinto(
-    session: Session, settings: Settings, fake_web3: type[FakeWeb3]
-) -> None:
+def test_probe_informa_chain_id_distinto(session: Session, fake_web3: type[FakeWeb3]) -> None:
     """CB-04: el chain_id remoto distinto se informa y no modifica datos."""
     fake_web3.remote_chain = POLYGON
 
-    resultado = CatalogService(session).probe_network(BASE, settings=settings)
+    resultado = CatalogService(session).probe_network(BASE)
 
     assert resultado["ok"] is True
     assert resultado["matches"] is False
     assert "no coincide" in resultado["message"]
 
 
-def test_probe_sin_respuesta_sustituye_la_url(
-    session: Session, settings: Settings, fake_web3: type[FakeWeb3]
-) -> None:
+def test_probe_sin_respuesta_sustituye_la_url(session: Session, fake_web3: type[FakeWeb3]) -> None:
     """CB-03 y RNF-02: el fallo informa con el endpoint sustituido por un marcador, sin clave."""
-    cfg = settings.model_copy(update={"base_rpc_url": SECRET_URL})
+    service = CatalogService(session)
+    service.update_network(BASE, {"rpc_url": SECRET_URL})
+    session.commit()
     fake_web3.error = ConnectionError(f"no conecta con {SECRET_URL}")
 
-    resultado = CatalogService(session).probe_network(BASE, settings=cfg)
+    resultado = service.probe_network(BASE)
 
     assert resultado["ok"] is False
     assert resultado["matches"] is False
+    assert "<endpoint>" in resultado["message"]
     assert SECRET not in str(resultado)
     assert SECRET_URL not in str(resultado)
 
 
-def test_probe_no_admite_red_inexistente(session: Session, settings: Settings) -> None:
+def test_probe_no_admite_red_inexistente(session: Session) -> None:
     """La prueba exige una red del catálogo; una desconocida devuelve no encontrada."""
     with pytest.raises(NotFoundError) as exc:
-        CatalogService(session).probe_network(999999, settings=settings)
+        CatalogService(session).probe_network(999999)
     assert exc.value.code == "CATALOGO_NO_ENCONTRADO"
 
 
 # --- Cuaderno (escenario 11) ------------------------------------------------------------------
 
 
-def test_cuaderno_catalogo_no_muestra_url_rpc(
-    session: Session, settings: Settings, fake_web3: type[FakeWeb3]
-) -> None:
-    """Escenario 11: el cuaderno muestra el nombre de la variable y nunca la URL ni la clave."""
-    cfg = settings.model_copy(update={"polygon_rpc_url": SECRET_URL})
+def test_cuaderno_enmascara_url_rpc(session: Session, fake_web3: type[FakeWeb3]) -> None:
+    """Escenario 11: la tabla y el aviso de prueba enmascaran la URL y nunca muestran la clave."""
+    service = CatalogService(session)
+    service.update_network(POLYGON, {"rpc_url": SECRET_URL})
+    session.commit()
     fake_web3.remote_chain = POLYGON
-    resultado = CatalogService(session).probe_network(POLYGON, settings=cfg)
+    resultado = service.probe_network(POLYGON)
 
-    html_red = catalog_ui.render_network_table(CatalogService(session).list_catalog()["networks"])
+    html_red = catalog_ui.render_network_table(service.list_catalog()["networks"])
     html_prueba = catalog_ui.render_probe(resultado)
 
-    assert "POLYGON_RPC_URL" in html_red
-    assert "POLYGON_RPC_URL" in html_prueba
+    assert "rpc.example.test/…" in html_red
     assert SECRET not in html_red and SECRET not in html_prueba
-    assert "rpc.example.test" not in html_red + html_prueba
+    assert "rpc.example.test" not in html_prueba
 
 
 def test_cuaderno_estado_inactiva_lleva_distintivo(session: Session) -> None:
@@ -546,10 +536,8 @@ def test_cuaderno_show_catalog_devuelve_vbox(settings: Settings) -> None:
     assert isinstance(tablero, widgets.VBox)
 
 
-def test_cuaderno_explorador_y_variable_rpc_son_editables(
-    settings: Settings, engine: Engine
-) -> None:
-    """Los campos editables de la red están habilitados al dar de alta y al editar."""
+def test_cuaderno_nombre_explorador_y_rpc_son_editables(settings: Settings, engine: Engine) -> None:
+    """Nombre, explorador y RPC están habilitados al dar de alta y al editar; chain_id no."""
     import ipywidgets as widgets
 
     tablero = catalog_ui.show_catalog(settings)
@@ -562,10 +550,11 @@ def test_cuaderno_explorador_y_variable_rpc_son_editables(
     assert not explorer.disabled and not rpc.disabled
 
     selector.value = BASE
+    assert name.value == "base"
     assert explorer.value == "https://basescan.org"
-    assert rpc.value == "BASE_RPC_URL"
-    assert chain.disabled and name.disabled
-    assert not explorer.disabled and not rpc.disabled
+    assert rpc.value == "https://mainnet.base.org"
+    assert chain.disabled
+    assert not name.disabled and not explorer.disabled and not rpc.disabled
 
 
 def test_cuaderno_error_se_sanea(session: Session) -> None:
@@ -576,25 +565,24 @@ def test_cuaderno_error_se_sanea(session: Session) -> None:
     assert SECRET not in html_error
 
 
-def test_servicio_no_expone_url_en_auditoria(session: Session) -> None:
-    """RF-06: la auditoría guarda el nombre de la variable de RPC, nunca la URL."""
-    CatalogService(session).create_network(_net(chain_id=56, name="bsc", rpc_env_var="BSC_RPC_URL"))
+def test_servicio_guarda_url_en_auditoria(session: Session) -> None:
+    """La auditoría registra la URL del RPC del catálogo en el alta de la red."""
+    url = "https://bnb.gateway.tenderly.co/jm3N5Xsw84XodHisqqBTZ"
+    CatalogService(session).create_network(_net(chain_id=56, name="bsc", rpc_url=url))
     session.commit()
 
     (alta,) = _audit(session, "catalog_network", "56")
     assert alta.after_json is not None
-    assert alta.after_json["rpc_env_var"] == "BSC_RPC_URL"
-    # Solo el explorador lleva esquema; ningún otro valor del registro es una URL.
-    assert all("://" not in str(v) for k, v in alta.after_json.items() if k != "explorer_url")
+    assert alta.after_json["rpc_url"] == url
 
 
-def test_network_config_no_tiene_url_de_rpc(session: Session) -> None:
-    """RF-08/RF-09: ``NetworkConfig`` lleva la variable y no una URL de RPC."""
+def test_network_config_lleva_url_de_rpc(session: Session) -> None:
+    """``NetworkConfig`` toma la URL del RPC desde la fila activa del catálogo."""
     cfg = CatalogService(session).network_config(BASE)
 
     assert isinstance(cfg, NetworkConfig)
-    assert cfg.rpc_env_var == "BASE_RPC_URL"
-    assert not any("https://" in str(getattr(cfg, campo)) for campo in ("name", "rpc_env_var"))
+    assert cfg.rpc_url == "https://mainnet.base.org"
+    assert cfg.name == "base"
 
 
 def test_baja_y_alta_de_nuevo_de_token_sin_duplicar_contrato(session: Session) -> None:

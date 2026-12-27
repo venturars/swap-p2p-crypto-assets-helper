@@ -15,13 +15,13 @@ SEED_NETWORKS: tuple[dict[str, object], ...] = (
         "chain_id": 8453,
         "name": "base",
         "explorer_url": "https://basescan.org",
-        "rpc_env_var": "BASE_RPC_URL",
+        "rpc_url": "https://mainnet.base.org",
     },
     {
         "chain_id": 137,
         "name": "polygon",
         "explorer_url": "https://polygonscan.com",
-        "rpc_env_var": "POLYGON_RPC_URL",
+        "rpc_url": "https://polygon.drpc.org",
     },
 )
 SEED_TOKENS: tuple[dict[str, object], ...] = (

@@ -20,12 +20,11 @@ EXCLUDED_CONTRACTS: dict[int, dict[str, str]] = {
 
 @dataclass(frozen=True)
 class NetworkConfig:
-    """Parámetros de una red EVM del catálogo. No guarda la URL del RPC, solo el nombre de su
-    variable de entorno."""
+    """Parámetros de una red EVM del catálogo, incluida la URL del RPC."""
 
     chain_id: int
     name: str
-    rpc_env_var: str
+    rpc_url: str
     explorer: str
 
 
@@ -33,14 +32,14 @@ def network_config_from_row(
     *,
     chain_id: int,
     name: str,
-    rpc_env_var: str,
+    rpc_url: str,
     explorer_url: str,
 ) -> NetworkConfig:
     """Construye la configuración a partir de valores planos de la fila del catálogo."""
     return NetworkConfig(
         chain_id=chain_id,
         name=name,
-        rpc_env_var=rpc_env_var,
+        rpc_url=rpc_url,
         explorer=explorer_url,
     )
 

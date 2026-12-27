@@ -253,7 +253,7 @@ erDiagram
         int chain_id UK
         string name UK
         string explorer_url
-        string rpc_env_var
+        string rpc_url
         bool activo
         string updated_at
         string created_at
@@ -659,7 +659,7 @@ Catálogo de redes que la aplicación reconoce. Guarda datos públicos de la red
 | `chain_id` | `Integer` | `NOT NULL`, `UNIQUE` (`uq_catalog_networks_chain_id`) |
 | `name` | `String(32)` | `NOT NULL`, `UNIQUE` (`uq_catalog_networks_name`) |
 | `explorer_url` | `String(255)` | `NOT NULL`, esquema `https` validado por el servicio |
-| `rpc_env_var` | `String(64)` | `NOT NULL`, nombre de variable de entorno |
+| `rpc_url` | `String(500)` | `NOT NULL`, URL `http` o `https` validada por el servicio |
 | `activo` | `Boolean` | `NOT NULL`, `default=True` |
 | `updated_at` | `UTCDateTime` | `NOT NULL`, `onupdate=utcnow` |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
@@ -717,7 +717,7 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 | `bank_accounts` | `name`, `iban_last4`, `external_account_id` | Identificar la cuenta propia de Revolut en importaciones futuras sin guardar el IBAN completo. | Permanece mientras la cuenta esté activa; no hay borrado automático. |
 | `payments` | `reference`, `external_payment_id` | Relacionar pagos con movimientos de banca o efectivo y trazar su referencia externa (uso previsto de Fase 4). | Permanece mientras exista la operación vinculada; sin borrado automático. |
 | `import_batches` | `source_file`, `summary_json` | Registrar el origen y el resumen de cada lote importado (uso previsto de Fase 3). | Permanece como traza de importación; sin borrado automático. |
-| `catalog_networks` | Sin datos personales: nombre, explorador y nombre de variable de RPC de redes públicas | Describir las redes que la aplicación reconoce; la URL del RPC no se guarda aquí. | Permanece como referencia; la baja es lógica (`activo=false`) y no borra filas. |
+| `catalog_networks` | Nombre, explorador y URL del RPC de redes públicas; la URL puede incluir la clave de un nodo propio | Describir las redes que la aplicación reconoce y el extremo RPC que consulta. | Permanece como referencia; la baja es lógica (`activo=false`) y no borra filas. |
 | `catalog_tokens` | Sin datos personales: contratos ERC-20 públicos y su código de activo | Describir los contratos aceptados por red; no identifica a ninguna persona. | Permanece como referencia; la baja es lógica (`activo=false`) y no borra filas. |
 | `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático, salvo las filas `wallet:<id>:<chain_id>` de una cartera purgada. |
 | `blockchain_transactions` | `from_address`, `to_address`, `raw_payload` | Registrar transferencias ERC-20 de las carteras propias para la trazabilidad fiscal (Fase 2). | Permanece como traza on-chain local; los datos de contraparte no entran en exportaciones. Con la cartera bloqueada no se usa; la purga borra las de la cartera destruida. Antes de borrarlas, la purga anula las referencias fiscales a esas transacciones (`tax_lots.source_blockchain_tx_id` y `tax_events.disposal_blockchain_tx_id`, con `NULL`); las filas fiscales se conservan. |

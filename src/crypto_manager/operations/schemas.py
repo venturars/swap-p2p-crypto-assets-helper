@@ -311,7 +311,7 @@ class NetworkCreate(BaseModel):
     chain_id: StrictInt
     name: StrictStr
     explorer_url: StrictStr
-    rpc_env_var: StrictStr
+    rpc_url: StrictStr
 
 
 class TokenCreate(BaseModel):

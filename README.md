@@ -20,7 +20,7 @@ El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab y abre el cu
 
 Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`.
 
-El cuaderno `catalog.ipynb` da de alta, edita y da de baja redes y tokens. Una red nueva necesita en `.env` la variable de su RPC (la que indica el catálogo, con el formato `<NOMBRE>_RPC_URL`); la URL no se guarda en la base. La prueba del RPC solo lee `eth_chainId` y no escribe datos. La baja es lógica: la red o el token deja de usarse en altas y sincronizaciones, pero el histórico se conserva.
+El cuaderno `catalog.ipynb` da de alta, edita y da de baja redes y tokens. Cada red guarda su URL RPC en `catalog_networks` y se edita desde el cuaderno; la tabla la muestra enmascarada y los errores la sustituyen por `<endpoint>`. La prueba del RPC solo lee `eth_chainId` y no escribe datos. La baja es lógica: la red o el token deja de usarse en altas y sincronizaciones, pero el histórico se conserva.
 
 ## Configuración en `.env`
 

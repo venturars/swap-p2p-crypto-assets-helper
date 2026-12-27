@@ -31,13 +31,13 @@ RPC_URL = "https://rpc.test"
 NET_BASE = NetworkConfig(
     chain_id=8453,
     name="base",
-    rpc_env_var="BASE_RPC_URL",
+    rpc_url="https://mainnet.base.org",
     explorer="https://basescan.org",
 )
 NET_POLYGON = NetworkConfig(
     chain_id=137,
     name="polygon",
-    rpc_env_var="POLYGON_RPC_URL",
+    rpc_url="https://polygon.drpc.org",
     explorer="https://polygonscan.com",
 )
 

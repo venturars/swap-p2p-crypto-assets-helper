@@ -1,7 +1,8 @@
 """Catálogo de redes y tokens: alta, edición, baja lógica, validación local y auditoría.
 
 El servicio recibe una ``Session`` inyectada y no hace commit: la transacción la cierra quien
-llama. Ningún valor de RPC entra en los resultados, en la auditoría ni en los mensajes.
+llama. La URL del RPC del catálogo no se incluye en mensajes de error ni en la salida de la
+prueba de conectividad.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ from web3 import Web3
 
 from crypto_manager.blockchain.networks import NetworkConfig, network_config_from_row
 from crypto_manager.blockchain.rpc import probe_endpoint
-from crypto_manager.config.settings import Settings, rpc_url_for
 from crypto_manager.models import CatalogNetwork, CatalogToken
 from crypto_manager.operations.errors import ConflictError, DomainError, NotFoundError
 from crypto_manager.operations.schemas import NetworkCreate, TokenCreate
@@ -26,16 +26,15 @@ from crypto_manager.repositories.audit import record_audit
 
 ENTITY_NETWORK = "catalog_network"
 ENTITY_TOKEN = "catalog_token"
-NETWORK_EDITABLE = frozenset({"explorer_url", "rpc_env_var"})
+NETWORK_EDITABLE = frozenset({"name", "explorer_url", "rpc_url"})
 TOKEN_EDITABLE = frozenset({"symbol", "decimals", "asset_code"})
 NAME_MAX = 32
 URL_MAX = 255
-RPC_VAR_MAX = 64
+RPC_URL_MAX = 500
 CONTRACT_LEN = 42
 SYMBOL_MAX = 32
 ASSET_CODE_MAX = 32
 PROBE_TIMEOUT = 5.0
-_RPC_VAR_RE = re.compile(r"^[A-Z][A-Z0-9_]*_RPC_URL$")
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 
 
@@ -57,22 +56,22 @@ def _chain_id(value: object) -> int:
     return value
 
 
-def _explorer_url(value: object) -> str:
-    clean = _text(value, "explorer_url", URL_MAX, code="EXPLORER_NO_VALIDO")
+def _url(value: object, field: str, max_len: int, code: str, *, https_only: bool = False) -> str:
+    clean = _text(value, field, max_len, code=code)
     parts = urlsplit(clean)
-    if parts.scheme != "https" or not parts.netloc:
-        raise DomainError("explorer_url debe ser una URL https", code="EXPLORER_NO_VALIDO")
+    schemes = {"https"} if https_only else {"http", "https"}
+    if parts.scheme not in schemes or not parts.netloc:
+        esquema = "https" if https_only else "http o https"
+        raise DomainError(f"{field} debe ser una URL {esquema}", code=code)
     return clean
 
 
-def _rpc_env_var(value: object) -> str:
-    clean = _text(value, "rpc_env_var", RPC_VAR_MAX, code="RPC_VARIABLE_NO_VALIDA")
-    if not _RPC_VAR_RE.match(clean):
-        raise DomainError(
-            "rpc_env_var debe cumplir el patrón ^[A-Z][A-Z0-9_]*_RPC_URL$",
-            code="RPC_VARIABLE_NO_VALIDA",
-        )
-    return clean
+def _explorer_url(value: object) -> str:
+    return _url(value, "explorer_url", URL_MAX, "EXPLORER_NO_VALIDO", https_only=True)
+
+
+def _rpc_url(value: object) -> str:
+    return _url(value, "rpc_url", RPC_URL_MAX, "RPC_URL_NO_VALIDA")
 
 
 def _decimals(value: object) -> int:
@@ -106,7 +105,7 @@ def _network_view(row: CatalogNetwork) -> dict[str, Any]:
         "chain_id": row.chain_id,
         "name": row.name,
         "explorer_url": row.explorer_url,
-        "rpc_env_var": row.rpc_env_var,
+        "rpc_url": row.rpc_url,
         "activo": row.activo,
     }
 
@@ -144,7 +143,7 @@ class CatalogService:
         chain_id = _chain_id(data.chain_id)
         name = _text(data.name, "name", NAME_MAX)
         explorer_url = _explorer_url(data.explorer_url)
-        rpc_env_var = _rpc_env_var(data.rpc_env_var)
+        rpc_url = _rpc_url(data.rpc_url)
         if (
             catalog.get_network(self.session, chain_id) is not None
             or catalog.get_network_by_name(self.session, name) is not None
@@ -154,7 +153,7 @@ class CatalogService:
             chain_id=chain_id,
             name=name,
             explorer_url=explorer_url,
-            rpc_env_var=rpc_env_var,
+            rpc_url=rpc_url,
             activo=True,
         )
         self.session.add(row)
@@ -177,10 +176,7 @@ class CatalogService:
         row = self._network_or_raise(chain_id)
         self._check_editable(changes, NETWORK_EDITABLE)
         before = _network_view(row)
-        if "explorer_url" in changes:
-            row.explorer_url = _explorer_url(changes["explorer_url"])
-        if "rpc_env_var" in changes:
-            row.rpc_env_var = _rpc_env_var(changes["rpc_env_var"])
+        self._apply_network_changes(row, changes)
         after = _network_view(row)
         if after == before:
             return row
@@ -338,6 +334,19 @@ class CatalogService:
         self._flush("CATALOGO_CONFLICTO", "El catálogo cambió: reintente el alta")
         return row
 
+    def _apply_network_changes(self, row: CatalogNetwork, changes: Mapping[str, object]) -> None:
+        """Valida y aplica los campos editables de una red, sin escribir la sesión."""
+        if "name" in changes:
+            name = _text(changes["name"], "name", NAME_MAX)
+            otro = catalog.get_network_by_name(self.session, name)
+            if otro is not None and otro.chain_id != row.chain_id:
+                raise ConflictError("Ya existe una red con ese nombre", code="RED_DUPLICADA")
+            row.name = name
+        if "explorer_url" in changes:
+            row.explorer_url = _explorer_url(changes["explorer_url"])
+        if "rpc_url" in changes:
+            row.rpc_url = _rpc_url(changes["rpc_url"])
+
     def _apply_token_changes(self, row: CatalogToken, changes: Mapping[str, object]) -> None:
         """Valida y aplica los campos editables de un token, sin escribir la sesión."""
         if "symbol" in changes:
@@ -364,34 +373,24 @@ class CatalogService:
         return network_config_from_row(
             chain_id=row.chain_id,
             name=row.name,
-            rpc_env_var=row.rpc_env_var,
+            rpc_url=row.rpc_url,
             explorer_url=row.explorer_url,
         )
 
-    def probe_network(
-        self, chain_id: int, *, settings: Settings | None = None, timeout: float = PROBE_TIMEOUT
-    ) -> dict[str, Any]:
+    def probe_network(self, chain_id: int, *, timeout: float = PROBE_TIMEOUT) -> dict[str, Any]:
         """Prueba de solo lectura del RPC de la red: conectividad y coincidencia de chain_id.
 
-        Lee la URL por el nombre de su variable. Si la variable no está definida, no llama a
-        la red. No escribe filas ni auditoría, y el resultado nunca incluye la URL.
+        Usa la URL del catálogo. No escribe filas ni auditoría, y el resultado nunca incluye
+        la URL.
         """
         row = self._network_or_raise(chain_id)
         base: dict[str, Any] = {
             "chain_id": row.chain_id,
             "name": row.name,
-            "rpc_env_var": row.rpc_env_var,
         }
-        url = rpc_url_for(row.rpc_env_var, settings)
-        if not url:
-            return {
-                **base,
-                "ok": False,
-                "remote_chain_id": None,
-                "matches": False,
-                "message": f"Variable no definida: {row.rpc_env_var}",
-            }
-        result = probe_endpoint(self.network_config(chain_id, include_inactive=True), url, timeout)
+        result = probe_endpoint(
+            self.network_config(chain_id, include_inactive=True), row.rpc_url, timeout
+        )
         return {
             **base,
             "ok": result.ok,

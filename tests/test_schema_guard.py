@@ -243,7 +243,7 @@ def test_migracion_a9d3_siembra_catalogo_y_revision_coincide(settings: Settings)
             carteras = conn.execute(sa.text("SELECT address FROM wallets")).fetchall()
             redes = conn.execute(
                 sa.text(
-                    "SELECT chain_id, name, explorer_url, rpc_env_var, activo"
+                    "SELECT chain_id, name, explorer_url, rpc_url, activo"
                     " FROM catalog_networks ORDER BY chain_id"
                 )
             ).fetchall()
@@ -259,8 +259,8 @@ def test_migracion_a9d3_siembra_catalogo_y_revision_coincide(settings: Settings)
 
     assert [tuple(c) for c in carteras] == [(WALLET_A,)]
     assert [tuple(r) for r in redes] == [
-        (137, "polygon", "https://polygonscan.com", "POLYGON_RPC_URL", 1),
-        (8453, "base", "https://basescan.org", "BASE_RPC_URL", 1),
+        (137, "polygon", "https://polygonscan.com", "https://polygon.drpc.org", 1),
+        (8453, "base", "https://basescan.org", "https://mainnet.base.org", 1),
     ]
     assert [tuple(t) for t in tokens] == [
         (137, CONTRACT_POLYGON, "USDC", 6, "USDC_POLYGON", 1),

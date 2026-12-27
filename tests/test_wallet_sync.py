@@ -41,6 +41,7 @@ from crypto_manager.blockchain.sync import (
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
     BlockchainTransaction,
+    CatalogNetwork,
     SyncHistory,
     Wallet,
     WalletNetwork,
@@ -266,9 +267,13 @@ def test_wallet_service_red_sin_soporte_queda_failed_sin_url(
 
 
 def test_sync_wallet_sin_url_rpc_no_muestra_valor(settings: Settings, session: Session) -> None:
-    """CB-10: URL RPC vacía para la red: DomainError con el mensaje acordado, sin valor."""
+    """CB-10: URL RPC vacía en el catálogo: DomainError con el mensaje acordado, sin valor."""
     a, _ = _setup_wallets(session)
-    cfg = _cfg(settings, base_rpc_url="")
+    red = session.scalar(select(CatalogNetwork).where(CatalogNetwork.chain_id == BASE))
+    assert red is not None
+    red.rpc_url = ""
+    session.commit()
+    cfg = _cfg(settings)
 
     (data,) = WalletService(session, cfg).sync_wallet(a.id)
 

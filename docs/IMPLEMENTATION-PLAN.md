@@ -41,7 +41,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 **Criterios de aceptación**
 
 - La sincronización respeta la unicidad `(chain_id, tx_hash, log_index)`, convierte `uint256` de 6 decimales a `Decimal` y reanuda desde el último bloque completado.
-- Sin firma, sin `eth_sendRawTransaction` y sin claves privadas. Ante un fallo del RPC se registra `error_summary` saneado y la ejecución queda como fallida; el endpoint es configurable (`BASE_RPC_URL`, `POLYGON_RPC_URL` o la variable que indica la entrada de cada red en el catálogo).
+- Sin firma, sin `eth_sendRawTransaction` y sin claves privadas. Ante un fallo del RPC se registra `error_summary` saneado y la ejecución queda como fallida; el endpoint de cada red se configura en `catalog_networks.rpc_url` desde el cuaderno de catálogo.
 
 **Límites declarados**
 
