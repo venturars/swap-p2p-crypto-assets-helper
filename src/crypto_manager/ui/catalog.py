@@ -51,7 +51,7 @@ def _esc(value: Any) -> str:
 
 
 def _estado(activo: bool) -> str:
-    return badge("activa", "network") if activo else _esc("dada de baja")
+    return badge("activa", "network") if activo else badge("inactiva", "inactive")
 
 
 def render_network_table(networks: list[dict[str, Any]]) -> str:

@@ -521,6 +521,22 @@ def test_cuaderno_catalogo_no_muestra_url_rpc(
     assert "rpc.example.test" not in html_red + html_prueba
 
 
+def test_cuaderno_estado_inactiva_lleva_distintivo(session: Session) -> None:
+    """El estado inactivo se muestra como distintivo «inactiva», igual que «activa»."""
+    service = CatalogService(session)
+    service.deactivate_token(BASE, USDC_BASE, reason="prueba")
+    session.commit()
+
+    html_tabla = catalog_ui.render_token_table(
+        service.list_catalog(include_inactive=True)["tokens"]
+    )
+
+    assert '<span class="cm-badge">activa</span>' in html_tabla
+    assert '<span class="cm-badge-inactive">inactiva</span>' in html_tabla
+    assert "dada de baja" not in html_tabla
+    assert ".cm-badge-inactive" in catalog_ui.style_tag().value
+
+
 def test_cuaderno_show_catalog_devuelve_vbox(settings: Settings) -> None:
     """El cuaderno se construye con su función de entrada, sin lanzar la UI."""
     import ipywidgets as widgets

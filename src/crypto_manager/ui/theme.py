@@ -30,6 +30,7 @@ PALETTE: dict[str, str] = {
     "neutral_bg": "#f6f8fa",
     "badge_network": "#ddf4ff",
     "badge_token": "#fbefff",
+    "badge_inactive": "#eaeef2",
     "deactivate_bg": "#fff1f0",
     "deactivate_border": "#f5c2bd",
     "selected_bg": "#cfe6ff",
@@ -141,7 +142,7 @@ CSS = f"""
 .cm-row-alt {{
   background: var(--cm-row-alt);
 }}
-.cm-badge, .cm-badge-token {{
+.cm-badge, .cm-badge-token, .cm-badge-inactive {{
   display: inline-block;
   border-radius: 12px;
   padding: 1px 8px;
@@ -155,6 +156,10 @@ CSS = f"""
 }}
 .cm-badge-token {{
   background: {PALETTE["badge_token"]};
+}}
+.cm-badge-inactive {{
+  background: {PALETTE["badge_inactive"]};
+  color: {PALETTE["muted"]};
 }}
 .cm-banner-ok, .cm-banner-error, .cm-banner-warning {{
   border-radius: 6px;
@@ -257,7 +262,11 @@ CSS = f"""
 """
 
 _BANNER_CLASSES = {"ok": "cm-banner-ok", "error": "cm-banner-error", "warning": "cm-banner-warning"}
-_BADGE_CLASSES = {"network": "cm-badge", "token": "cm-badge-token"}
+_BADGE_CLASSES = {
+    "network": "cm-badge",
+    "token": "cm-badge-token",
+    "inactive": "cm-badge-inactive",
+}
 _BUTTON_COLORS = {
     "primary": PALETTE["primary_bg"],
     "neutral": PALETTE["neutral_bg"],
@@ -341,7 +350,7 @@ def table_html(headers: list[str], rows_html: list[str]) -> str:
 
 
 def badge(text: str, kind: str = "network") -> str:
-    """Distintivo de red o de token; el texto se escapa."""
+    """Distintivo de red, token o estado inactivo; el texto se escapa."""
     if kind not in _BADGE_CLASSES:
         raise ValueError(f"Tipo de distintivo no soportado: {kind}")
     return f'<span class="{_BADGE_CLASSES[kind]}">{html.escape(text)}</span>'
