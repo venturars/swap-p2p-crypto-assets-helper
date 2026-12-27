@@ -15,7 +15,11 @@ from Crypto.Signature import pkcs1_15
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from crypto_manager.banking.enable_banking import EnableBankingProvider, build_jwt
+from crypto_manager.banking.enable_banking import (
+    EnableBankingProvider,
+    _fingerprint,
+    build_jwt,
+)
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
     AuditLog,
@@ -195,7 +199,7 @@ def test_flujo_autorizacion_cuentas_saldos_y_desconexion(
     assert isinstance(balances[0]["amount"], Decimal)
 
     txs = provider.get_transactions(account_uid="acc-1")
-    assert [tx["amount_eur"] for tx in txs] == [Decimal("1500.50"), Decimal("200.25")]
+    assert [tx["amount_eur"] for tx in txs] == [Decimal("1500.50"), Decimal("-200.25")]
     assert [tx["direction"] for tx in txs] == ["incoming", "outgoing"]
     assert txs[0]["counterparty_name"] == "Ana"
     assert txs[1]["counterparty_name"] == "Carlos"
@@ -203,6 +207,70 @@ def test_flujo_autorizacion_cuentas_saldos_y_desconexion(
     provider.disconnect()
     assert ("DELETE", "/sessions/sess-1", None, None) in http.calls
     assert provider.get_connection_status()["has_session"] is False
+
+
+def test_get_transactions_asigna_signo_por_direccion(
+    rsa_key: tuple[Settings, RSA.RsaKey], session: Session
+) -> None:
+    # Escenario 1 y CB-05: CRDT queda en positivo; DBIT y cualquier otro indicador, en negativo.
+    cfg, _ = rsa_key
+    http = _http_with_session()
+    provider = EnableBankingProvider(cfg, session, http=http)
+    provider.complete_authorization("code-from-callback")
+
+    movimientos = provider.get_transactions(account_uid="acc-1")
+    por_ref = {m["entry_reference"]: m for m in movimientos}
+    assert por_ref["ref-1"]["amount_eur"] == Decimal("1500.50")
+    assert por_ref["ref-1"]["direction"] == "incoming"
+    assert por_ref["ref-2"]["amount_eur"] == Decimal("-200.25")
+    assert por_ref["ref-2"]["direction"] == "outgoing"
+    assert all(isinstance(m["amount_eur"], Decimal) for m in movimientos)
+
+    http.handlers[("GET", "/accounts/acc-1/transactions")] = {
+        "transactions": [
+            {
+                "entry_reference": "ref-3",
+                "booking_date": "2026-06-12",
+                "transaction_amount": {"currency": "EUR", "amount": "5.00"},
+                "credit_debit_indicator": "XYZ",
+                "status": "BOOK",
+            }
+        ],
+        "continuation_key": None,
+    }
+    otro = provider.get_transactions(account_uid="acc-1")
+    assert otro[0]["amount_eur"] == Decimal("-5.00")
+    assert otro[0]["direction"] == "outgoing"
+
+
+def test_fingerprint_sigue_el_importe_bruto_de_la_api(
+    rsa_key: tuple[Settings, RSA.RsaKey], session: Session
+) -> None:
+    # RNF-02: el fingerprint se calcula con el importe bruto del payload, no con el signo guardado.
+    cfg, _ = rsa_key
+    http = _http_with_session()
+    provider = EnableBankingProvider(cfg, session, http=http)
+    provider.complete_authorization("code-from-callback")
+    provider.sync_transactions(date(2026, 6, 1), date(2026, 6, 30))
+
+    filas = {f.provider_tx_id: f for f in session.scalars(select(BankTransaction)).all()}
+    esperado = _fingerprint(
+        "enable_banking",
+        "acc-1",
+        {
+            "entry_reference": "ref-2",
+            "booking_date": "2026-06-11",
+            "value_date": "2026-06-11",
+            "transaction_amount": {"currency": "EUR", "amount": "200.25"},
+            "credit_debit_indicator": "DEBT",
+            "status": "BOOK",
+            "creditor": {"name": "Carlos"},
+            "remittance_information": [],
+        },
+        1,
+    )
+    assert filas["ref-2"].fingerprint == esperado
+    assert filas["ref-2"].amount_eur == Decimal("-200.25")
 
 
 def test_sync_transactions_idempotente_y_auditable(

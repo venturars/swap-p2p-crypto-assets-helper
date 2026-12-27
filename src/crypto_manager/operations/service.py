@@ -403,26 +403,22 @@ class BankSyncService:
         self.session = session
         self.provider = EnableBankingProvider(settings, session)
 
-    def coverage(self, *, today: date | None = None) -> dict[str, Any]:
-        """Cobertura de 90 días: si hay hueco, AIS está bloqueado y CSV/XLSX sigue abierto."""
-        from crypto_manager.operations.banking_coverage import coverage_status
+    def last_sync_status(self, *, today: date | None = None) -> dict[str, Any]:
+        """Fecha de la última sincronización AIS correcta, solo como aviso informativo."""
+        from crypto_manager.operations.banking_sync_status import last_sync_status
 
-        return coverage_status(self.session, today=today)
+        return last_sync_status(self.session, today=today)
 
     def status(self) -> dict[str, Any]:
         return self.provider.get_connection_status()
 
     def start_authorization(self) -> dict[str, Any]:
-        from crypto_manager.operations.banking_coverage import require_ais_allowed
-
-        require_ais_allowed(self.session)
         return self.provider.start_authorization()
 
     def start_local_authorization(self) -> dict[str, Any]:
         """Inicia la autorización AIS con retorno local en loopback.
 
-        Comprueba la cobertura de 90 días, abre el servidor de retorno y solo después pide la
-        URL SCA con el ``state`` de ese servidor. Devuelve ``url``, ``callback`` (objeto con
+        Abre el servidor de retorno y solo después pide la URL SCA con el ``state`` de ese servidor. Devuelve ``url``, ``callback`` (objeto con
         ``wait_code`` y ``close``) y ``timeout_seconds``. Si el servidor no se abre, lanza
         ``DomainError`` ``RETORNO_LOCAL_NO_DISPONIBLE`` y no devuelve URL.
         """
@@ -431,9 +427,7 @@ class BankSyncService:
         from crypto_manager.banking.enable_banking import EnableBankingError
         from crypto_manager.banking.local_callback import start_local_callback
         from crypto_manager.config.logging import redact_text
-        from crypto_manager.operations.banking_coverage import require_ais_allowed
 
-        require_ais_allowed(self.session)
         settings = self.provider.settings
         key_path = settings.enable_banking_private_key_path
         if key_path is None:
@@ -462,33 +456,12 @@ class BankSyncService:
         return {"url": result.get("url"), "callback": callback, "timeout_seconds": timeout}
 
     def complete_and_sync(self, code: str, *, strategy: str = "longest") -> dict[str, Any]:
-        from crypto_manager.operations.banking_coverage import require_ais_allowed
-
-        require_ais_allowed(self.session)
         self.provider.complete_authorization(code)
         counters = self.provider.sync_transactions(strategy=strategy)
         return {"status": self.provider.get_connection_status(), "sync": counters}
 
     def disconnect(self) -> None:
         self.provider.disconnect()
-
-    def import_statement(self, file_bytes: bytes, original_filename: str) -> dict[str, Any]:
-        """Importa un extracto CSV/XLSX; nunca lo bloquea la regla de cobertura de 90 días.
-
-        Las cabeceras son las del extracto de muestra de Revolut; los errores de formato
-        se traducen a ``DomainError`` para la capa de UI.
-        """
-        from crypto_manager.banking.revolut_statements import (
-            RevolutStatementProvider,
-            StatementImportError,
-        )
-
-        try:
-            return RevolutStatementProvider().import_bytes(
-                file_bytes, original_filename, session=self.session
-            )
-        except StatementImportError as exc:
-            raise DomainError(str(exc), code=exc.code) from exc
 
     def list_transactions(
         self,
@@ -589,9 +562,19 @@ SIN_CONTRAPARTE = "Sin contraparte"
 
 
 def _summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Totales en ``Decimal`` de entradas, salidas, neto y recuento de movimientos."""
-    incoming = sum((r["amount_eur"] for r in rows if r["direction"] == "incoming"), Decimal("0.00"))
-    outgoing = sum((r["amount_eur"] for r in rows if r["direction"] == "outgoing"), Decimal("0.00"))
+    """Totales en ``Decimal`` de entradas, salidas, neto y recuento de movimientos.
+
+    Cada importe cuenta por su valor absoluto según su dirección, así que el
+    resultado no depende del signo guardado en la fila.
+    """
+    incoming = sum(
+        (abs(r["amount_eur"]) for r in rows if r["direction"] == "incoming"),
+        Decimal("0.00"),
+    )
+    outgoing = sum(
+        (abs(r["amount_eur"]) for r in rows if r["direction"] == "outgoing"),
+        Decimal("0.00"),
+    )
     return {
         "incoming": incoming,
         "outgoing": outgoing,

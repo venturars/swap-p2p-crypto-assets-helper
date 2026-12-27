@@ -31,8 +31,6 @@ from crypto_manager.banking.local_callback import (
     validate_redirect_url,
 )
 from crypto_manager.config.settings import Settings
-from crypto_manager.operations import banking_coverage
-from crypto_manager.operations.banking_coverage import AIS_GAP_CODE
 from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.service import BankSyncService
 from crypto_manager.ui import bank_explorer, dashboard
@@ -115,7 +113,6 @@ def _servicio(
     monkeypatch: pytest.MonkeyPatch,
     *,
     error: Exception | None = None,
-    cobertura_ok: bool = True,
 ) -> tuple[BankSyncService, _ProveedorFalso]:
     clave = tmp_path / "enablebanking" / "private.key"
     clave.parent.mkdir(parents=True, exist_ok=True)
@@ -123,10 +120,6 @@ def _servicio(
     monkeypatch.setattr(settings, "enable_banking_private_key_path", clave)
     monkeypatch.setattr(settings, "enable_banking_redirect_url", _url(_puerto_libre()))
     monkeypatch.setattr(settings, "enable_banking_callback_timeout_seconds", 30)
-    if cobertura_ok:
-        monkeypatch.setattr(
-            banking_coverage, "require_ais_allowed", lambda *_a, **_k: {"ais_allowed": True}
-        )
     service = BankSyncService(session, settings)
     proveedor = _ProveedorFalso(settings, error=error)
     service.provider = proveedor  # type: ignore[assignment]
@@ -448,21 +441,21 @@ def test_nuevo_inicio_cierra_el_listener_anterior(
 # --- Servicio ---
 
 
-def test_inicio_local_respeta_cobertura_antes_de_abrir_el_puerto(
+def test_inicio_local_no_se_bloquea_por_antiguedad_de_la_sincronizacion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, session: Session, settings: Settings
 ) -> None:
+    # Sin regla de cobertura: la última sincronización, sea cual sea su fecha, no bloquea.
     llamadas: list[str] = []
     monkeypatch.setattr(
         local_callback,
         "start_local_callback",
-        lambda *_a, **_k: llamadas.append("abre") or None,
+        lambda *_a, **_k: llamadas.append("abre") or _CallbackFalso(),
     )
-    service, proveedor = _servicio(session, settings, tmp_path, monkeypatch, cobertura_ok=False)
-    with pytest.raises(DomainError) as error:
-        service.start_local_authorization()
-    assert error.value.code == AIS_GAP_CODE
-    assert llamadas == []
-    assert proveedor.llamadas == []
+    service, proveedor = _servicio(session, settings, tmp_path, monkeypatch)
+    resultado = service.start_local_authorization()
+    assert resultado["url"] is not None
+    assert llamadas == ["abre"]
+    assert proveedor.llamadas
 
 
 def test_puerto_ocupado_no_muestra_url(

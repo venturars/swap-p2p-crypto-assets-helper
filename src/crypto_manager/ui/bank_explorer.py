@@ -1,9 +1,8 @@
-"""Explorador bancario: cobertura de 90 días, AIS de solo lectura, extractos y adjuntos.
+"""Explorador bancario: AIS de solo lectura, resumen, movimientos y adjuntos.
 
 Solo presenta los diccionarios que devuelven ``BankSyncService``, ``AccountingService`` y
-``DocumentService``. No importa modelos ni el cliente AIS. La conexión AIS se bloquea cuando
-hay un hueco superior a 90 días; la importación de extractos CSV/XLSX permanece siempre
-disponible para cerrarlo.
+``DocumentService``. No importa modelos ni el cliente AIS. Muestra la fecha de la última
+sincronización AIS correcta como aviso informativo; no bloquea ninguna acción.
 """
 
 from __future__ import annotations
@@ -125,10 +124,10 @@ def _uploaded_bytes(upload: widgets.FileUpload) -> tuple[str, bytes]:
     return name, content
 
 
-def render_coverage(coverage: dict[str, Any]) -> str:
-    """Aviso de cobertura: si hay hueco >90 días pide CSV/XLSX y bloquea AIS."""
-    kind = "warning" if coverage["requires_csv"] else "ok"
-    return status_banner(coverage["message"], kind)
+def render_sync_info(info: dict[str, Any]) -> str:
+    """Aviso informativo con la fecha de la última sincronización AIS, sin cifras ni contrapartes."""
+    kind = "ok" if info["last_sync_date"] is not None else "warning"
+    return status_banner(info["message"], kind)
 
 
 def render_transactions(rows: list[dict[str, Any]]) -> str:
@@ -248,7 +247,7 @@ def _tx_label(row: dict[str, Any]) -> str:
 
 
 def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
-    """Construye el explorador bancario con cobertura, AIS, extractos, filtros y adjuntos.
+    """Construye el explorador bancario con AIS, resumen, filtros y adjuntos.
 
     Cada acción abre su propia sesión y delega en los servicios; los errores se muestran
     saneados y no dejan cifras ni listas parciales.
@@ -262,7 +261,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             yield BankSyncService(session, settings)
             session.commit()
 
-    coverage_view = widgets.HTML(value="")
+    sync_view = widgets.HTML(value="")
     balance_view = widgets.HTML(value="")
 
     btn_ais_status = widgets.Button(
@@ -289,20 +288,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         layout=widgets.Layout(width="auto", flex="0 0 auto"),
     )
     ais_view = widgets.HTML(value="")
-
-    statement_upload = widgets.FileUpload(
-        description="Extracto",
-        accept=".csv,.xlsx",
-        multiple=False,
-        layout=widgets.Layout(width="auto"),
-    )
-    btn_statement_import = widgets.Button(
-        description="Importar CSV/XLSX",
-        icon="upload",
-        style=button_style("primary"),
-        layout=widgets.Layout(width="auto", flex="0 0 auto"),
-    )
-    statement_view = widgets.HTML(value="")
 
     provider_filter = widgets.Dropdown(options=[("Todos", None)], description="Proveedor")
     direction_filter = widgets.Dropdown(options=_DIRECTION_OPTIONS, description="Sentido")
@@ -355,7 +340,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
     )
     attachment_view = widgets.HTML(value="")
 
-    state: dict[str, Any] = {"rows": [], "page": 0, "coverage": None, "callback": None}
+    state: dict[str, Any] = {"rows": [], "page": 0, "callback": None}
 
     def _pagination_buttons(pages: int) -> list[widgets.Widget]:
         current = state["page"]
@@ -423,22 +408,17 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         tx_select.value = current[0]["id"] if current else None
         _show_detail(tx_select.value)
 
-    def _load_coverage() -> None:
-        """Recalcula el banner de cobertura y habilita o bloquea las acciones AIS."""
+    def _load_sync_info() -> None:
+        """Recalcula el aviso de la última actualización AIS; no bloquea ninguna acción."""
         try:
             with _service() as service:
-                coverage = service.coverage()
+                info = service.last_sync_status()
             with Session(engine) as session:
                 balance = AccountingService(session).dashboard_summary()["eur_revolut_balance"]
         except Exception as exc:
-            coverage_view.value = render_error(exc, "consultar la cobertura bancaria")
+            sync_view.value = render_error(exc, "consultar la última actualización bancaria")
             return
-        state["coverage"] = coverage
-        bloqueado = coverage.get("requires_csv") is True
-        btn_ais_auth.disabled = bloqueado
-        btn_ais_sync.disabled = bloqueado
-        bank_code.disabled = bloqueado
-        coverage_view.value = render_coverage(coverage)
+        sync_view.value = render_sync_info(info)
         balance_view.value = f"<p><strong>Saldo Revolut EUR:</strong> {_esc(_num(balance))}</p>"
 
     def _load_provider_options() -> None:
@@ -494,7 +474,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         _render_page()
 
     def _refresh_all() -> None:
-        _load_coverage()
+        _load_sync_info()
         _load_provider_options()
         _apply_filters()
 
@@ -541,7 +521,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
                 result = service.start_local_authorization()
         except Exception as exc:
             ais_view.value = render_error(exc, "iniciar la autorización AIS")
-            _load_coverage()
+            _load_sync_info()
             return
         callback = result["callback"]
         state["callback"] = callback
@@ -575,7 +555,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             ais_view.value = status_banner(f"Sincronización AIS: {result['sync']}", "ok")
         except Exception as exc:
             ais_view.value = render_error(exc, "sincronizar por AIS")
-            _load_coverage()
+            _load_sync_info()
         _refresh_all()
 
     def _on_ais_disconnect(_button: widgets.Button) -> None:
@@ -585,16 +565,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             ais_view.value = status_banner("Sesión AIS revocada.", "ok")
         except Exception as exc:
             ais_view.value = render_error(exc, "revocar la sesión AIS")
-
-    def _on_statement_import(_button: widgets.Button) -> None:
-        try:
-            name, content = _uploaded_bytes(statement_upload)
-            with _service() as service:
-                result = service.import_statement(content, name)
-            statement_view.value = status_banner(f"Extracto importado: {result}", "ok")
-        except Exception as exc:
-            statement_view.value = render_error(exc, "importar el extracto CSV/XLSX")
-        _refresh_all()
 
     def _on_clear(_button: widgets.Button) -> None:
         provider_filter.value = None
@@ -680,7 +650,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
     btn_ais_auth.on_click(_on_ais_auth)
     btn_ais_sync.on_click(_on_ais_sync)
     btn_ais_disconnect.on_click(_on_ais_disconnect)
-    btn_statement_import.on_click(_on_statement_import)
     btn_apply.on_click(lambda _b: _apply_filters())
     btn_clear.on_click(_on_clear)
     sort_by.observe(lambda _c: _apply_filters(), names="value")
@@ -696,24 +665,18 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
     return widgets.VBox(
         [
             style_tag(),
-            widgets.HTML(
-                value=header(
-                    "Explorador bancario", "Revolut · solo lectura · cobertura AIS de 90 días"
-                )
-            ),
-            coverage_view,
+            widgets.HTML(value=header("Explorador bancario", "Revolut · solo lectura · AIS")),
+            sync_view,
             balance_view,
             widgets.HBox([btn_ais_status, btn_ais_auth, btn_ais_disconnect]),
             widgets.HBox([bank_code, btn_ais_sync]),
             ais_view,
-            widgets.HBox([statement_upload, btn_statement_import]),
-            statement_view,
             widgets.HTML(value="<h4>Movimientos</h4>"),
+            summary_view,
             widgets.HBox([provider_filter, direction_filter, status_filter]),
             widgets.HBox([text_filter, date_from_text, date_to_text, amount_text]),
             widgets.HBox([sort_by, sort_desc, btn_apply, btn_clear]),
             filter_view,
-            summary_view,
             list_view,
             pagination_box,
             page_view,

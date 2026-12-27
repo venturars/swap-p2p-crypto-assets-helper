@@ -329,9 +329,12 @@ class EnableBankingProvider(BankProvider):
             while True:
                 data = self._request("GET", f"/accounts/{uid}/transactions", params=params)
                 for tx in data.get("transactions", []):
-                    amount = _decimal_amount(tx.get("transaction_amount"))
                     indicator = tx.get("credit_debit_indicator")
                     direction = "incoming" if indicator == "CRDT" else "outgoing"
+                    # El signo sigue la dirección: entradas positivas, salidas negativas.
+                    amount = _decimal_amount(tx.get("transaction_amount")).copy_abs()
+                    if direction == "outgoing":
+                        amount = -amount
                     creditor = (tx.get("creditor") or {}).get("name")
                     debtor = (tx.get("debtor") or {}).get("name")
                     remittance = tx.get("remittance_information") or []

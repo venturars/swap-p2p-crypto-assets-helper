@@ -189,13 +189,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     bank_code = widgets.Text(description="Código SCA", placeholder="code del retorno")
     btn_bank_sync = widgets.Button(description="Completar y sincronizar", button_style="success")
     btn_bank_disconnect = widgets.Button(description="Revocar sesión", button_style="danger")
-    bank_statement_upload = widgets.FileUpload(
-        accept=".csv,.xlsx", multiple=False, description="Extracto"
-    )
-    btn_bank_statement_import = widgets.Button(
-        description="Importar CSV/XLSX", button_style="success"
-    )
-    bank_coverage_html = widgets.HTML(value="")
+    bank_sync_html = widgets.HTML(value="")
     bank_out = widgets.Output()
 
     def _render_ops(session: Any) -> None:
@@ -343,22 +337,19 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         with session_scope() as session:
             _render_wallets(session)
 
-    def _refresh_bank_coverage() -> None:
-        """Muestra la cobertura de 90 días y bloquea AIS mientras haya hueco."""
+    def _refresh_bank_sync_info() -> None:
+        """Muestra solo la fecha de la última sincronización AIS, sin bloquear ningún botón."""
         try:
             with session_scope() as session:
-                coverage = BankSyncService(session, settings).coverage()
+                info = BankSyncService(session, settings).last_sync_status()
         except Exception as exc:
-            bank_coverage_html.value = status_banner(
-                f"Error al consultar la cobertura bancaria: {redact_text(str(exc))}", "error"
+            bank_sync_html.value = status_banner(
+                f"Error al consultar la última actualización bancaria: {redact_text(str(exc))}",
+                "error",
             )
             return
-        requires_csv = coverage.get("requires_csv") is True
-        btn_bank_auth.disabled = requires_csv
-        btn_bank_sync.disabled = requires_csv
-        bank_code.disabled = requires_csv
-        bank_coverage_html.value = status_banner(
-            str(coverage["message"]), "warning" if requires_csv else "ok"
+        bank_sync_html.value = status_banner(
+            str(info["message"]), "ok" if info["last_sync_date"] else "warning"
         )
 
     def refresh() -> None:
@@ -401,7 +392,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             _render_cash(session)
             _render_docs(session)
             _render_wallets(session)
-        _refresh_bank_coverage()
+        _refresh_bank_sync_info()
 
     def _run(action: Any, output: widgets.Output) -> None:
         try:
@@ -714,21 +705,10 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
         _bank_action(action)
 
-    def on_bank_statement_import(_: Any) -> None:
-        def action() -> None:
-            name, content = _uploaded_bytes(bank_statement_upload)
-            with session_scope() as session:
-                result = BankSyncService(session, settings).import_statement(content, name)
-                print("Extracto importado:", result)
-            refresh()
-
-        _bank_action(action)
-
     btn_bank_status.on_click(on_bank_status)
     btn_bank_auth.on_click(on_bank_auth)
     btn_bank_sync.on_click(on_bank_sync)
     btn_bank_disconnect.on_click(on_bank_disconnect)
-    btn_bank_statement_import.on_click(on_bank_statement_import)
 
     dashboard_tab = widgets.VBox([dash_metrics, btn_refresh, dash_out], layout={"padding": "8px"})
     operations_tab = widgets.VBox(
@@ -758,16 +738,12 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     )
     banking_tab = widgets.VBox(
         [
-            bank_coverage_html,
+            bank_sync_html,
             _panel(
                 "Revolut vía Open Banking AIS (solo lectura, €0/mes)",
                 widgets.HBox([btn_bank_status, btn_bank_auth, btn_bank_disconnect]),
                 widgets.HBox([bank_code, btn_bank_sync]),
                 bank_out,
-            ),
-            _panel(
-                "Importación de extractos CSV/XLSX",
-                widgets.HBox([bank_statement_upload, btn_bank_statement_import]),
             ),
         ],
         layout={"padding": "8px"},
@@ -800,7 +776,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     reconciliation_tab = _info_panel(
         "Conciliación",
         "Fase 4",
-        "El emparejamiento entre extractos, efectivo y eventos blockchain "
+        "El emparejamiento entre movimientos bancarios, efectivo y eventos blockchain "
         "se implementará en Fase 4; no se sugieren coincidencias inventadas.",
     )
     taxation_tab = _info_panel(

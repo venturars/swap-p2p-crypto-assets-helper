@@ -13,7 +13,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from crypto_manager.banking.base import BankProvider
-from crypto_manager.banking.revolut_statements import RevolutStatementProvider
 from crypto_manager.models import (
     Asset,
     Base,
@@ -267,23 +266,3 @@ def test_bank_provider_expone_7_metodos_abstractos() -> None:
     assert BankProvider.__abstractmethods__ == ABSTRACT_METHODS
     with pytest.raises(TypeError):
         BankProvider()  # type: ignore[abstract]
-
-
-def test_revolut_provider_sin_credenciales_ni_scraping() -> None:
-    provider = RevolutStatementProvider()
-    assert isinstance(provider, BankProvider)
-    assert "__init__" not in RevolutStatementProvider.__dict__
-    assert provider.__dict__ == {}
-    assert not hasattr(provider, "username")
-    assert not hasattr(provider, "password")
-    assert not hasattr(provider, "api_key")
-    assert not hasattr(provider, "token")
-    assert provider.get_connection_status() == {
-        "provider": "revolut",
-        "status": "statement_import_only",
-        "connected": False,
-    }
-    for method_name in ABSTRACT_METHODS - {"get_connection_status"}:
-        with pytest.raises(NotImplementedError):
-            getattr(provider, method_name)()
-    assert "import_file" not in ABSTRACT_METHODS

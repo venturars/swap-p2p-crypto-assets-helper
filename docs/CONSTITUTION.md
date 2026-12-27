@@ -11,7 +11,7 @@ Ofrecer al titular una herramienta local para trabajar con sus activos fiat euro
 - Registro, consulta y corrección auditada de operaciones y movimientos de efectivo.
 - Almacenamiento privado local de justificantes con SHA-256, validación y baja confirmada.
 - Exportación CSV/XLSX y copias de seguridad locales verificadas por manifiesto.
-- Importación manual de extractos, sincronización on-chain de solo lectura, conciliación y cálculo fiscal orientativo (fases 2 a 5, pendientes).
+- Sincronización bancaria AIS de solo lectura como entrada de datos de Revolut, sincronización on-chain de solo lectura, conciliación y cálculo fiscal orientativo (fases 2 a 5, pendientes).
 - Verificación automática de fronteras de capas y pruebas.
 
 **Queda fuera**

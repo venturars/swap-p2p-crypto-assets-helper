@@ -65,6 +65,32 @@ def _movimiento(
     session.flush()
 
 
+def _movimiento_guardado(
+    session: Session,
+    *,
+    booking: date,
+    amount_eur: str,
+    direction: str,
+    counterparty: str,
+) -> None:
+    """Inserta una fila con el signo tal cual está guardado, sin normalizarlo."""
+    session.add(
+        BankTransaction(
+            account_id=_account(session).id,
+            provider="revolut",
+            booking_date=booking,
+            description=counterparty,
+            counterparty_name=counterparty,
+            amount_eur=Decimal(amount_eur),
+            currency="EUR",
+            status="completed",
+            direction=direction,
+            fingerprint=f"test-signo-{next(_SEQUENCE)}",
+        )
+    )
+    session.flush()
+
+
 def _movimientos_mixtos(session: Session) -> None:
     """Dos contrapartes en dos meses: entradas 110.10, salidas 110.25."""
     _movimiento(session, booking=date(2026, 1, 10), amount="100.10", counterparty="Alpha")
@@ -298,3 +324,54 @@ def test_resumen_no_registra_datos_personales(settings: Settings, session: Sessi
         service.summary(BankTransactionFilter(date_from=date(2026, 2, 1), date_to=date(2026, 1, 1)))
     assert "Alpha" not in error.value.message and "Beta" not in error.value.message
     assert "110" not in error.value.message
+
+
+def test_resumen_inmune_al_signo_guardado(settings: Settings, session: Session) -> None:
+    # Escenario 2 y CB-06: la fila AIS con +3,76 y la histórica del CSV con -3,76 suman igual.
+    _movimiento_guardado(
+        session,
+        booking=date(2026, 6, 1),
+        amount_eur="3.76",
+        direction="outgoing",
+        counterparty="Ejemplo",
+    )
+    resumen = BankSyncService(session, settings).summary()
+    assert resumen["outgoing"] == Decimal("3.76")
+    assert resumen["incoming"] == Decimal("0.00")
+    assert resumen["net"] == Decimal("-3.76")
+
+    _movimiento_guardado(
+        session,
+        booking=date(2026, 6, 2),
+        amount_eur="-3.76",
+        direction="outgoing",
+        counterparty="Ejemplo",
+    )
+    resumen = BankSyncService(session, settings).summary()
+    assert resumen["outgoing"] == Decimal("7.52")
+    assert resumen["net"] == Decimal("-7.52")
+    assert resumen["by_counterparty"][0]["outgoing"] == Decimal("7.52")
+
+
+def test_resumen_con_salida_guardada_en_positivo_y_entrada(
+    settings: Settings, session: Session
+) -> None:
+    _movimiento_guardado(
+        session,
+        booking=date(2026, 6, 3),
+        amount_eur="10.01",
+        direction="incoming",
+        counterparty="Ana",
+    )
+    _movimiento_guardado(
+        session,
+        booking=date(2026, 6, 4),
+        amount_eur="3.76",
+        direction="outgoing",
+        counterparty="Ana",
+    )
+    resumen = BankSyncService(session, settings).summary()
+    assert resumen["incoming"] == Decimal("10.01")
+    assert resumen["outgoing"] == Decimal("3.76")
+    assert resumen["net"] == Decimal("6.25")
+    assert all(isinstance(resumen[k], Decimal) for k in ("incoming", "outgoing", "net"))
