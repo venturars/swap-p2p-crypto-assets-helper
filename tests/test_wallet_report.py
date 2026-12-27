@@ -709,15 +709,17 @@ _HASH_BASE = "0x" + "ab" * 32
 _HASH_POLYGON = "0x" + "cd" * 32
 
 
-def test_explorer_tx_url_solo_para_redes_y_hash_validos() -> None:
-    """RF-03: la URL sale de NETWORKS y solo para hash hexadecimal de 32 bytes."""
-    assert explorer_tx_url(CHAIN_BASE, _HASH_BASE) == f"https://basescan.org/tx/{_HASH_BASE}"
-    assert explorer_tx_url(CHAIN_POLYGON, _HASH_POLYGON) == (
+def test_explorer_tx_url_solo_para_redes_y_hash_validos(session: Session) -> None:
+    """RF-03: la URL sale del catálogo y solo para hash hexadecimal de 32 bytes."""
+    assert (
+        explorer_tx_url(session, CHAIN_BASE, _HASH_BASE) == f"https://basescan.org/tx/{_HASH_BASE}"
+    )
+    assert explorer_tx_url(session, CHAIN_POLYGON, _HASH_POLYGON) == (
         f"https://polygonscan.com/tx/{_HASH_POLYGON}"
     )
-    assert explorer_tx_url(CHAIN_ETH, _HASH_BASE) is None
-    assert explorer_tx_url(CHAIN_BASE, None) is None
-    assert explorer_tx_url(CHAIN_BASE, '0x"><script>alert(1)</script>') is None
+    assert explorer_tx_url(session, CHAIN_ETH, _HASH_BASE) is None
+    assert explorer_tx_url(session, CHAIN_BASE, None) is None
+    assert explorer_tx_url(session, CHAIN_BASE, '0x"><script>alert(1)</script>') is None
 
 
 def test_lista_entrega_url_del_scanner_por_red(session: Session, settings: Settings) -> None:

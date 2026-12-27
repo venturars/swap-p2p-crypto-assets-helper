@@ -12,13 +12,12 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError as SaIntegrityError
 from sqlalchemy.orm import Session
 from web3 import Web3
 
 from crypto_manager.blockchain import rpc as rpc_module
-from crypto_manager.blockchain.networks import contracts_for_chain
 from crypto_manager.blockchain.sync import ensure_chain_token, wallet_sync_target
 from crypto_manager.models import (
     AuditLog,
@@ -30,6 +29,7 @@ from crypto_manager.models import (
     WalletToken,
 )
 from crypto_manager.models.types import as_utc
+from crypto_manager.operations.catalog import CatalogService
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import WalletCreate, WalletEdit
 from crypto_manager.operations.schemas import WalletToken as WalletTokenIn
@@ -42,8 +42,8 @@ ETH = 1
 WALLET_A = "0x1111111111111111111111111111111111111111"
 MIXED_A = "0xAbCdEf0123456789aBcDeF0123456789ABCDEF01"
 WALLET_B = "0x3333333333333333333333333333333333333333"
-CONTRACT_BASE = next(a for a in contracts_for_chain(BASE))
-CONTRACT_POLYGON = next(a for a in contracts_for_chain(POLYGON))
+CONTRACT_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+CONTRACT_POLYGON = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
 UNKNOWN_CONTRACT = "0x" + "e" * 40
 
 
@@ -245,7 +245,7 @@ def test_alias_de_128_caracteres_se_acepta_recortado(session: Session) -> None:
 
 
 def test_alta_sin_redes_o_con_red_no_soportada(session: Session) -> None:
-    """CB-04: sin redes se rechaza; una red fuera de NETWORKS, con su código propio."""
+    """CB-04: sin redes se rechaza; una red fuera del catálogo, con su código propio."""
     service = WalletRegistryService(session)
 
     with pytest.raises(DomainError) as sin_redes:
@@ -277,7 +277,7 @@ def test_alta_rechaza_token_fuera_de_red_o_de_catalogo(session: Session) -> None
 
 
 def test_list_catalog_no_crea_filas_y_solo_muestra_redes_soportadas(session: Session) -> None:
-    """RF-05: el catálogo sale de NETWORKS y VERIFIED_CONTRACTS, sin crear tokens ni activos."""
+    """RF-05: el catálogo sale del catálogo sembrado, sin crear tokens ni activos."""
     antes = len(session.scalars(select(Token)).all())
 
     catalogo = WalletRegistryService(session).list_catalog()
@@ -803,3 +803,20 @@ def test_direccion_existente_no_se_duplica_ni_reactiva(session: Session, setting
     assert len(filas) == 1
     assert filas[0].is_active is False
     assert filas[0].alias == "Original"
+
+
+# --- Catálogo: token dado de baja (escenario 9) ----------------------------------------------
+
+
+def test_token_inactivo_no_admite_altas_de_cartera(session: Session) -> None:
+    """Escenario 9: un USDC de Base dado de baja rechaza el alta de la cartera, sin filas."""
+    CatalogService(session).deactivate_token(BASE, CONTRACT_BASE, reason="prueba")
+    session.commit()
+    antes = session.scalar(select(func.count()).select_from(Wallet))
+
+    service = WalletRegistryService(session)
+    with pytest.raises(DomainError) as exc:
+        _alta(service, tokens=[_token_in(BASE, CONTRACT_BASE)])
+
+    assert exc.value.code == "TOKEN_NO_REGISTRADO"
+    assert session.scalar(select(func.count()).select_from(Wallet)) == antes

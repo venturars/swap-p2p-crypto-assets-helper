@@ -12,7 +12,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from crypto_manager.blockchain.networks import NETWORKS
 from crypto_manager.config.constants import DISPLAY_TZ, USD_RATES_ACCEPTED
 from crypto_manager.models import (
     Asset,
@@ -33,6 +32,7 @@ from crypto_manager.operations.schemas import (
     OperationUpdate,
     WalletTransactionFilter,
 )
+from crypto_manager.repositories import catalog
 from crypto_manager.repositories.audit import record_audit
 
 
@@ -54,16 +54,21 @@ def _required(session: Session, model: type[Any], entity_id: Any) -> Any:
 _TX_HASH_PATTERN = re.compile(r"0x[0-9a-fA-F]{64}")
 
 
-def network_name(chain_id: int) -> str:
-    """Nombre de red de NETWORKS, o el chain_id si la red no está soportada."""
-    return NETWORKS[chain_id].name if chain_id in NETWORKS else str(chain_id)
+def network_name(session: Session, chain_id: int) -> str:
+    """Nombre de la red en el catálogo, incluidas las dadas de baja; el chain_id si no existe."""
+    row = catalog.get_network(session, chain_id)
+    return row.name if row is not None else str(chain_id)
 
 
-def explorer_tx_url(chain_id: int, tx_hash: str | None) -> str | None:
-    """URL del scanner de la red para un hash de transacción, o None si no hay red o hash válido."""
-    if chain_id not in NETWORKS or not tx_hash or not _TX_HASH_PATTERN.fullmatch(tx_hash):
+def explorer_tx_url(session: Session, chain_id: int, tx_hash: str | None) -> str | None:
+    """URL del explorador del catálogo para un hash, o None si no hay red o hash válido.
+
+    Usa también las redes dadas de baja, para que el histórico conserve su enlace.
+    """
+    row = catalog.get_network(session, chain_id)
+    if row is None or not tx_hash or not _TX_HASH_PATTERN.fullmatch(tx_hash):
         return None
-    return f"{NETWORKS[chain_id].explorer}/tx/{tx_hash}"
+    return f"{row.explorer_url.rstrip('/')}/tx/{tx_hash}"
 
 
 class OperationService:
@@ -402,7 +407,7 @@ class WalletService:
         """Redes distintas de las carteras activas, ordenadas por chain_id.
 
         Las redes salen de ``wallet_networks``; una cartera dada de baja no cuenta.
-        No filtra por ``NETWORKS``: quien sincroniza o resume comprueba el catálogo.
+        No filtra por el catálogo: quien sincroniza o resume comprueba si la red está activa.
         """
         return list(
             self.session.scalars(
@@ -421,26 +426,48 @@ class WalletService:
         bloque) salen como ``DomainError`` de validación. Un fallo del RPC queda registrado
         en ``sync_history`` y se devuelve con ``status = failed``.
         """
-        from crypto_manager.blockchain.networks import get_network
+        from crypto_manager.blockchain.networks import network_config_from_row
         from crypto_manager.blockchain.rpc import RpcClient
         from crypto_manager.blockchain.sync import sync_chain as run_sync
         from crypto_manager.config.logging import redact_text
-        from crypto_manager.config.settings import get_settings
+        from crypto_manager.config.settings import get_settings, rpc_url_for
 
         settings = self.settings or get_settings()
+        row = catalog.get_network(self.session, chain_id)
+        if row is None:
+            raise DomainError(
+                f"Red no soportada: chain_id={chain_id}", code="SINCRONIZACION_NO_VALIDA"
+            )
+        if not row.activo:
+            # Una red dada de baja se omite sin error ni entrada en sync_history (RF-10).
+            return {
+                "chain_id": chain_id,
+                "network": row.name,
+                "status": "omitted",
+                "start_block": None,
+                "end_block": None,
+                "records_inserted": 0,
+                "records_skipped": 0,
+                "error_summary": None,
+            }
+        network = network_config_from_row(
+            chain_id=row.chain_id,
+            name=row.name,
+            rpc_env_var=row.rpc_env_var,
+            explorer_url=row.explorer_url,
+            poa=row.poa,
+        )
         try:
-            network = get_network(chain_id)
-            rpc_url = getattr(settings, network.rpc_env_var.lower())
             rpc = RpcClient(
                 network=network,
-                rpc_url=rpc_url,
+                rpc_url=rpc_url_for(network.rpc_env_var, settings) or "",
                 max_block_range=settings.rpc_max_block_range,
             )
             result = run_sync(
                 self.session,
                 settings,
                 rpc,
-                chain_id,
+                network,
                 on_batch_committed=self.session.commit,
             )
         except ValueError as exc:
@@ -482,7 +509,7 @@ class WalletService:
             except DomainError as exc:
                 outcome = {
                     "chain_id": red,
-                    "network": network_name(red),
+                    "network": network_name(self.session, red),
                     "status": "failed",
                     "start_block": None,
                     "end_block": None,
@@ -501,15 +528,14 @@ class WalletService:
         inicial desde esa fecha y reanuda desde ahí sin borrar filas de ``blockchain_transactions``
         ni historial previo. Si no se indica ``start_date``, usa ``CHAIN_SYNC_START_DATE``.
         """
-        from crypto_manager.blockchain.networks import get_network
-        from crypto_manager.config.logging import redact_text
         from crypto_manager.config.settings import get_settings
         from crypto_manager.models.types import utcnow
 
-        try:
-            network = get_network(chain_id)
-        except ValueError as exc:
-            raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
+        row = catalog.get_network(self.session, chain_id)
+        if row is None:
+            raise DomainError(
+                f"Red no soportada: chain_id={chain_id}", code="SINCRONIZACION_NO_VALIDA"
+            )
         settings = self.settings or get_settings()
         fecha = start_date or settings.sync_start_date()
         if not isinstance(fecha, date):
@@ -519,7 +545,7 @@ class WalletService:
             SyncHistory(
                 source_type="blockchain",
                 provider="json-rpc",
-                target=network.name,
+                target=row.name,
                 start_block=None,
                 status="completed",
                 checkpoint={"start_date": fecha.isoformat(), "reset": True},
@@ -530,7 +556,7 @@ class WalletService:
         self.session.commit()
         return {
             "chain_id": chain_id,
-            "network": network.name,
+            "network": row.name,
             "status": "reset",
             "start_date": fecha.isoformat(),
         }
@@ -554,7 +580,6 @@ class WalletService:
         Las direcciones de contraparte solo salen a la aplicación local para mostrarlas; no se
         incluye ``raw_payload``.
         """
-        from crypto_manager.blockchain.networks import NETWORKS
         from crypto_manager.config.settings import get_settings
 
         settings = self.settings or get_settings()
@@ -565,7 +590,7 @@ class WalletService:
         wallet_rows = [
             {
                 "label": wallet.alias,
-                "network": network_name(network.chain_id),
+                "network": network_name(self.session, network.chain_id),
                 "chain_id": network.chain_id,
                 "address": wallet.display_address,
             }
@@ -576,9 +601,9 @@ class WalletService:
 
         sync_rows: list[dict[str, Any]] = []
         for chain_id in self.active_chain_ids():
-            if chain_id not in NETWORKS:
+            if catalog.get_network(self.session, chain_id) is None:
                 continue
-            name = network_name(chain_id)
+            name = network_name(self.session, chain_id)
             last = self._last_sync_row(name)
             checkpoint = (
                 last.checkpoint if last is not None and isinstance(last.checkpoint, dict) else {}
@@ -608,7 +633,7 @@ class WalletService:
             {
                 "asset": code,
                 "chain_id": chain_id,
-                "network": network_name(chain_id),
+                "network": network_name(self.session, chain_id),
                 "amount": amount,
             }
             for code, info in crypto_balances.items()
@@ -625,7 +650,7 @@ class WalletService:
         movement_rows = [
             {
                 "date": settings.display_dt(tx.block_timestamp),
-                "network": network_name(tx.chain_id),
+                "network": network_name(self.session, tx.chain_id),
                 "wallet": tx.wallet.alias,
                 "direction": tx.direction,
                 "amount": tx.amount,
@@ -661,7 +686,7 @@ class WalletService:
                 "id": wallet.id,
                 "alias": wallet.alias,
                 "networks": [
-                    network_name(network.chain_id)
+                    network_name(self.session, network.chain_id)
                     for network in sorted(wallet.networks, key=lambda n: n.chain_id)
                 ],
                 "display_address": wallet.display_address,
@@ -741,13 +766,13 @@ class WalletService:
                     "direction": "enviada" if enviada else "recibida",
                     "kind": kind,
                     "chain_id": tx.chain_id,
-                    "network": network_name(tx.chain_id),
+                    "network": network_name(self.session, tx.chain_id),
                     "asset": code,
                     "amount": amount,
                     "usd_value": _usd_value(code, amount),
                     "occurred_at": occurred_at,
                     "tx_hash": tx.tx_hash,
-                    "explorer_tx_url": explorer_tx_url(tx.chain_id, tx.tx_hash),
+                    "explorer_tx_url": explorer_tx_url(self.session, tx.chain_id, tx.tx_hash),
                     "from_address": tx.from_address,
                     "to_address": tx.to_address,
                     "_ts": as_utc(tx.block_timestamp),
@@ -797,7 +822,7 @@ class WalletService:
             by_network.append(
                 {
                     "chain_id": chain_id,
-                    "network": network_name(chain_id),
+                    "network": network_name(self.session, chain_id),
                     "assets": assets,
                     "usd_total": _usd_total(assets),
                 }
@@ -805,10 +830,10 @@ class WalletService:
 
         last_syncs = []
         for network in sorted(wallet.networks, key=lambda n: n.chain_id):
-            last = self._last_sync_row(network_name(network.chain_id))
+            last = self._last_sync_row(network_name(self.session, network.chain_id))
             last_syncs.append(
                 {
-                    "network": network_name(network.chain_id),
+                    "network": network_name(self.session, network.chain_id),
                     "chain_id": network.chain_id,
                     "status": last.status if last is not None else "not_run",
                     "end_block": last.end_block if last is not None else None,
@@ -827,7 +852,7 @@ class WalletService:
                 "id": wallet.id,
                 "alias": wallet.alias,
                 "networks": [
-                    network_name(network.chain_id)
+                    network_name(self.session, network.chain_id)
                     for network in sorted(wallet.networks, key=lambda n: n.chain_id)
                 ],
                 "display_address": wallet.display_address,

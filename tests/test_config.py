@@ -9,15 +9,17 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy.orm import Session
 
 from crypto_manager.blockchain.networks import EXCLUDED_CONTRACTS, validate_contract
-from crypto_manager.config.constants import (
-    CHAIN_BASE,
-    CHAIN_POLYGON,
-    VERIFIED_CONTRACTS,
-)
+from crypto_manager.config import constants
+from crypto_manager.config.constants import CHAIN_BASE, CHAIN_POLYGON
 from crypto_manager.config.logging import RedactingFilter, redact_text
 from crypto_manager.config.settings import Settings, get_settings
+from crypto_manager.models import CatalogToken
+from crypto_manager.repositories import catalog
+
+USDC_BASE_ADDRESS = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_ENV_VARS = (
@@ -109,21 +111,29 @@ def test_display_dt_convierte_utc_a_europe_madrid(settings: Settings) -> None:
     assert get_settings().display_timezone == "Europe/Madrid"
 
 
-def test_constantas_de_red_y_contratos_verificados() -> None:
-    from crypto_manager.blockchain.networks import contracts_for_chain, get_network
-
+def test_constantes_de_red_y_catalogo_sembrado(session: Session) -> None:
+    """El catálogo sembrado sustituye a NETWORKS y VERIFIED_CONTRACTS como fuente."""
     assert CHAIN_BASE == 8453
     assert CHAIN_POLYGON == 137
-    assert VERIFIED_CONTRACTS == {
-        (CHAIN_BASE, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"): "USDC_BASE",
-        (CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"): "USDC_POLYGON",
-    }
-    assert get_network(CHAIN_BASE).name == "base"
-    assert contracts_for_chain(CHAIN_BASE) == {
-        "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": "USDC_BASE"
-    }
-    with pytest.raises(ValueError, match="Red no soportada"):
-        get_network(1)
+    assert not hasattr(constants, "VERIFIED_CONTRACTS")
+    assert catalog.get_network(session, CHAIN_BASE).name == "base"
+    assert catalog.get_network(session, 1) is None
+    tokens = catalog.list_tokens(session, chain_id=CHAIN_BASE)
+    assert [(t.contract_address, t.asset_code) for t in tokens] == [
+        (USDC_BASE_ADDRESS, "USDC_BASE")
+    ]
+
+
+def _fila_usdc_base(activo: bool = True) -> CatalogToken:
+    """Fila del catálogo tal como la deja la migración; no se añade a ninguna sesión."""
+    return CatalogToken(
+        chain_id=CHAIN_BASE,
+        contract_address=USDC_BASE_ADDRESS,
+        symbol="USDC",
+        decimals=6,
+        asset_code="USDC_BASE",
+        activo=activo,
+    )
 
 
 @pytest.mark.parametrize(
@@ -137,12 +147,19 @@ def test_constantas_de_red_y_contratos_verificados() -> None:
 )
 def test_valida_contrato_rechaza_no_registrados(chain_id: int, rejected: str) -> None:
     with pytest.raises(ValueError):
-        validate_contract(chain_id, rejected)
+        validate_contract(None, chain_id, rejected)
+
+
+def test_valida_contrato_rechaza_fila_dada_de_baja() -> None:
+    with pytest.raises(ValueError, match="no está registrado"):
+        validate_contract(_fila_usdc_base(activo=False), CHAIN_BASE, USDC_BASE_ADDRESS)
 
 
 def test_valida_contrato_acepta_checksum_sin_distinguir_mayusculas() -> None:
-    checksum = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
-    assert validate_contract(CHAIN_BASE, checksum.lower()) == ("USDC_BASE", checksum)
+    assert validate_contract(_fila_usdc_base(), CHAIN_BASE, USDC_BASE_ADDRESS.lower()) == (
+        "USDC_BASE",
+        USDC_BASE_ADDRESS,
+    )
 
 
 def test_redacting_filter_oculta_tokens_y_secretos_en_log() -> None:
@@ -164,13 +181,16 @@ def test_redacting_filter_oculta_tokens_y_secretos_en_log() -> None:
     assert redact_text("password=supersecret") == "password=***"
 
 
-def test_despliegues_en_cadenas_distintas_son_activos_diferentes() -> None:
-    from crypto_manager.blockchain.networks import validate_contract
+def test_despliegues_en_cadenas_distintas_son_activos_diferentes(session: Session) -> None:
     from crypto_manager.config.constants import ASSET_USDC_BASE, ASSET_USDC_POLYGON
 
-    base_asset, _ = validate_contract(CHAIN_BASE, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")
+    base = catalog.get_token(session, CHAIN_BASE, USDC_BASE_ADDRESS)
+    polygon = catalog.get_token(
+        session, CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
+    )
+    base_asset, _ = validate_contract(base, CHAIN_BASE, USDC_BASE_ADDRESS)
     polygon_asset, _ = validate_contract(
-        CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
+        polygon, CHAIN_POLYGON, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
     )
     assert base_asset == ASSET_USDC_BASE
     assert polygon_asset == ASSET_USDC_POLYGON

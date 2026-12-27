@@ -18,7 +18,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_blockchain_sync import (
     BASE,
+    CONTRACT_BY_CHAIN,
     EXTERNAL,
+    NETWORK_BY_CHAIN,
     SECRET_URL,
     START,
     WALLET_A,
@@ -30,7 +32,6 @@ from test_blockchain_sync import (
 from web3.exceptions import Web3RPCError
 
 from crypto_manager.blockchain import rpc as rpc_module
-from crypto_manager.blockchain.networks import NETWORKS, contracts_for_chain, get_network
 from crypto_manager.blockchain.rpc import RetryPolicy, RpcClient, _is_retryable
 from crypto_manager.blockchain.sync import (
     _resume_block,
@@ -68,8 +69,8 @@ def _wallet(session: Session, address: str, *, chain_id: int = BASE, own: bool =
     session.add(wallet)
     session.flush()
     session.add(WalletNetwork(wallet_id=wallet.id, chain_id=chain_id))
-    if chain_id in NETWORKS:
-        contract = next(iter(contracts_for_chain(chain_id)))
+    if chain_id in NETWORK_BY_CHAIN:
+        contract = CONTRACT_BY_CHAIN[chain_id]
         token = ensure_chain_token(session, chain_id, contract)
         session.add(WalletToken(wallet_id=wallet.id, token_id=token.id))
     session.flush()
@@ -331,7 +332,7 @@ def test_rpc_client_conserva_la_causa_al_agotar_reintentos() -> None:
         eth = FallingEth()
 
     rpc = RpcClient(
-        network=get_network(BASE),
+        network=NETWORK_BY_CHAIN[BASE],
         rpc_url=SECRET_URL,
         retry_policy=RetryPolicy(max_attempts=1),
     )

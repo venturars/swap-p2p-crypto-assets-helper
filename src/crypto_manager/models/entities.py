@@ -323,6 +323,53 @@ class WalletToken(Base):
     token: Mapped[Token] = relationship()
 
 
+class CatalogNetwork(Base):
+    """Red del catálogo: datos públicos de la red, sin URL de RPC (solo el nombre de variable)."""
+
+    __tablename__ = "catalog_networks"
+    __table_args__ = (
+        UniqueConstraint("chain_id", name="uq_catalog_networks_chain_id"),
+        UniqueConstraint("name", name="uq_catalog_networks_name"),
+        CheckConstraint("chain_id > 0", name="chain_id_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chain_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(32), nullable=False)
+    explorer_url: Mapped[str] = mapped_column(String(255), nullable=False)
+    poa: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    rpc_env_var: Mapped[str] = mapped_column(String(64), nullable=False)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class CatalogToken(Base):
+    """Token del catálogo: contrato ERC-20 aceptado en una red del catálogo."""
+
+    __tablename__ = "catalog_tokens"
+    __table_args__ = (
+        UniqueConstraint("chain_id", "contract_address", name="uq_catalog_tokens_chain_contract"),
+        UniqueConstraint("asset_code", name="uq_catalog_tokens_asset_code"),
+        CheckConstraint("chain_id > 0", name="chain_id_positive"),
+        CheckConstraint("decimals >= 0", name="decimals_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chain_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_networks.chain_id"), nullable=False, index=True
+    )
+    contract_address: Mapped[str] = mapped_column(String(42), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    decimals: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
 class BlockchainTransaction(Base):
     __tablename__ = "blockchain_transactions"
     __table_args__ = (

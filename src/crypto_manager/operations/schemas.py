@@ -7,7 +7,15 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    field_validator,
+)
 
 from crypto_manager.models.types import as_utc
 
@@ -294,3 +302,27 @@ class WalletEdit(BaseModel):
     alias: StrictStr
     chain_ids: list[StrictInt]
     tokens: list[WalletToken] = Field(default_factory=list)
+
+
+class NetworkCreate(BaseModel):
+    """Alta de red del catálogo: solo tipos; las reglas las valida ``CatalogService``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    chain_id: StrictInt
+    name: StrictStr
+    explorer_url: StrictStr
+    poa: StrictBool = False
+    rpc_env_var: StrictStr
+
+
+class TokenCreate(BaseModel):
+    """Alta de token del catálogo: solo tipos; las reglas las valida ``CatalogService``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    chain_id: StrictInt
+    contract_address: StrictStr
+    symbol: StrictStr
+    decimals: StrictInt
+    asset_code: StrictStr

@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from crypto_manager.blockchain.networks import contracts_for_chain
+from crypto_manager.blockchain.networks import NetworkConfig
 from crypto_manager.blockchain.sync import ensure_chain_token
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import AuditLog, Document, Operation, Wallet, WalletNetwork, WalletToken
@@ -31,6 +31,28 @@ EXPECTED_TITLES = [
     "Fiscalidad",
     "Documentos",
 ]
+
+
+CONTRACT_BY_CHAIN = {
+    8453: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    137: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+}
+NETWORK_BY_CHAIN = {
+    8453: NetworkConfig(
+        chain_id=8453,
+        name="base",
+        rpc_env_var="BASE_RPC_URL",
+        explorer="https://basescan.org",
+        poa=False,
+    ),
+    137: NetworkConfig(
+        chain_id=137,
+        name="polygon",
+        rpc_env_var="POLYGON_RPC_URL",
+        explorer="https://polygonscan.com",
+        poa=True,
+    ),
+}
 
 
 def _walk(widget: widgets.Widget) -> Iterator[widgets.Widget]:
@@ -94,7 +116,7 @@ def _carteras_activas(
         session.add(wallet)
         session.flush()
         for chain in chains:
-            token = ensure_chain_token(session, chain, next(iter(contracts_for_chain(chain))))
+            token = ensure_chain_token(session, chain, CONTRACT_BY_CHAIN[chain])
             session.add(WalletToken(wallet_id=wallet.id, token_id=token.id))
     session.commit()
 
@@ -114,11 +136,10 @@ def test_build_dashboard_no_crea_carteras(settings: Settings, session: Session) 
 def test_build_dashboard_con_activos_sincronizados_no_falla(
     settings: Settings, session: Session
 ) -> None:
-    from crypto_manager.blockchain.networks import contracts_for_chain
     from crypto_manager.blockchain.sync import ensure_chain_token
 
-    ensure_chain_token(session, 8453, next(iter(contracts_for_chain(8453))))
-    ensure_chain_token(session, 137, next(iter(contracts_for_chain(137))))
+    ensure_chain_token(session, 8453, CONTRACT_BY_CHAIN[8453])
+    ensure_chain_token(session, 137, CONTRACT_BY_CHAIN[137])
     session.commit()
 
     tab = build_dashboard(settings)
@@ -247,7 +268,7 @@ def test_pestana_wallets_muestra_movimientos_sincronizados(
     assert "Sin movimientos sincronizados" in html_vacio
     assert WALLET_A in html_vacio.lower()
 
-    sync_chain(session, cfg, _FakeRpc(), 8453)  # type: ignore[arg-type]
+    sync_chain(session, cfg, _FakeRpc(), NETWORK_BY_CHAIN[8453])  # type: ignore[arg-type]
     session.commit()
 
     tab.refresh()

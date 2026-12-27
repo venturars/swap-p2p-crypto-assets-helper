@@ -20,6 +20,8 @@ El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab y abre el cu
 
 Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`.
 
+El cuaderno `catalog.ipynb` da de alta, edita y da de baja redes y tokens. Una red nueva necesita en `.env` la variable de su RPC (la que indica el catálogo, con el formato `<NOMBRE>_RPC_URL`); la URL no se guarda en la base. La prueba del RPC solo lee `eth_chainId` y no escribe datos. La baja es lógica: la red o el token deja de usarse en altas y sincronizaciones, pero el histórico se conserva.
+
 ## Configuración en `.env`
 
 | Variable                                                                               | Uso                                                                                                                                                                                  |
@@ -29,7 +31,7 @@ Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base S
 | `DEFAULT_COMMISSION_PCT`                                                               | Comisión global por defecto (`0.025` = 2,5 %), sustituible por operación.                                                                                                            |
 | `FX_API_BASE_URL`, `FX_RATE_SOURCE`, `FX_RATE_PROVIDER`                                | Tipos EUR/USD de Frankfurter/BCE, gratuitos y sin clave; se cachean en `exchange_rates`.                                                                                             |
 | `CHAIN_SYNC_START_DATE`                                                                | Fecha de inicio de la sincronización on-chain en formato `AAAA-MM-DD`. Sin valor por defecto: si falta o está mal formada, la sincronización no se ejecuta y se informa al lanzarla. |
-| `BASE_RPC_URL`, `POLYGON_RPC_URL`                                                      | Endpoints RPC de solo lectura de Base y Polygon PoS; se pueden cambiar por otro público o por un nodo local.                                                                         |
+| `BASE_RPC_URL`, `POLYGON_RPC_URL`                                                      | Endpoints RPC de solo lectura de Base y Polygon PoS; se pueden cambiar por otro público o por un nodo local. Cualquier red del catálogo lee su URL de la variable que indica su entrada. |
 | `RPC_MAX_BLOCK_RANGE`                                                                  | Lotes máximos de `eth_getLogs`; el cliente reduce el rango si el proveedor anuncia un tope menor.                                                                               |
 | `ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY_PATH`, `ENABLEBANKING_REDIRECT_URL` | Lectura AIS autónoma de Revolut (opcional; ver abajo). La clave RSA queda fuera del repositorio.                                                                                     |
 | `TAX_REPURCHASE_RULE`                                                                  | `allow_loss` (por defecto) o `defer_loss`; política fiscal de recompra con pérdidas.                                                                                                 |
@@ -51,8 +53,8 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 450 tests
-uv run alembic upgrade head    # 5 migraciones sobre base limpia
+uv run pytest                  # 478 tests
+uv run alembic upgrade head    # 6 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```
 
@@ -61,7 +63,7 @@ uv run alembic check           # esquema igual a los modelos
 - [docs/CONSTITUTION.md](docs/CONSTITUTION.md) — objetivo, alcance, principios y datos personales.
 - [AGENTS.md](AGENTS.md) — mapa de documentos y comandos para quien trabaja en el repositorio.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — capas, invariantes, flujos y verificación de fronteras.
-- [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación, 19 tablas, 5 migraciones y finalidad de datos personales.
+- [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación, 21 tablas, 6 migraciones y finalidad de datos personales.
 - [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) — fases 1 a 6, criterios de aceptación y tests.
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.

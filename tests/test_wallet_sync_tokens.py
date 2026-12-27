@@ -17,6 +17,7 @@ from test_blockchain_sync import (
     BASE,
     CONTRACT,
     EXTERNAL,
+    NETWORK_BY_CHAIN,
     WALLET_A,
     WALLET_B,
     FakeRpc,
@@ -30,6 +31,7 @@ from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
     Asset,
     BlockchainTransaction,
+    CatalogToken,
     SyncHistory,
     Token,
     Wallet,
@@ -106,6 +108,17 @@ def _otro_token(session: Session) -> Token:
         is_native_issuance=False,
     )
     session.add(token)
+    # Solo cuentan los tokens activos del catálogo: el segundo token también debe estar en él.
+    session.add(
+        CatalogToken(
+            chain_id=BASE,
+            contract_address=OTHER_CONTRACT,
+            symbol="OTR",
+            decimals=6,
+            asset_code="OTRO_BASE",
+            activo=True,
+        )
+    )
     session.flush()
     return token
 
@@ -130,7 +143,7 @@ def test_sync_chain_solo_lee_tokens_seguidos(settings: Settings, session: Sessio
     session.flush()
     rpc = RecordingRpc(latest=100, max_block_range=100)
 
-    result = sync_chain(session, _cfg_sync(settings), rpc, BASE)  # type: ignore[arg-type]
+    result = sync_chain(session, _cfg_sync(settings), rpc, NETWORK_BY_CHAIN[BASE])  # type: ignore[arg-type]
 
     assert result.status == "completed"
     assert set(rpc.addresses) == {CONTRACT.lower()}
@@ -151,7 +164,10 @@ def test_sync_chain_no_guarda_movimientos_de_carteras_que_no_siguen_el_token(
     ]
 
     result = sync_chain(
-        session, _cfg_sync(settings), RecordingRpc(logs, latest=100, max_block_range=100), BASE
+        session,
+        _cfg_sync(settings),
+        RecordingRpc(logs, latest=100, max_block_range=100),
+        NETWORK_BY_CHAIN[BASE],
     )  # type: ignore[arg-type]
 
     assert result.status == "completed"
@@ -171,7 +187,12 @@ def test_sync_chain_actualiza_punto_de_control_de_la_red(
     usdc = _usdc(session)
     _wallet(session, WALLET_A, token=usdc)
 
-    sync_chain(session, _cfg_sync(settings), RecordingRpc(latest=100, max_block_range=100), BASE)  # type: ignore[arg-type]
+    sync_chain(
+        session,
+        _cfg_sync(settings),
+        RecordingRpc(latest=100, max_block_range=100),
+        NETWORK_BY_CHAIN[BASE],
+    )  # type: ignore[arg-type]
 
     (fila,) = session.scalars(select(SyncHistory).where(SyncHistory.target == "base")).all()
     assert fila.status == "completed"
@@ -184,7 +205,7 @@ def test_sync_sin_tokens_seguidos_no_llama_al_rpc(settings: Settings, session: S
     _wallet(session, WALLET_A, token=None)
     rpc = RecordingRpc(latest=40, max_block_range=100)
 
-    result = sync_chain(session, _cfg_sync(settings), rpc, BASE)  # type: ignore[arg-type]
+    result = sync_chain(session, _cfg_sync(settings), rpc, NETWORK_BY_CHAIN[BASE])  # type: ignore[arg-type]
 
     assert result.status == "completed"
     assert result.records_inserted == 0
@@ -201,7 +222,10 @@ def test_sync_no_clasifica_con_carteras_dadas_de_baja(settings: Settings, sessio
     logs = [_transfer(WALLET_B, WALLET_A, 3_000_000, block=60)]
 
     sync_chain(
-        session, _cfg_sync(settings), RecordingRpc(logs, latest=100, max_block_range=100), BASE
+        session,
+        _cfg_sync(settings),
+        RecordingRpc(logs, latest=100, max_block_range=100),
+        NETWORK_BY_CHAIN[BASE],
     )  # type: ignore[arg-type]
 
     (fila,) = _rows(session)
@@ -229,13 +253,13 @@ def test_sync_chain_reanuda_con_varios_tokens(settings: Settings, session: Sessi
         session,
         _cfg_sync(settings),
         RecordingRpc(logs, latest=100, max_block_range=10, fail_from=68),
-        BASE,  # type: ignore[arg-type]
+        NETWORK_BY_CHAIN[BASE],  # type: ignore[arg-type]
     )
     assert primera.status == "failed"
     assert primera.end_block == 67
 
     sana = RecordingRpc(logs, latest=100, max_block_range=10)
-    reanudada = sync_chain(session, _cfg_sync(settings), sana, BASE)  # type: ignore[arg-type]
+    reanudada = sync_chain(session, _cfg_sync(settings), sana, NETWORK_BY_CHAIN[BASE])  # type: ignore[arg-type]
 
     assert reanudada.status == "completed"
     assert min(sana.get_logs_calls) == 68

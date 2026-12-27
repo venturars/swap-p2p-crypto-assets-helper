@@ -1,10 +1,10 @@
 # Modelo entidad-relación
 
-El esquema tiene 19 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py` y `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`), que se aplican con `uv run alembic upgrade head`. SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+El esquema tiene 21 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py`, `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`) y `src/crypto_manager/migrations/versions/a9d3e6f1c825_network_token_catalog.py` (catálogo de redes y tokens, tras `f3a8c1d5e902`), que se aplican con `uv run alembic upgrade head`. SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
 ## Diagrama Mermaid
 
-El diagrama refleja las 19 tablas tras las cinco migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `wallets`, `wallet_networks`, `wallet_tokens`, `blockchain_transactions` y `sync_history` tienen escritura desde el registro de carteras (`wallet_registry`) y la sincronización on-chain (Fase 2, implementada). Algunas tablas (`import_batches`, `bank_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 3 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
+El diagrama refleja las 21 tablas tras las seis migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `wallets`, `wallet_networks`, `wallet_tokens`, `blockchain_transactions` y `sync_history` tienen escritura desde el registro de carteras (`wallet_registry`) y la sincronización on-chain (Fase 2, implementada). `catalog_networks` y `catalog_tokens` tienen escritura desde el servicio de catálogo (`operations/catalog.py`), que usa el cuaderno `ui/catalog.ipynb`. Algunas tablas (`import_batches`, `bank_transactions`, `tax_lots`, `tax_events` y `exchange_rates`) se poblarán en las fases 3 a 5; hoy forman parte del esquema sin escritura desde la aplicación.
 
 ```mermaid
 erDiagram
@@ -33,6 +33,7 @@ erDiagram
     BLOCKCHAIN_TRANSACTIONS ||--o{ TAX_LOTS : "source_blockchain_tx_id"
     BLOCKCHAIN_TRANSACTIONS ||--o{ TAX_EVENTS : "disposal_blockchain_tx_id"
     TAX_LOTS ||--o{ TAX_EVENTS : "acquisition_lot_id"
+    CATALOG_NETWORKS ||--o{ CATALOG_TOKENS : "chain_id"
 
     ASSETS {
         int id PK
@@ -247,11 +248,33 @@ erDiagram
         string started_at
         string created_at
     }
+    CATALOG_NETWORKS {
+        int id PK
+        int chain_id UK
+        string name UK
+        string explorer_url
+        bool poa
+        string rpc_env_var
+        bool activo
+        string updated_at
+        string created_at
+    }
+    CATALOG_TOKENS {
+        int id PK
+        int chain_id FK
+        string contract_address
+        string symbol
+        int decimals
+        string asset_code UK
+        bool activo
+        string updated_at
+        string created_at
+    }
 ```
 
 ## Catálogo de tablas
 
-Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime NOT NULL` y las columnas marcadas `NOT NULL` coinciden con el esquema tras `238fe829d9b3_initial_schema.py`, `b7c4e91a2d05_generic_asset_amounts.py` y `c2f8a10b4e71_rename_native_issuance.py` y `d4e7b91c3a20_operation_commission_pct.py`.
+Salvo indicación contraria, `id INTEGER PRIMARY KEY`, `created_at UTCDateTime NOT NULL` y las columnas marcadas `NOT NULL` coinciden con el esquema tras `238fe829d9b3_initial_schema.py`, `b7c4e91a2d05_generic_asset_amounts.py` y `c2f8a10b4e71_rename_native_issuance.py`, `d4e7b91c3a20_operation_commission_pct.py`, `f3a8c1d5e902_unified_wallets.py` y `a9d3e6f1c825_network_token_catalog.py`.
 
 ### 1. `assets`
 
@@ -285,7 +308,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 - Única: `uq_tokens_chain_contract (chain_id, contract_address)`.
 - Check: `ck_tokens_decimals_non_negative (decimals >= 0)`.
 - Lo referencian `wallet_tokens` (tokens que sigue cada cartera) y `blockchain_transactions`. Sin cambios de columnas en la unificación de carteras.
-- `is_native_issuance` distingue un despliegue emitido por su emisor en esa red frente a un contrato puenteado o envuelto; permite excluir despliegues puenteados o envueltos del registro de contratos verificados.
+- `is_native_issuance` distingue un despliegue emitido por su emisor en esa red frente a un contrato puenteado o envuelto; permite excluir despliegues puenteados o envueltos del catálogo de tokens (`catalog_tokens`, sin columna equivalente en `tokens`).
 
 ### 3. `bank_accounts`
 
@@ -627,6 +650,47 @@ La tabla existe desde la migración inicial. La sincronización on-chain (Fase 2
 
 La tabla existe desde la migración inicial; su uso para lotes de importación pertenece a la fase 3 (banca).
 
+### 18. `catalog_networks`
+
+Catálogo de redes que la aplicación reconoce. Guarda datos públicos de la red y el nombre de la variable de entorno que contiene su URL RPC; la URL no se guarda en la tabla. Se crea y se siembra en la migración `a9d3e6f1c825_network_token_catalog.py` con Base (8453) y Polygon PoS (137).
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `chain_id` | `Integer` | `NOT NULL`, `UNIQUE` (`uq_catalog_networks_chain_id`) |
+| `name` | `String(32)` | `NOT NULL`, `UNIQUE` (`uq_catalog_networks_name`) |
+| `explorer_url` | `String(255)` | `NOT NULL`, esquema `https` validado por el servicio |
+| `poa` | `Boolean` | `NOT NULL`, `default=False` |
+| `rpc_env_var` | `String(64)` | `NOT NULL`, nombre de variable de entorno |
+| `activo` | `Boolean` | `NOT NULL`, `default=True` |
+| `updated_at` | `UTCDateTime` | `NOT NULL`, `onupdate=utcnow` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Check: `ck_catalog_networks_chain_id_positive (chain_id > 0)`.
+- La baja es lógica: `activo=false`. La fila no se borra y las referencias de carteras, transacciones y sincronizaciones se conservan.
+- Escritura desde `CatalogService` (`src/crypto_manager/operations/catalog.py`); cada alta, edición y baja se registra en `audit_log` con `entity_type` `catalog_network`.
+
+### 19. `catalog_tokens`
+
+Catálogo de contratos ERC-20 aceptados en una red del catálogo. Se siembra con los USDC de Base y Polygon PoS, con códigos de activo distintos (`USDC_BASE` y `USDC_POLYGON`).
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `chain_id` | `Integer` | `FK → catalog_networks.chain_id`, `NOT NULL`, indexada |
+| `contract_address` | `String(42)` | `NOT NULL`, EIP-55 normalizada por el servicio |
+| `symbol` | `String(32)` | `NOT NULL` |
+| `decimals` | `Integer` | `NOT NULL` |
+| `asset_code` | `String(32)` | `NOT NULL`, `UNIQUE` (`uq_catalog_tokens_asset_code`) |
+| `activo` | `Boolean` | `NOT NULL`, `default=True` |
+| `updated_at` | `UTCDateTime` | `NOT NULL`, `onupdate=utcnow` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Única: `uq_catalog_tokens_chain_contract (chain_id, contract_address)`.
+- Checks: `ck_catalog_tokens_chain_id_positive (chain_id > 0)` y `ck_catalog_tokens_decimals_non_negative (decimals >= 0)`.
+- No tiene relación ORM con `tokens` ni con `wallet_tokens`: el catálogo es una tabla de referencia y las filas operativas guardan los mismos valores que antes. `symbol` es el único campo editable; `decimals` y `asset_code` no cambian tras el alta.
+- La baja es lógica (`activo=false`), como en redes; un token dado de baja no admite altas de carteras ni sincronización.
+
 **Convenciones de tipo**
 
 - `UTCDateTime` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(40)`: guarda ISO-8601 UTC con sufijo `Z` (`iso_utc`) y devuelve `datetime` aware en UTC.
@@ -655,5 +719,7 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 | `bank_accounts` | `name`, `iban_last4`, `external_account_id` | Identificar la cuenta propia de Revolut en importaciones futuras sin guardar el IBAN completo. | Permanece mientras la cuenta esté activa; no hay borrado automático. |
 | `payments` | `reference`, `external_payment_id` | Relacionar pagos con movimientos de banca o efectivo y trazar su referencia externa (uso previsto de Fase 4). | Permanece mientras exista la operación vinculada; sin borrado automático. |
 | `import_batches` | `source_file`, `summary_json` | Registrar el origen y el resumen de cada lote importado (uso previsto de Fase 3). | Permanece como traza de importación; sin borrado automático. |
+| `catalog_networks` | Sin datos personales: nombre, explorador y nombre de variable de RPC de redes públicas | Describir las redes que la aplicación reconoce; la URL del RPC no se guarda aquí. | Permanece como referencia; la baja es lógica (`activo=false`) y no borra filas. |
+| `catalog_tokens` | Sin datos personales: contratos ERC-20 públicos y su código de activo | Describir los contratos aceptados por red; no identifica a ninguna persona. | Permanece como referencia; la baja es lógica (`activo=false`) y no borra filas. |
 | `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (Fase 2), sin secretos. | Permanece como traza de sincronización; sin borrado automático, salvo las filas `wallet:<id>:<chain_id>` de una cartera purgada. |
 | `blockchain_transactions` | `from_address`, `to_address`, `raw_payload` | Registrar transferencias ERC-20 de las carteras propias para la trazabilidad fiscal (Fase 2). | Permanece como traza on-chain local; los datos de contraparte no entran en exportaciones. Con la cartera bloqueada no se usa; la purga borra las de la cartera destruida. Antes de borrarlas, la purga anula las referencias fiscales a esas transacciones (`tax_lots.source_blockchain_tx_id` y `tax_events.disposal_blockchain_tx_id`, con `NULL`); las filas fiscales se conservan. |

@@ -13,7 +13,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 from web3.exceptions import Web3RPCError
 
-from crypto_manager.blockchain.networks import get_network
+from crypto_manager.blockchain.networks import NetworkConfig
 from crypto_manager.blockchain.rpc import RpcClient, is_invalid_params
 from crypto_manager.blockchain.transfers import (
     TRANSFER_TOPIC,
@@ -23,9 +23,11 @@ from crypto_manager.blockchain.transfers import (
 )
 from crypto_manager.blockchain.wallets import ensure_chain_token
 from crypto_manager.config.logging import redact_text
-from crypto_manager.config.settings import Settings
+from crypto_manager.config.settings import Settings, rpc_url_for
 from crypto_manager.models import (
     BlockchainTransaction,
+    CatalogNetwork,
+    CatalogToken,
     SyncHistory,
     Token,
     Wallet,
@@ -99,14 +101,15 @@ def _stored_start_block(session: Session, network_name: str) -> int | None:
     return None
 
 
-def resolve_start_block(session: Session, rpc: RpcClient, chain_id: int, start_date: date) -> int:
+def resolve_start_block(
+    session: Session, rpc: RpcClient, network: NetworkConfig, start_date: date
+) -> int:
     """Devuelve el primer bloque con timestamp igual o posterior a la fecha de inicio.
 
     Si la red ya tiene un ``start_block`` registrado, lo reutiliza sin consultar la cadena.
     Si no, busca por bisección sobre ``eth_getBlockByNumber``. Lanza ``ValueError`` si la
     fecha es posterior al último bloque.
     """
-    network = get_network(chain_id)
     stored = _stored_start_block(session, network.name)
     if stored is not None:
         return stored
@@ -205,10 +208,10 @@ FollowedTokens = dict[int, tuple[Token, list[Wallet]]]
 
 
 def _followed_tokens(session: Session, chain_id: int) -> FollowedTokens:
-    """Tokens de la red que siguen carteras activas, con las carteras que los siguen.
+    """Tokens activos de la red que siguen carteras activas, con las carteras que los siguen.
 
-    Solo cuentan las carteras activas con esa red. Una cartera sin tokens en la red
-    no aparece.
+    Solo cuentan las carteras activas con esa red, y solo tokens y redes activos en el
+    catálogo. Una cartera sin tokens en la red no aparece.
     """
     rows = session.execute(
         select(Wallet, Token)
@@ -218,6 +221,18 @@ def _followed_tokens(session: Session, chain_id: int) -> FollowedTokens:
         )
         .join(WalletToken, WalletToken.wallet_id == Wallet.id)
         .join(Token, WalletToken.token_id == Token.id)
+        .join(
+            CatalogToken,
+            and_(
+                CatalogToken.chain_id == Token.chain_id,
+                CatalogToken.contract_address == Token.contract_address,
+                CatalogToken.activo.is_(True),
+            ),
+        )
+        .join(
+            CatalogNetwork,
+            and_(CatalogNetwork.chain_id == Token.chain_id, CatalogNetwork.activo.is_(True)),
+        )
         .where(Wallet.is_active.is_(True), Token.chain_id == chain_id)
         .order_by(Token.id, Wallet.id)
     ).all()
@@ -515,7 +530,7 @@ def sync_chain(
     session: Session,
     settings: Settings,
     rpc: RpcClient,
-    chain_id: int,
+    network: NetworkConfig,
     on_batch_committed: Callable[[], None] | None = None,
 ) -> SyncResult:
     """Sincroniza los eventos Transfer de los tokens que siguen las carteras activas de la red.
@@ -529,14 +544,12 @@ def sync_chain(
     ``on_batch_committed`` (opcional) se llama tras cada punto de control, tras un fallo y al
     completar la ejecución, para que el llamador confirme la sesión.
     """
-    network = get_network(chain_id)
-    rpc_url = getattr(settings, network.rpc_env_var.lower())
-    if not rpc_url:
+    if not rpc_url_for(network.rpc_env_var, settings):
         raise ValueError("RPC no configurado para la red")
     start_date = settings.sync_start_date()
     date_label = _registered_start_date(session, network.name, start_date)
 
-    followed = _followed_tokens(session, chain_id)
+    followed = _followed_tokens(session, network.chain_id)
     if not followed:
         return _record_completed_without_tokens(
             session,
@@ -559,7 +572,7 @@ def sync_chain(
         )
 
     try:
-        start_block = resolve_start_block(session, rpc, chain_id, date.fromisoformat(date_label))
+        start_block = resolve_start_block(session, rpc, network, date.fromisoformat(date_label))
     except (RuntimeError, HTTPError, Web3RPCError) as exc:
         return _record_failure(
             session,

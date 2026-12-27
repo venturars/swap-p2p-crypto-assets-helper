@@ -8,7 +8,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 - `pyproject.toml` con Python `>=3.12`, dependencias y extra `dev` (`pytest`, `import-linter`), 2 contratos de `import-linter` y configuración de `pytest`; `requirements.txt` y `.env.example`.
 - `alembic.ini` en la raíz, `src/crypto_manager/migrations/env.py` y las migraciones `238fe829d9b3_initial_schema.py`, `b7c4e91a2d05_generic_asset_amounts.py` y `c2f8a10b4e71_rename_native_issuance.py` y `d4e7b91c3a20_operation_commission_pct.py` con las 17 tablas de `docs/ERD.md`, `UTCDateTime` (`String(40)` ISO-8601 UTC `Z`), `ExactDecimal(64)` para cantidades de activo sin float en SQLite, `created_at` en todas las tablas, `Numeric(20,2)` EUR y `Numeric(20,10)` tipos.
-- `src/crypto_manager/config/settings.py`, `constants.py` y `logging.py`: ajustes desde `.env`, direcciones de contratos verificados y `RedactingFilter`/`redact_text` para credenciales.
+- `src/crypto_manager/config/settings.py`, `constants.py` y `logging.py`: ajustes desde `.env`, constantes de activos y `RedactingFilter`/`redact_text` para credenciales. Las direcciones de contratos pasaron a la base en la Fase 2, en el catálogo creado por la migración `a9d3e6f1c825_network_token_catalog.py`.
 - `src/crypto_manager/models/base.py`, `types.py` y `entities.py`; `database/session.py` con `PRAGMA foreign_keys=ON`, `journal_mode=WAL` y `session_scope`; `repositories/audit.py` con `record_audit`.
 - `src/crypto_manager/operations/errors.py` (`DomainError`, `NotFoundError` y las clases previstas para fases futuras), `schemas.py` (Pydantic v2 con rechazo de `float`) y `service.py` (`create_operation`, `update_operation`, `link_bank_transaction`, `link_blockchain_transaction`, `get_operation`, `list_operations`, `add_movement`, `update_movement`, `cash_balance`, `list_movements`, `dashboard_summary`).
 - `src/crypto_manager/documents/service.py` (carga, validación, vista previa, asociación, baja confirmada, inventario), `backup/service.py` (ZIP con manifiesto y hashes), `reports/exporter.py` (CSV/XLSX con `Decimal` como texto).
@@ -30,7 +30,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 
 **Entregables reales**
 
-- Registro de `wallets` y `tokens` a partir de `VERIFIED_CONTRACTS` en `config/constants.py` (Base 8453 y Polygon 137), con `validate_contract` en `blockchain/networks.py`, que rechaza los contratos que no están en el registro. Las carteras usan el modelo unificado (`wallets`, `wallet_networks`, `wallet_tokens`; migración `f3a8c1d5e902`) y se gestionan en el cuaderno `wallet_registry`, sin siembra desde la configuración.
+- Registro de `wallets` y `tokens` a partir del catálogo de la base (Base 8453 y Polygon 137), con `validate_contract` en `blockchain/networks.py`, que rechaza los contratos que no están en el registro. El catálogo vive en `catalog_networks` y `catalog_tokens` desde la migración `a9d3e6f1c825`; lo administra el cuaderno `catalog` con alta, edición y baja lógica, y la prueba de RPC es de solo lectura. Las carteras usan el modelo unificado (`wallets`, `wallet_networks`, `wallet_tokens`; migración `f3a8c1d5e902`) y se gestionan en el cuaderno `wallet_registry`, sin siembra desde la configuración.
 - `blockchain/rpc.py` (`RpcClient`): Web3.py sobre HTTP, timeout, reintentos acotados (`RetryPolicy`), límite de llamadas (`RateLimiter`), `chain_id`, `block_number`, `block_timestamp` y `get_logs` del evento `Transfer`, sin métodos de escritura.
 - `blockchain/transfers.py`: decodificación de `Transfer` y conversión de `uint256` a `Decimal` con los decimales del token.
 - `blockchain/sync.py`: resolución del bloque de inicio a partir de `CHAIN_SYNC_START_DATE` (primer bloque igual o posterior a la fecha), lotes de bloques, escritura de `blockchain_transactions` y `sync_history` (`checkpoint` con `start_date` y `last_completed_block`, `start_block`, `end_block`), y reanudación desde el último bloque completado.
@@ -41,7 +41,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 **Criterios de aceptación**
 
 - La sincronización respeta la unicidad `(chain_id, tx_hash, log_index)`, convierte `uint256` de 6 decimales a `Decimal` y reanuda desde el último bloque completado.
-- Sin firma, sin `eth_sendRawTransaction` y sin claves privadas. Ante un fallo del RPC se registra `error_summary` saneado y la ejecución queda como fallida; el endpoint es configurable (`BASE_RPC_URL`, `POLYGON_RPC_URL`).
+- Sin firma, sin `eth_sendRawTransaction` y sin claves privadas. Ante un fallo del RPC se registra `error_summary` saneado y la ejecución queda como fallida; el endpoint es configurable (`BASE_RPC_URL`, `POLYGON_RPC_URL` o la variable que indica la entrada de cada red en el catálogo).
 
 **Límites declarados**
 

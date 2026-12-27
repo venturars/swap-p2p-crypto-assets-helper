@@ -1,21 +1,27 @@
 """Configuración de redes y cliente RPC de solo lectura."""
 
 from crypto_manager.blockchain.networks import (
-    NETWORKS,
+    EXCLUDED_CONTRACTS,
     NetworkConfig,
-    contracts_for_chain,
-    get_network,
+    network_config_from_row,
     validate_contract,
 )
-from crypto_manager.blockchain.rpc import RateLimiter, RetryPolicy, RpcClient
+from crypto_manager.blockchain.rpc import (
+    ProbeResult,
+    RateLimiter,
+    RetryPolicy,
+    RpcClient,
+    probe_endpoint,
+)
 
 __all__ = [
-    "NETWORKS",
+    "EXCLUDED_CONTRACTS",
     "NetworkConfig",
+    "ProbeResult",
     "RateLimiter",
     "RetryPolicy",
     "RpcClient",
-    "contracts_for_chain",
-    "get_network",
+    "network_config_from_row",
+    "probe_endpoint",
     "validate_contract",
 ]

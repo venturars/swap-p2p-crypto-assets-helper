@@ -18,7 +18,6 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 
-from crypto_manager.blockchain.networks import contracts_for_chain
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import Base
 
@@ -29,8 +28,8 @@ POLYGON = 137
 ADDRESS = "0xabcdef0123456789abcdef0123456789abcdef01"
 OTRA = "0x2222222222222222222222222222222222222222"
 TS = "2026-01-01T00:00:00+00:00"
-USDC_BASE = next(iter(contracts_for_chain(BASE)))
-USDC_POLYGON = next(iter(contracts_for_chain(POLYGON)))
+USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+USDC_POLYGON = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
 
 
 def _config() -> Config:
@@ -221,13 +220,22 @@ def test_migracion_no_tiene_downgrade(settings: Settings) -> None:
         command.downgrade(_config(), PREVIA)
 
 
-def test_usdc_de_la_migracion_coincide_con_el_catalogo() -> None:
-    """La copia literal del USDC de la migración coincide con VERIFIED_CONTRACTS."""
-    ruta = next((ROOT / "src/crypto_manager/migrations/versions").glob("f3a8c1d5e902_*.py"))
-    spec = importlib.util.spec_from_file_location("migracion_unificada", ruta)
-    assert spec is not None and spec.loader is not None
-    modulo = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(modulo)
+def test_usdc_de_la_migracion_coincide_con_la_siembra_del_catalogo() -> None:
+    """La copia literal del USDC de f3a8c1d5e902 coincide con la siembra de a9d3e6f1c825."""
+    carpeta = ROOT / "src/crypto_manager/migrations/versions"
 
-    for chain_id, datos in modulo.VERIFIED_USDC.items():
-        assert contracts_for_chain(chain_id)[datos["checksum"]] == datos["asset_code"]
+    def _cargar(prefijo: str) -> Any:
+        ruta = next(carpeta.glob(f"{prefijo}_*.py"))
+        spec = importlib.util.spec_from_file_location(prefijo, ruta)
+        assert spec is not None and spec.loader is not None
+        modulo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        return modulo
+
+    unificada = _cargar("f3a8c1d5e902")
+    catalogo = _cargar("a9d3e6f1c825")
+    sembrados = {fila["chain_id"]: fila for fila in catalogo.SEED_TOKENS}
+
+    for chain_id, datos in unificada.VERIFIED_USDC.items():
+        assert sembrados[chain_id]["contract_address"] == datos["checksum"]
+        assert sembrados[chain_id]["asset_code"] == datos["asset_code"]

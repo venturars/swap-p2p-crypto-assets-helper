@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from crypto_manager.blockchain import rpc as rpc_module
-from crypto_manager.blockchain.networks import contracts_for_chain, get_network
+from crypto_manager.blockchain.networks import NetworkConfig
 from crypto_manager.blockchain.rpc import RpcClient
 from crypto_manager.blockchain.sync import ensure_chain_token, sync_chain
 from crypto_manager.blockchain.transfers import TRANSFER_TOPIC
@@ -28,12 +28,34 @@ from crypto_manager.models import (
     WalletToken,
 )
 from crypto_manager.models.types import as_utc
+from crypto_manager.operations.catalog import CatalogService
 from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.service import AccountingService, WalletService
 
 BASE = 8453
 POLYGON = 137
-CONTRACT, ASSET_CODE = next(iter(contracts_for_chain(BASE).items()))
+# Espejo de la fila sembrada en el catálogo (conftest.seed_catalog).
+NETWORK_BY_CHAIN = {
+    BASE: NetworkConfig(
+        chain_id=BASE,
+        name="base",
+        rpc_env_var="BASE_RPC_URL",
+        explorer="https://basescan.org",
+        poa=False,
+    ),
+    POLYGON: NetworkConfig(
+        chain_id=POLYGON,
+        name="polygon",
+        rpc_env_var="POLYGON_RPC_URL",
+        explorer="https://polygonscan.com",
+        poa=True,
+    ),
+}
+CONTRACT_BY_CHAIN = {
+    BASE: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    POLYGON: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+}
+CONTRACT, ASSET_CODE = CONTRACT_BY_CHAIN[BASE], "USDC_BASE"
 WALLET_A = "0x1111111111111111111111111111111111111111"
 WALLET_B = "0x3333333333333333333333333333333333333333"
 EXTERNAL = "0x9999999999999999999999999999999999999999"
@@ -142,7 +164,7 @@ def _seed_wallets(session: Session) -> None:
         session.add(wallet)
         session.flush()
         for chain in (BASE, POLYGON):
-            contract = next(iter(contracts_for_chain(chain)))
+            contract = CONTRACT_BY_CHAIN[chain]
             token = ensure_chain_token(session, chain, contract)
             session.add(WalletToken(wallet_id=wallet.id, token_id=token.id))
     session.flush()
@@ -151,7 +173,7 @@ def _seed_wallets(session: Session) -> None:
 def _sync(session: Session, settings: Settings, rpc: Any, chain_id: int, **kwargs: Any) -> Any:
     """Declara las carteras de prueba y sincroniza la red."""
     _seed_wallets(session)
-    return sync_chain(session, settings, rpc, chain_id, **kwargs)
+    return sync_chain(session, settings, rpc, NETWORK_BY_CHAIN[chain_id], **kwargs)
 
 
 def _rows(session: Session) -> list[BlockchainTransaction]:
@@ -458,7 +480,7 @@ def test_fecha_cambiada_conserva_start_block(settings: Settings, session: Sessio
 def test_red_sin_carteras_no_consulta_logs(settings: Settings, session: Session) -> None:
     """Sin carteras en la base, no hay consultas de logs y la ejecución completa a cero."""
     rpc = FakeRpc()
-    result = sync_chain(session, _cfg(settings), rpc, BASE)  # type: ignore[arg-type]
+    result = sync_chain(session, _cfg(settings), rpc, NETWORK_BY_CHAIN[BASE])  # type: ignore[arg-type]
 
     assert result.status == "completed"
     assert result.records_inserted == 0
@@ -475,7 +497,7 @@ def test_chain_id_distinto_deja_ejecucion_fallida(settings: Settings, session: S
     class _Web3:
         eth = _Eth()
 
-    rpc = RpcClient(network=get_network(BASE), rpc_url=SECRET_URL)
+    rpc = RpcClient(network=NETWORK_BY_CHAIN[BASE], rpc_url=SECRET_URL)
     rpc._w3 = _Web3()
     result = _sync(session, _cfg(settings), rpc, BASE)
 
@@ -839,3 +861,28 @@ def test_fallo_al_leer_el_bloque_inicial_se_confirma_con_callback(
     assert len(llamadas) == 1
     estados = [estado for estado, _ in _progreso(engine)]
     assert estados == ["failed"]
+
+
+def test_sync_omite_red_y_token_inactivos(settings: Settings, session: Session) -> None:
+    """RF-10 y CB-05: un token dado de baja no se sigue y una red dada de baja se omite sin error."""
+    _seed_wallets(session)
+    CatalogService(session).deactivate_token(BASE, CONTRACT, reason="prueba")
+    session.flush()
+
+    rpc = FakeRpc()
+    result = sync_chain(session, _cfg(settings), rpc, NETWORK_BY_CHAIN[BASE])  # type: ignore[arg-type]
+
+    assert result.status == "completed"
+    assert result.records_inserted == 0
+    assert rpc.get_logs_calls == []
+
+    CatalogService(session).deactivate_network(POLYGON, reason="prueba")
+    session.flush()
+    antes = len(_history(session))
+    from crypto_manager.operations.service import WalletService
+
+    omitida = WalletService(session, _cfg(settings)).sync_chain(POLYGON)
+
+    assert omitida["status"] == "omitted"
+    assert omitida["error_summary"] is None
+    assert len(_history(session)) == antes
