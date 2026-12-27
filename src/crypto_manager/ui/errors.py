@@ -1,6 +1,7 @@
 """Criterio común de mensajes de error saneados para la interfaz (RNF-13, RNF-16, RNF-17).
 
-Lo usan el tablero, el cuaderno de efectivo y el registro de carteras. Un error de validación
+Lo usan el tablero, el cuaderno de efectivo, el registro de carteras y el catálogo (que además
+enmascara URLs). Un error de validación
 muestra el campo y la causa, sin valores; uno de dominio muestra su mensaje redactado; cualquier
 otra excepción, incluidas las de SQLAlchemy, no muestra su texto original, porque puede llevar
 los valores de la fila en ``[parameters: …]``, y muestra el mensaje genérico.

@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import Engine, func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from web3 import Web3
 
@@ -559,11 +560,24 @@ def test_cuaderno_nombre_explorador_y_rpc_son_editables(settings: Settings, engi
 
 
 def test_cuaderno_error_se_sanea(session: Session) -> None:
-    """Los errores pasan por ``redact_text``: un error con URL no expone la clave."""
+    """Los errores pasan por el criterio común: un error con URL no expone la clave."""
     error = DomainError(f"fallo en {SECRET_URL}")
     html_error = catalog_ui.render_error(error)
 
     assert SECRET not in html_error
+    assert "&lt;endpoint&gt;" in html_error
+
+
+def test_cuaderno_error_no_filtra_parametros_de_sqlalchemy() -> None:
+    """Una excepción inesperada no muestra los valores de la fila ni el mensaje original."""
+    causa = Exception(f"UNIQUE constraint failed [parameters: ('{SECRET}', 1)]")
+    error = OperationalError("INSERT ...", {}, causa)
+    html_error = catalog_ui.render_error(error)
+
+    assert SECRET not in html_error
+    assert "[parameters:" not in html_error
+    assert "UNIQUE constraint failed" not in html_error
+    assert "No se pudo completar la acción" in html_error
 
 
 def test_fecha_inicio_por_red_se_edita_y_se_valida(session: Session) -> None:
