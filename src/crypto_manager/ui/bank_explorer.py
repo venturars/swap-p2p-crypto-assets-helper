@@ -1,8 +1,8 @@
-"""Explorador bancario: AIS de solo lectura, resumen, movimientos y adjuntos.
+"""Explorador bancario: AIS de solo lectura, resumen, movimientos y ficha del movimiento.
 
-Solo presenta los diccionarios que devuelven ``BankSyncService``, ``AccountingService`` y
-``DocumentService``. No importa modelos ni el cliente AIS. Muestra la fecha de la última
-sincronización AIS correcta como aviso informativo; no bloquea ninguna acción.
+Solo presenta los diccionarios que devuelven ``BankSyncService`` y ``AccountingService``.
+No importa modelos ni el cliente AIS. Muestra la fecha de la última sincronización AIS
+correcta como aviso informativo; no bloquea ninguna acción.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session
 from crypto_manager.config.logging import redact_text
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
-from crypto_manager.documents.service import DocumentService
 from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.schemas import BankTransactionFilter
 from crypto_manager.operations.service import AccountingService, BankSyncService
@@ -50,8 +49,6 @@ _LIST_HEADERS = [
     "Importe EUR",
     "Contraparte",
     "Descripción",
-    "Origen",
-    "Adjuntos",
 ]
 PAGE_SIZE = 10
 _PAGE_WINDOW = 5
@@ -67,8 +64,9 @@ def _num(value: Decimal | int) -> str:
     return format(Decimal(value), "f")
 
 
-def _when(value: Any) -> str:
-    return "—" if value is None else str(value)
+def _dash(value: Any) -> str:
+    """Muestra «—» para un campo sin valor en la ficha."""
+    return "—" if value is None or value == "" else str(value)
 
 
 def _row(cells: list[Any]) -> str:
@@ -105,25 +103,6 @@ def _parse_amount(text: str) -> Decimal | None:
     return amount
 
 
-def _uploaded_bytes(upload: widgets.FileUpload) -> tuple[str, bytes]:
-    """Extrae nombre y bytes del widget de subida, en cualquiera de sus formatos."""
-    value = upload.value
-    if isinstance(value, dict):
-        name = str(value.get("name", ""))
-        content = value.get("content", b"")
-    elif isinstance(value, (list, tuple)) and value:
-        item = value[0]
-        name = str(item.get("name", ""))
-        content = item.get("content", b"")
-    else:
-        raise ValueError("Selecciona un fichero antes de subir")
-    if isinstance(content, memoryview):
-        content = content.tobytes()
-    if not isinstance(content, bytes):
-        content = bytes(content)
-    return name, content
-
-
 def render_sync_info(info: dict[str, Any]) -> str:
     """Aviso informativo con la fecha de la última sincronización AIS, sin cifras ni contrapartes."""
     kind = "ok" if info["last_sync_date"] is not None else "warning"
@@ -131,7 +110,7 @@ def render_sync_info(info: dict[str, Any]) -> str:
 
 
 def render_transactions(rows: list[dict[str, Any]]) -> str:
-    """Una página de movimientos bancarios en HTML, con el número de adjuntos."""
+    """Una página de movimientos bancarios en HTML."""
     if not rows:
         return empty_state("No hay movimientos bancarios que cumplan los criterios.")
     return table_html(
@@ -146,8 +125,6 @@ def render_transactions(rows: list[dict[str, Any]]) -> str:
                     _num(row["amount_eur"]),
                     row["counterparty_name"] or "—",
                     row["description"] or "—",
-                    row["source_file"] or row["source_format"] or row["provider"],
-                    len(row.get("documents", [])),
                 ]
             )
             for row in rows[:PAGE_SIZE]
@@ -180,43 +157,27 @@ def render_bank_summary(summary: dict[str, Any]) -> str:
 
 
 def render_transaction_detail(row: dict[str, Any]) -> str:
-    """Ficha legible del movimiento seleccionado, con sus justificantes adjuntos."""
-    documents = row.get("documents", [])
-    doc_lines = (
-        "<ul>"
-        + "".join(
-            f"<li>{_esc(doc['original_filename'])} · {_esc(doc['file_type'])} · "
-            f"{_esc(doc['file_size'])} bytes · {_esc(_when(doc['uploaded_at']))}</li>"
-            for doc in documents
-        )
-        + "</ul>"
-        if documents
-        else "<p>Sin justificantes adjuntos.</p>"
-    )
+    """Ficha compacta del movimiento: tarjeta con cuadrícula de pares etiqueta y valor."""
     fields = [
-        ("Fecha de registro", row["booking_date"]),
-        ("Fecha de valor", row["value_date"] or "—"),
+        ("Fecha de registro", _dash(row["booking_date"])),
+        ("Fecha de valor", _dash(row["value_date"])),
         ("Sentido", "entrada" if row["direction"] == "incoming" else "salida"),
         ("Importe EUR", f"{_num(row['amount_eur'])} {row['currency']}"),
-        ("Estado", row["status"]),
-        ("Contraparte", row["counterparty_name"] or "—"),
-        ("IBAN enmascarado", row["counterparty_iban_masked"] or "—"),
-        ("Referencia", row["reference"] or "—"),
-        ("Descripción", row["description"] or "—"),
-        ("Proveedor", row["provider"]),
-        ("Identificador proveedor", row["provider_tx_id"] or "—"),
-        ("Origen", row["source_file"] or row["source_format"] or "—"),
-        ("Clasificación", row["classification"] or "—"),
-        ("Operación vinculada", row["operation_id"] or "—"),
+        ("Estado", _dash(row["status"])),
+        ("Contraparte", _dash(row["counterparty_name"])),
+        ("IBAN enmascarado", _dash(row["counterparty_iban_masked"])),
+        ("Referencia", _dash(row["reference"])),
+        ("Descripción", _dash(row["description"])),
+        ("Clasificación", _dash(row["classification"])),
+        ("Operación vinculada", _dash(row["operation_id"])),
     ]
-    lines = "".join(
-        f"<p><strong>{_esc(label)}:</strong> {_esc(value)}</p>" for label, value in fields
+    cells = "".join(
+        f'<div class="cm-detail-label">{_esc(label)}</div>'
+        f'<div class="cm-detail-value{" cm-detail-amount" if label == "Importe EUR" else ""}">'
+        f"{_esc(value)}</div>"
+        for label, value in fields
     )
-    return (
-        f'<div class="cm-card"><div class="cm-card-title">'
-        f"{_esc('Detalle del movimiento bancario')}</div>"
-        f"{lines}<p><strong>Justificantes adjuntos:</strong></p>{doc_lines}</div>"
-    )
+    return f'<div class="cm-card"><div class="cm-detail">{cells}</div></div>'
 
 
 def render_error(exc: Exception, action: str = "cargar la banca") -> str:
@@ -232,7 +193,7 @@ def _tx_label(row: dict[str, Any]) -> str:
 
 
 def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
-    """Construye el explorador bancario con AIS, resumen, filtros y adjuntos.
+    """Construye el explorador bancario con AIS, resumen, filtros y ficha del movimiento.
 
     Cada acción abre su propia sesión y delega en los servicios; los errores se muestran
     saneados y no dejan cifras ni listas parciales.
@@ -291,38 +252,11 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
     pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="0 0 8px 0"))
     pagination_box.add_class(JOIN_CLASS)
     page_view = widgets.HTML(value="")
-    summary_view = widgets.HTML(value="")
+    summary_view = widgets.HTML(value="", layout=widgets.Layout(margin="0 0 16px 0"))
     list_view = widgets.HTML(value="")
 
     tx_select = widgets.Dropdown(options=[], description="Movimiento")
     detail_view = widgets.HTML(value="")
-    doc_select = widgets.Dropdown(options=[], description="Adjunto")
-    attachment_upload = widgets.FileUpload(
-        description="Adjunto",
-        accept=".pdf,.jpg,.jpeg,.png",
-        multiple=False,
-        layout=widgets.Layout(width="auto"),
-    )
-    doc_category = widgets.Text(description="Categoría", placeholder="Justificante")
-    doc_description = widgets.Text(description="Nota", placeholder="Descripción opcional")
-    btn_doc_upload = widgets.Button(
-        description="Subir adjunto",
-        icon="upload",
-        style=button_style("primary"),
-        layout=widgets.Layout(width="auto", flex="0 0 auto"),
-    )
-    btn_doc_download = widgets.Button(
-        description="Descargar / vista previa",
-        style=button_style("neutral"),
-        layout=widgets.Layout(width="auto", flex="0 0 auto"),
-    )
-    btn_doc_unlink = widgets.Button(
-        description="Desvincular adjunto",
-        style=button_style("deactivate"),
-        layout=widgets.Layout(width="auto", flex="0 0 auto"),
-    )
-    attachment_view = widgets.HTML(value="")
-
     state: dict[str, Any] = {"rows": [], "page": 0, "callback": None}
 
     def _pagination_buttons(pages: int) -> list[widgets.Widget]:
@@ -370,9 +304,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             if row is not None
             else empty_state("Sin movimiento seleccionado.")
         )
-        docs = row.get("documents", []) if row is not None else []
-        doc_select.options = [(d["original_filename"], d["id"]) for d in docs]
-        doc_select.value = docs[0]["id"] if docs else None
 
     def _render_page() -> None:
         rows = state["rows"]
@@ -542,74 +473,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         sort_desc.value = True
         _apply_filters()
 
-    def _on_doc_upload(_button: widgets.Button) -> None:
-        tx_id = tx_select.value
-        if tx_id is None:
-            attachment_view.value = status_banner(
-                "Selecciona un movimiento antes de subir un adjunto.", "warning"
-            )
-            return
-        try:
-            name, content = _uploaded_bytes(attachment_upload)
-            with Session(engine) as session:
-                doc = DocumentService(settings, session).upload(
-                    content,
-                    name,
-                    category=doc_category.value.strip() or None,
-                    description=doc_description.value.strip() or None,
-                    bank_transaction_id=tx_id,
-                )
-                filename, sha = doc.original_filename, doc.sha256
-                session.commit()
-            attachment_view.value = status_banner(
-                f"Adjunto guardado: {filename} ({sha[:12]})", "ok"
-            )
-        except Exception as exc:
-            attachment_view.value = render_error(exc, "subir el adjunto")
-        _apply_filters()
-
-    def _on_doc_download(_button: widgets.Button) -> None:
-        doc_id = doc_select.value
-        if doc_id is None:
-            attachment_view.value = status_banner(
-                "Selecciona un adjunto para descargar.", "warning"
-            )
-            return
-        try:
-            from IPython.display import FileLink, display
-
-            with Session(engine) as session:
-                service = DocumentService(settings, session)
-                doc = service.get_document(doc_id)
-                path = service.resolve_path(doc)
-                if doc.file_type.lower() in {"txt", "csv"}:
-                    attachment_view.value = status_banner(service.read_preview(doc), "ok")
-                    return
-                display(FileLink(str(path)))
-            attachment_view.value = status_banner(
-                f"Enlace de descarga: {doc.original_filename}", "ok"
-            )
-        except Exception as exc:
-            attachment_view.value = render_error(exc, "descargar el adjunto")
-
-    def _on_doc_unlink(_button: widgets.Button) -> None:
-        doc_id = doc_select.value
-        if doc_id is None:
-            attachment_view.value = status_banner(
-                "Selecciona un adjunto para desvincular.", "warning"
-            )
-            return
-        try:
-            with Session(engine) as session:
-                DocumentService(settings, session).unassociate_bank_transaction(
-                    doc_id, reason="Desvinculado desde el explorador bancario"
-                )
-                session.commit()
-            attachment_view.value = status_banner("Adjunto desvinculado del movimiento.", "ok")
-        except Exception as exc:
-            attachment_view.value = render_error(exc, "desvincular el adjunto")
-        _apply_filters()
-
     btn_ais_status.on_click(_on_ais_status)
     btn_ais_auth.on_click(_on_ais_auth)
     btn_sync.on_click(_on_sync)
@@ -621,9 +484,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
     tx_select.observe(
         lambda c: _show_detail(c["new"]) if c["name"] == "value" else None, names="value"
     )
-    btn_doc_upload.on_click(_on_doc_upload)
-    btn_doc_download.on_click(_on_doc_download)
-    btn_doc_unlink.on_click(_on_doc_unlink)
 
     _refresh_all()
     return widgets.VBox(
@@ -643,12 +503,9 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             list_view,
             pagination_box,
             page_view,
-            widgets.HTML(value="<h4>Detalle y justificantes</h4>"),
+            widgets.HTML(value="<h4>Detalle del movimiento</h4>"),
             tx_select,
             detail_view,
-            widgets.HBox([doc_select, btn_doc_download, btn_doc_unlink]),
-            widgets.HBox([attachment_upload, doc_category, doc_description, btn_doc_upload]),
-            attachment_view,
         ],
         layout={"padding": "8px"},
     )

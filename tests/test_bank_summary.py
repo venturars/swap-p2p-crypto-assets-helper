@@ -9,6 +9,7 @@ from typing import Any
 
 import ipywidgets as widgets
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -50,7 +51,6 @@ def _movimiento(
     session.add(
         BankTransaction(
             account_id=_account(session).id,
-            provider="revolut",
             booking_date=booking,
             description=counterparty,
             counterparty_name=counterparty,
@@ -76,7 +76,6 @@ def _movimiento_guardado(
     session.add(
         BankTransaction(
             account_id=_account(session).id,
-            provider="revolut",
             booking_date=booking,
             description=counterparty,
             counterparty_name=counterparty,
@@ -303,29 +302,15 @@ def test_resumen_solo_totales_sin_desgloses(settings: Settings, session: Session
         assert not hasattr(servicio_modulo, retirado), retirado
 
 
-def test_filtro_provider_sigue_en_el_servicio(settings: Settings, session: Session) -> None:
-    # CB-02 y RF-10: el filtro por proveedor sigue en el servicio aunque la UI ya no lo envíe.
+def test_filtro_provider_se_rechaza_y_texto_no_busca_origen(
+    settings: Settings, session: Session
+) -> None:
+    # CB-04 y CB-05: sin campo proveedor, el filtro lo rechaza y el texto ignora el origen.
     _movimiento(session, booking=date(2026, 7, 1), amount="10.00", counterparty="Revolut")
-    session.add(
-        BankTransaction(
-            account_id=_account(session).id,
-            provider="otro-banco",
-            booking_date=date(2026, 7, 2),
-            description="Otro",
-            counterparty_name="Otro",
-            amount_eur=Decimal("20.00"),
-            currency="EUR",
-            status="completed",
-            direction="incoming",
-            fingerprint=f"test-provider-{next(_SEQUENCE)}",
-        )
-    )
     session.commit()
     service = BankSyncService(session, settings)
 
-    solo_revolut = BankTransactionFilter(provider="revolut")
-    filas = service.list_transactions(solo_revolut)
-    assert [f["counterparty_name"] for f in filas] == ["Revolut"]
-    resumen = service.summary(solo_revolut)
-    assert resumen["count"] == 1
-    assert resumen["incoming"] == Decimal("10.00")
+    with pytest.raises(ValidationError):
+        BankTransactionFilter(provider="revolut")
+    assert service.list_transactions(BankTransactionFilter(text="revolut-tx")) == []
+    assert len(service.list_transactions(BankTransactionFilter(text="Revolut"))) == 1

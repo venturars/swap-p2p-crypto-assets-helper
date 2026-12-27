@@ -485,9 +485,8 @@ class BankSyncService:
     ) -> list[dict[str, Any]]:
         """Lista movimientos bancarios con filtros, orden y adjuntos, sin exponer ORM.
 
-        Los filtros se combinan (Y); ``text`` busca en descripción, contraparte,
-        referencia, identificador del proveedor y fichero de origen. ``amount``
-        compara el valor absoluto del importe. Lanza ``DomainError``
+        Los filtros se combinan (Y); ``text`` busca en descripción, contraparte y
+        referencia. ``amount`` compara el valor absoluto del importe. Lanza ``DomainError``
         ``FILTRO_NO_VALIDO`` si el rango de fechas está invertido o el orden no existe.
         """
         if sort_by not in {"date", "amount", "counterparty"}:
@@ -497,8 +496,6 @@ class BankSyncService:
             raise DomainError("El rango de fechas está invertido", code="FILTRO_NO_VALIDO")
 
         stmt = select(BankTransaction).options(selectinload(BankTransaction.documents))
-        if flt.provider is not None:
-            stmt = stmt.where(func.lower(BankTransaction.provider) == flt.provider.lower())
         if flt.direction is not None:
             stmt = stmt.where(BankTransaction.direction == flt.direction)
         if flt.status is not None:
@@ -510,8 +507,6 @@ class BankSyncService:
                     BankTransaction.description.ilike(pattern),
                     BankTransaction.counterparty_name.ilike(pattern),
                     BankTransaction.reference.ilike(pattern),
-                    BankTransaction.provider_tx_id.ilike(pattern),
-                    BankTransaction.source_file.ilike(pattern),
                 )
             )
         if flt.date_from is not None:
@@ -586,10 +581,6 @@ def _bank_transaction_dict(tx: BankTransaction) -> dict[str, Any]:
     return {
         "id": tx.id,
         "account_id": tx.account_id,
-        "provider": tx.provider,
-        "provider_tx_id": tx.provider_tx_id,
-        "source_file": tx.source_file,
-        "source_format": tx.source_format,
         "booking_date": tx.booking_date,
         "value_date": tx.value_date,
         "description": tx.description,

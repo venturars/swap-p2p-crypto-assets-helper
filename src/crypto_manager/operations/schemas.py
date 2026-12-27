@@ -274,7 +274,6 @@ class BankTransactionFilter(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    provider: str | None = None
     direction: Direction | None = None
     status: Literal["completed", "pending"] | None = None
     text: str | None = None
@@ -287,7 +286,7 @@ class BankTransactionFilter(BaseModel):
     def reject_floats(cls, value: object) -> object:
         return _no_float(value, "amount")
 
-    @field_validator("provider", "text", mode="before")
+    @field_validator("text", mode="before")
     @classmethod
     def blank_to_none(cls, value: object) -> object:
         if isinstance(value, str):

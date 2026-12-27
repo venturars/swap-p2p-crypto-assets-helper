@@ -263,7 +263,6 @@ def test_bank_sync_service_delega_en_el_proveedor_sin_red(
     session.add(
         BankTransaction(
             account_id=account.id,
-            provider="enable_banking",
             booking_date=date.today(),
             amount_eur=Decimal("10.00"),
             fingerprint="tx-reciente-para-ais",

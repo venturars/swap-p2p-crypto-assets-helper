@@ -47,7 +47,7 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 
 La fecha de la última sincronización AIS correcta se muestra en el cuaderno `bank_explorer.ipynb` y en la pestaña Banca del tablero como información. No bloquea la autorización ni la sincronización: el aviso no impide actuar. El saldo EUR del tablero procede de la última lectura AIS.
 
-En el explorador bancario se pueden filtrar movimientos, consultar el detalle y adjuntar justificantes a cada movimiento. Los filtros no incluyen proveedor. Encima de los filtros, un resumen agregado en EUR muestra solo totales: entradas, salidas, saldo neto y número de movimientos de los movimientos filtrados. No hay desgloses por contraparte ni por mes. Los importes se suman en valor absoluto según la dirección del movimiento, se calcula en la aplicación con `Decimal` y no se guarda.
+En el explorador bancario se pueden filtrar movimientos y consultar el detalle compacto de cada uno. El explorador no ofrece adjuntos y los filtros no incluyen proveedor. Encima de los filtros, un resumen agregado en EUR muestra solo totales: entradas, salidas, saldo neto y número de movimientos de los movimientos filtrados. No hay desgloses por contraparte ni por mes. Los importes se suman en valor absoluto según la dirección del movimiento, se calcula en la aplicación con `Decimal` y no se guarda.
 
 ## Comprobaciones
 
@@ -55,8 +55,8 @@ En el explorador bancario se pueden filtrar movimientos, consultar el detalle y 
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 563 tests
-uv run alembic upgrade head    # 7 migraciones sobre base limpia
+uv run pytest                  # 576 tests
+uv run alembic upgrade head    # 8 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```
 
@@ -65,7 +65,7 @@ uv run alembic check           # esquema igual a los modelos
 - [docs/CONSTITUTION.md](docs/CONSTITUTION.md) — objetivo, alcance, principios y datos personales.
 - [AGENTS.md](AGENTS.md) — mapa de documentos y comandos para quien trabaja en el repositorio.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — capas, invariantes, flujos y verificación de fronteras.
-- [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación, 21 tablas, 7 migraciones y finalidad de datos personales.
+- [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación, 21 tablas, 8 migraciones y finalidad de datos personales.
 - [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) — fases 1 a 6, criterios de aceptación y tests.
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.

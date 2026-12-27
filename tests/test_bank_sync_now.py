@@ -71,7 +71,6 @@ class _ProveedorSync:
             self.session.add(
                 BankTransaction(
                     account_id=cuenta.id,
-                    provider="revolut",
                     booking_date=date(2026, 7, 1),
                     description="Contraparte Nueva",
                     counterparty_name="Contraparte Nueva",
@@ -225,7 +224,6 @@ def test_error_de_sincronizacion_no_cambia_la_lista(
     session.add(
         BankTransaction(
             account_id=cuenta.id,
-            provider="revolut",
             booking_date=date(2026, 6, 1),
             description="Lista Previa",
             counterparty_name="Lista Previa",

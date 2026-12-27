@@ -1,10 +1,10 @@
 # Modelo entidad-relación
 
-El esquema tiene 21 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py`, `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`) y `src/crypto_manager/migrations/versions/a9d3e6f1c825_network_token_catalog.py` (catálogo de redes y tokens, tras `f3a8c1d5e902`), y `src/crypto_manager/migrations/versions/e7c4b2a9d310_bank_transaction_documents.py` (`documents.bank_transaction_id`, tras `a9d3e6f1c825`), que se aplican con `uv run alembic upgrade head`. SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+El esquema tiene 21 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py`, `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`) y `src/crypto_manager/migrations/versions/a9d3e6f1c825_network_token_catalog.py` (catálogo de redes y tokens, tras `f3a8c1d5e902`), y `src/crypto_manager/migrations/versions/e7c4b2a9d310_bank_transaction_documents.py` (`documents.bank_transaction_id`, tras `a9d3e6f1c825`) y `src/crypto_manager/migrations/versions/b1d9f4e6a720_bank_transactions_drop_origin.py` (retira de `bank_transactions` las columnas de origen, tras `e7c4b2a9d310`), que se aplican con `uv run alembic upgrade head`. SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
 ## Diagrama Mermaid
 
-El diagrama refleja las 21 tablas tras las siete migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `wallets`, `wallet_networks`, `wallet_tokens`, `blockchain_transactions` y `sync_history` tienen escritura desde el registro de carteras (`wallet_registry`) y la sincronización on-chain (Fase 2, implementada). `catalog_networks` y `catalog_tokens` tienen escritura desde el servicio de catálogo (`operations/catalog.py`), que usa el cuaderno `ui/catalog.ipynb`. `bank_accounts`, `counterparties`, `bank_transactions`, `import_batches` y la parte bancaria de `sync_history` se escriben desde la sincronización AIS (Fase 3, implementada). Las tablas `tax_lots`, `tax_events` y `exchange_rates` se poblarán en Fase 5; hoy forman parte del esquema sin escritura desde la aplicación.
+El diagrama refleja las 21 tablas tras las ocho migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `wallets`, `wallet_networks`, `wallet_tokens`, `blockchain_transactions` y `sync_history` tienen escritura desde el registro de carteras (`wallet_registry`) y la sincronización on-chain (Fase 2, implementada). `catalog_networks` y `catalog_tokens` tienen escritura desde el servicio de catálogo (`operations/catalog.py`), que usa el cuaderno `ui/catalog.ipynb`. `bank_accounts`, `counterparties`, `bank_transactions`, `import_batches` y la parte bancaria de `sync_history` se escriben desde la sincronización AIS (Fase 3, implementada). Las tablas `tax_lots`, `tax_events` y `exchange_rates` se poblarán en Fase 5; hoy forman parte del esquema sin escritura desde la aplicación.
 
 ```mermaid
 erDiagram
@@ -105,8 +105,6 @@ erDiagram
     BANK_TRANSACTIONS {
         int id PK
         int account_id FK
-        string provider
-        string provider_tx_id
         int import_batch_id FK
         date booking_date
         numeric amount_eur
@@ -388,11 +386,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 | --- | --- | --- |
 | `id` | `Integer` | PK |
 | `account_id` | `Integer` | `FK → bank_accounts.id`, `NOT NULL` |
-| `provider` | `String(64)` | `NOT NULL` |
-| `provider_tx_id` | `String(128)` | nullable |
 | `import_batch_id` | `Integer` | `FK → import_batches.id`, nullable |
-| `source_file` | `String(255)` | nullable |
-| `source_format` | `String(16)` | nullable |
 | `booking_date` | `Date` | `NOT NULL` |
 | `value_date` | `Date` | nullable |
 | `description` | `Text` | nullable |
@@ -412,7 +406,7 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 | `updated_at` | `UTCDateTime` | `NOT NULL` |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
-- Índices: `uq_bank_transactions_account_provider_tx (account_id, provider_tx_id)` único, `uq_bank_transactions_fingerprint (fingerprint)` único, `ix_bank_transactions_booking_date`, `ix_bank_transactions_classification`.
+- Índices: `uq_bank_transactions_fingerprint (fingerprint)` único, `ix_bank_transactions_booking_date`, `ix_bank_transactions_classification`. La migración `b1d9f4e6a720` retira el índice `uq_bank_transactions_account_provider_tx` y las columnas `provider`, `provider_tx_id`, `source_file` y `source_format`; la deduplicación queda en el índice de `fingerprint`.
 - Checks: `ck_bank_transactions_status_valid`, `ck_bank_transactions_direction_valid`.
 
 ### 8. `cash_movements`
@@ -715,7 +709,7 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 | `operations` | `counterparty_id`, `description`, `notes`, `tax_notes` | Registrar y corregir operaciones patrimoniales del titular y preparar información fiscal. | Permanece mientras exista la operación; el plazo fiscal se fijará en la Fase 6. |
 | `counterparties` | `name`, `reference`, `notes` | Identificar de forma mínima mediante un alias elegido por el titular. | Permanece mientras exista la operación vinculada; política confirmada de alias y sin NIF (`CounterpartyService` rechaza DNI/NIE). |
 | `cash_movements` | `counterparty_reference`, `description`, `notes`, `receipt_number` | Registrar entradas y salidas de efectivo en EUR y su justificación. | Permanece mientras exista el movimiento; el plazo fiscal se fijará en la Fase 6. |
-| `bank_transactions` | `counterparty_name`, `counterparty_iban_masked`, `description`, `reference`, `raw_payload`, `source_file` | Conservar el payload y la referencia original de los movimientos leídos de Revolut por AIS (Fase 3). | `raw_payload` y el fichero original se conservan sin sobrescritura; no hay borrado automático. |
+| `bank_transactions` | `counterparty_name`, `counterparty_iban_masked`, `description`, `reference`, `raw_payload` | Conservar el payload y la referencia original de los movimientos leídos de Revolut por AIS (Fase 3). | `raw_payload` se conserva sin sobrescritura; no hay borrado automático. |
 | `documents` | `original_filename`, `description`, `storage_path`, `sha256`, `bank_transaction_id` | Asociar justificantes a operaciones y a movimientos bancarios y verificar su integridad. | Fichero `0600` en `private_documents/`; baja solo con `confirm_delete=True` y asiento en `audit_log`. |
 | `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos. Las filas de carteras (`create`, `update`, `deactivate`) quedan bloqueadas (`blocked_until`) y se destruyen con la purga; sin asientos de exportación hoy. |
 | `wallets` | `alias`, `address`, `display_address` | Identificar direcciones propias para la sincronización on-chain y la trazabilidad fiscal (Fase 2; registro en `wallet_registry`). | Activa mientras no se dé de baja; la baja confirmada la bloquea hasta el vencimiento del plazo y la purga la destruye. No guarda claves privadas. |

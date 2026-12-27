@@ -415,10 +415,7 @@ class EnableBankingProvider(BankProvider):
                 continue
             tx = BankTransaction(
                 account_id=account_id,
-                provider="enable_banking",
-                provider_tx_id=row["entry_reference"],
                 import_batch_id=batch.id,
-                source_format="ais",
                 booking_date=date.fromisoformat(row["booking_date"]),
                 value_date=date.fromisoformat(row["value_date"]) if row["value_date"] else None,
                 description=row["description"],

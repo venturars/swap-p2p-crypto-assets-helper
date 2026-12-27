@@ -253,7 +253,6 @@ def test_fingerprint_sigue_el_importe_bruto_de_la_api(
     provider.complete_authorization("code-from-callback")
     provider.sync_transactions(date(2026, 6, 1), date(2026, 6, 30))
 
-    filas = {f.provider_tx_id: f for f in session.scalars(select(BankTransaction)).all()}
     esperado = _fingerprint(
         "enable_banking",
         "acc-1",
@@ -269,8 +268,10 @@ def test_fingerprint_sigue_el_importe_bruto_de_la_api(
         },
         1,
     )
-    assert filas["ref-2"].fingerprint == esperado
-    assert filas["ref-2"].amount_eur == Decimal("-200.25")
+    fila = session.scalars(
+        select(BankTransaction).where(BankTransaction.fingerprint == esperado)
+    ).one()
+    assert fila.amount_eur == Decimal("-200.25")
 
 
 def test_sync_transactions_idempotente_y_auditable(

@@ -8,11 +8,12 @@ from typing import Any
 
 import ipywidgets as widgets
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import BankAccount, BankTransaction, Document, SyncHistory
+from crypto_manager.models import BankAccount, BankTransaction, SyncHistory
 from crypto_manager.models.types import to_madrid
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import BankTransactionFilter
@@ -45,18 +46,6 @@ def _html(root: widgets.Widget) -> str:
     return "".join(w.value for w in _walk(root) if isinstance(w, widgets.HTML))
 
 
-def _upload(widget: widgets.FileUpload, name: str, content: bytes) -> None:
-    widget.value = (
-        {
-            "name": name,
-            "type": "application/octet-stream",
-            "size": len(content),
-            "content": content,
-            "last_modified": datetime.now(UTC),
-        },
-    )
-
-
 def _cuenta(session: Session, provider: str = "revolut") -> BankAccount:
     account = BankAccount(provider=provider, name="Cuenta de prueba")
     session.add(account)
@@ -78,8 +67,6 @@ def _movimiento(
     value = Decimal(amount)
     tx = BankTransaction(
         account_id=account.id,
-        provider=account.provider,
-        source_file="prueba.csv",
         booking_date=booking,
         description=description,
         counterparty_name=description,
@@ -136,7 +123,8 @@ def test_list_transactions_filtros_orden_y_validacion(settings: Settings, sessio
     assert len(service.list_transactions(BankTransactionFilter(status="pending"))) == 1
     assert len(service.list_transactions(BankTransactionFilter(text="elena"))) == 1
     assert len(service.list_transactions(BankTransactionFilter(amount=Decimal("3.76")))) == 1
-    assert len(service.list_transactions(BankTransactionFilter(provider="enable_banking"))) == 0
+    with pytest.raises(ValidationError):
+        BankTransactionFilter(provider="enable_banking")
     assert len(service.list_transactions(BankTransactionFilter(date_from=hoy, date_to=hoy))) == 3
     assert service.list_transactions(sort_by="amount", descending=False)[0][
         "amount_eur"
@@ -207,7 +195,10 @@ def test_documentos_asociados_a_movimientos_bancarios(
 # --- Explorador bancario ---
 
 
-def test_bank_explorer_filtros_paginacion_y_adjuntos(settings: Settings, session: Session) -> None:
+def test_bank_explorer_filtros_y_paginacion_sin_adjuntos(
+    settings: Settings, session: Session
+) -> None:
+    # Escenarios 5 y 7 y RF-10: filtros y paginación siguen; no hay controles de adjuntos.
     hoy = date.today()
     cuenta = _cuenta(session)
     for hour in range(12):
@@ -232,17 +223,12 @@ def test_bank_explorer_filtros_paginacion_y_adjuntos(settings: Settings, session
     _button(viewer, "Limpiar").click()
     assert "12 movimientos" in _html(viewer)
 
-    _upload(
-        _by_description(viewer, widgets.FileUpload, "Adjunto"),
-        "recibo.pdf",
-        b"%PDF-1.4\n%%EOF\n",
-    )
-    _button(viewer, "Subir adjunto").click()
-    assert "Adjunto guardado: recibo.pdf" in _html(viewer)
-    assert session.scalars(select(Document)).one().bank_transaction_id is not None
-    _button(viewer, "Desvincular adjunto").click()
-    assert "Adjunto desvinculado" in _html(viewer)
-    assert session.scalars(select(Document)).one().bank_transaction_id is None
+    controles = {str(getattr(w, "description", "") or "") for w in _walk(viewer)}
+    assert not any(isinstance(w, widgets.FileUpload) for w in _walk(viewer))
+    for retirado in ("Adjunto", "Subir adjunto", "Desvincular adjunto", "Descargar adjunto"):
+        assert retirado not in controles, retirado
+    assert "Detalle del movimiento" in _html(viewer)
+    assert "Detalle y justificantes" not in _html(viewer)
 
 
 def test_bank_explorer_renderizado_escapa_datos() -> None:
@@ -258,24 +244,13 @@ def test_bank_explorer_renderizado_escapa_datos() -> None:
             "counterparty_iban_masked": None,
             "reference": None,
             "description": "x",
-            "provider": "revolut",
-            "provider_tx_id": None,
-            "source_file": "extracto.csv",
-            "source_format": "csv",
             "classification": None,
             "operation_id": None,
-            "documents": [
-                {
-                    "original_filename": "<img>.pdf",
-                    "file_type": "pdf",
-                    "file_size": 10,
-                    "uploaded_at": None,
-                }
-            ],
         }
     )
     assert "<b>Ejemplo</b>" not in detail
-    assert "<img>.pdf" not in detail
+    assert "&lt;b&gt;Ejemplo&lt;/b&gt;" in detail
+    assert "Adjunto" not in detail and "justificante" not in detail.lower()
     assert render_transactions([]) != ""
 
 
@@ -367,7 +342,7 @@ def test_explorador_pone_resumen_encima_de_los_filtros(
     )
     detalle = _indice(
         hijos,
-        lambda w: isinstance(w, widgets.HTML) and w.value == "<h4>Detalle y justificantes</h4>",
+        lambda w: isinstance(w, widgets.HTML) and w.value == "<h4>Detalle del movimiento</h4>",
     )
 
     assert movimientos < resumen < filtro_texto < boton_filtrar < detalle
@@ -376,8 +351,8 @@ def test_explorador_pone_resumen_encima_de_los_filtros(
 def test_explorador_y_tablero_sin_importacion_de_extractos(
     settings: Settings, session: Session
 ) -> None:
-    # Escenario 8 y RF-04: ni el explorador ni la pestaña Banca tienen subida o importación de
-    # extractos. El único adjunto del explorador es el de justificantes.
+    # Escenario 8 y RF-10: ni el explorador ni la pestaña Banca tienen subida o importación de
+    # extractos, y el explorador no tiene ninguna subida de adjuntos.
     session.commit()
 
     def revisar(raiz: widgets.Widget, subidas_permitidas: set[str]) -> None:
@@ -390,7 +365,7 @@ def test_explorador_y_tablero_sin_importacion_de_extractos(
                 assert descripcion in subidas_permitidas, descripcion
 
     explorador = bank_explorer.build_bank_explorer(settings)
-    revisar(explorador, {"Adjunto"})
+    revisar(explorador, set())
     assert "Importación de extractos" not in _html(explorador)
 
     tablero = dashboard.build_dashboard(settings)

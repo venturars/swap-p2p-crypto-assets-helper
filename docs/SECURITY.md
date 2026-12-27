@@ -44,11 +44,14 @@ La aplicación es local-first: el titular ejecuta todo en su propio equipo, la b
 - El bloqueo de las demás tablas y los asientos de exportación siguen previstos para la Fase 6, conforme a la política de minimización y al alcance doméstico documentado en `docs/status.md`.
 - Una copia creada antes de una baja o rectificación conserva el estado anterior hasta que se sustituye.
 
+- **Retirada de columnas de origen:** la migración `b1d9f4e6a720` suprime `provider`, `provider_tx_id`, `source_file` y `source_format` de `bank_transactions` sin bloqueo previo de los datos (CL-07). `provider_tx_id` es un identificador técnico de la API y no se trata como dato personal. La detección de duplicados queda en `fingerprint`.
+
 ## Copias de seguridad
 
 - `BackupService.create_backup` confirma cambios pendientes de la sesión, copia `data/app.db` con `sqlite3.Connection.backup()`, incluye `private_documents/` y genera `manifest.json` con SHA-256 de cada fichero. El ZIP resultante en `backups/` se crea con `chmod(0o600)` y nombre `backup_<UTC>.zip` (o `backup_<UTC>_<etiqueta>.zip` si se pasa `label`). La copia es manual, sin programación automática ni destinos cloud.
 - `restore_backup` exige `confirm=True`, rechaza rutas inseguras en el ZIP (`_safe_member`), comprueba los hashes del manifiesto y la cabecera `SQLite format 3\x00` de `app.db`, y solo entonces reemplaza la base y los documentos con vuelta atrás si falla.
 - **Mejora prevista para Fase 6:** ejecutar `PRAGMA integrity_check` y comprobar entradas de `audit_log` durante la restauración, además de cifrar el ZIP con una clave gestionada por el titular.
+- **Copias con columnas de origen:** las copias y ZIP anteriores a la migración `b1d9f4e6a720` conservan `provider`, `provider_tx_id`, `source_file` y `source_format` de `bank_transactions`. Por decisión del titular (CL-08), esas copias se conservan sin purga hasta la Fase 6, que cifrará los respaldos, y no se generan copias nuevas con esas columnas.
 
 ## Protección de datos: criterio orientativo
 
