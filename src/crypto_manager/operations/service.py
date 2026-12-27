@@ -507,6 +507,28 @@ class BankSyncService:
         stmt = stmt.order_by(*order)
         return [_bank_transaction_dict(tx) for tx in self.session.scalars(stmt).all()]
 
+    def summary(self, filters: BankTransactionFilter | None = None) -> dict[str, Any]:
+        """Resumen agregado en EUR de los mismos movimientos que ``list_transactions``.
+
+        Reutiliza la lista con los mismos filtros, así que hereda sus validaciones y lanza
+        ``DomainError`` ``FILTRO_NO_VALIDO`` sin cifras parciales. Devuelve totales de
+        entradas, salidas, neto y recuento, más desgloses por contraparte (ordenados por
+        neto absoluto descendente y nombre ascendente) y por mes ``AAAA-MM`` (ascendente).
+        Todos los importes son ``Decimal``.
+        """
+        rows = self.list_transactions(filters)
+        return {
+            **_summarize_rows(rows),
+            "by_counterparty": sorted(
+                _group_rows(rows, lambda r: _counterparty_key(r), "counterparty"),
+                key=lambda item: (-abs(item["net"]), item["counterparty"]),
+            ),
+            "by_month": sorted(
+                _group_rows(rows, lambda r: _month_key(r), "month"),
+                key=lambda item: item["month"],
+            ),
+        }
+
     def get_transaction(self, transaction_id: int) -> dict[str, Any]:
         """Detalle de un movimiento bancario con sus adjuntos, sin exponer ORM."""
         stmt = (
@@ -518,6 +540,45 @@ class BankSyncService:
         if tx is None:
             raise NotFoundError(f"Transacción bancaria {transaction_id} no encontrada")
         return _bank_transaction_dict(tx)
+
+
+SIN_CONTRAPARTE = "Sin contraparte"
+
+
+def _summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Totales en ``Decimal`` de entradas, salidas, neto y recuento de movimientos."""
+    incoming = sum((r["amount_eur"] for r in rows if r["direction"] == "incoming"), Decimal("0.00"))
+    outgoing = sum((r["amount_eur"] for r in rows if r["direction"] == "outgoing"), Decimal("0.00"))
+    return {
+        "incoming": incoming,
+        "outgoing": outgoing,
+        "net": incoming - outgoing,
+        "count": len(rows),
+    }
+
+
+def _group_rows(
+    rows: list[dict[str, Any]],
+    key_of: Any,
+    key_name: str,
+) -> list[dict[str, Any]]:
+    """Agrupa movimientos por la clave que devuelve ``key_of`` y resume cada grupo."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        groups.setdefault(key_of(row), []).append(row)
+    return [{key_name: key, **_summarize_rows(group)} for key, group in groups.items()]
+
+
+def _counterparty_key(row: dict[str, Any]) -> str:
+    """Nombre de contraparte sin espacios, o «Sin contraparte» si no hay nombre."""
+    name = (row["counterparty_name"] or "").strip()
+    return name or SIN_CONTRAPARTE
+
+
+def _month_key(row: dict[str, Any]) -> str:
+    """Mes natural de la fecha de registro en formato ``AAAA-MM``."""
+    booked = row["booking_date"]
+    return f"{booked.year:04d}-{booked.month:02d}"
 
 
 def _bank_transaction_dict(tx: BankTransaction) -> dict[str, Any]:

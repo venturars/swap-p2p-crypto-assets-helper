@@ -155,6 +155,45 @@ def render_transactions(rows: list[dict[str, Any]]) -> str:
     )
 
 
+_SUMMARY_TOTAL_HEADERS = ["Entradas EUR", "Salidas EUR", "Neto EUR", "Movimientos"]
+_SUMMARY_BREAKDOWN_HEADERS = ["Entradas EUR", "Salidas EUR", "Neto EUR", "Movimientos"]
+
+
+def _summary_figures(item: dict[str, Any]) -> list[Any]:
+    """Cifras de un resumen ya calculado por ``BankSyncService.summary``, sin sumar aquí."""
+    return [
+        _num(item["incoming"]),
+        _num(item["outgoing"]),
+        _num(item["net"]),
+        item["count"],
+    ]
+
+
+def render_bank_summary(summary: dict[str, Any]) -> str:
+    """Resumen agregado en HTML: totales y desgloses por contraparte y por mes.
+
+    Solo presenta lo que devuelve ``BankSyncService.summary``; no suma ni agrupa. Las
+    contrapartes y los meses se escapan antes de pintarse.
+    """
+    if summary["count"] == 0:
+        return empty_state("No hay movimientos que resumir con estos filtros.")
+    totals = table_html(_SUMMARY_TOTAL_HEADERS, [_row(_summary_figures(summary))])
+    counterparties = table_html(
+        ["Contraparte", *_SUMMARY_BREAKDOWN_HEADERS],
+        [
+            _row([item["counterparty"], *_summary_figures(item)])
+            for item in summary["by_counterparty"]
+        ],
+    )
+    months = table_html(
+        ["Mes", *_SUMMARY_BREAKDOWN_HEADERS],
+        [_row([item["month"], *_summary_figures(item)]) for item in summary["by_month"]],
+    )
+    return (
+        f"<h4>Resumen</h4>{totals}<h4>Por contraparte</h4>{counterparties}<h4>Por mes</h4>{months}"
+    )
+
+
 def render_transaction_detail(row: dict[str, Any]) -> str:
     """Ficha legible del movimiento seleccionado, con sus justificantes adjuntos."""
     documents = row.get("documents", [])
@@ -283,6 +322,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
     pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="0 0 8px 0"))
     pagination_box.add_class(JOIN_CLASS)
     page_view = widgets.HTML(value="")
+    summary_view = widgets.HTML(value="")
     list_view = widgets.HTML(value="")
 
     tx_select = widgets.Dropdown(options=[], description="Movimiento")
@@ -414,6 +454,18 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         provider_filter.options = [("Todos", None), *((p, p) for p in providers)]
         provider_filter.value = actual
 
+    def _clear_results() -> None:
+        """Vacía resumen, lista, paginación y selector: no quedan cifras ni filas anteriores."""
+        state["rows"] = []
+        state["page"] = 0
+        summary_view.value = ""
+        list_view.value = ""
+        page_view.value = ""
+        pagination_box.children = []
+        tx_select.options = []
+        tx_select.value = None
+        _show_detail(None)
+
     def _apply_filters() -> None:
         try:
             flt = BankTransactionFilter(
@@ -429,10 +481,13 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
                 rows = service.list_transactions(
                     flt, sort_by=sort_by.value, descending=sort_desc.value
                 )
+                summary = service.summary(flt)
         except Exception as exc:
             filter_view.value = render_error(exc, "aplicar el filtro")
+            _clear_results()
             return
         filter_view.value = ""
+        summary_view.value = render_bank_summary(summary)
         state["rows"] = rows
         state["page"] = 0
         _render_page()
@@ -610,6 +665,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             widgets.HBox([text_filter, date_from_text, date_to_text, amount_text]),
             widgets.HBox([sort_by, sort_desc, btn_apply, btn_clear]),
             filter_view,
+            summary_view,
             list_view,
             pagination_box,
             page_view,

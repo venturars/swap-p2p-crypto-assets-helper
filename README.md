@@ -47,7 +47,7 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 
 El cuaderno `bank_explorer.ipynb` y la pestaña Banca del tablero permiten importar extractos de Revolut en CSV o XLSX con las cabeceras del extracto de muestra (`Type`, `Product`, `Started Date`, `Completed Date`, `Description`, `Amount`, `Fee`, `Currency`, `State`, `Balance`), sin credenciales bancarias. El saldo EUR del tablero procede de la fila más reciente en orden cronológico, ya venga de AIS o de un extracto.
 
-Si no hay movimientos bancarios o el último tiene más de 90 días, la aplicación pide un extracto actualizado y bloquea la autorización y la sincronización AIS (`BANCA_HUECO_90_DIAS`) mientras el hueco persista. La importación de CSV/XLSX permanece siempre disponible para cerrarlo; una fila en moneda distinta de EUR rechaza el extracto (`EXTRACTO_MONEDA_NO_SOPORTADA`) en lugar de descartarla en silencio. En el explorador bancario se pueden filtrar movimientos, consultar el detalle y adjuntar justificantes a cada movimiento.
+Si no hay movimientos bancarios o el último tiene más de 90 días, la aplicación pide un extracto actualizado y bloquea la autorización y la sincronización AIS (`BANCA_HUECO_90_DIAS`) mientras el hueco persista. La importación de CSV/XLSX permanece siempre disponible para cerrarlo; una fila en moneda distinta de EUR rechaza el extracto (`EXTRACTO_MONEDA_NO_SOPORTADA`) en lugar de descartarla en silencio. En el explorador bancario se pueden filtrar movimientos, consultar el detalle y adjuntar justificantes a cada movimiento. Encima de la lista, un resumen agregado en EUR muestra entradas, salidas, saldo neto y número de movimientos de los movimientos filtrados, con desgloses por contraparte y por mes; se calcula en la aplicación con `Decimal` y no se guarda.
 
 ## Comprobaciones
 
@@ -55,7 +55,7 @@ Si no hay movimientos bancarios o el último tiene más de 90 días, la aplicaci
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 508 tests
+uv run pytest                  # 518 tests
 uv run alembic upgrade head    # 6 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```
