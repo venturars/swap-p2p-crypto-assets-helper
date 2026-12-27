@@ -75,8 +75,17 @@ class Settings(BaseSettings):
         ),
     )
     enable_banking_redirect_url: str = Field(
-        "https://127.0.0.1:8888/",
+        "https://127.0.0.1:8889/",
         validation_alias=AliasChoices("ENABLEBANKING_REDIRECT_URL", "ENABLE_BANKING_REDIRECT_URL"),
+    )
+    # Espera del retorno local de la autorización AIS (30 a 900 segundos).
+    enable_banking_callback_timeout_seconds: int = Field(
+        300,
+        ge=30,
+        le=900,
+        validation_alias=AliasChoices(
+            "ENABLEBANKING_CALLBACK_TIMEOUT_SECONDS", "ENABLE_BANKING_CALLBACK_TIMEOUT_SECONDS"
+        ),
     )
 
     @field_validator("database_url", mode="after")

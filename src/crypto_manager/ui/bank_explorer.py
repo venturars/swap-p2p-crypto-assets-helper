@@ -9,6 +9,7 @@ disponible para cerrarlo.
 from __future__ import annotations
 
 import html
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
@@ -354,7 +355,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
     )
     attachment_view = widgets.HTML(value="")
 
-    state: dict[str, Any] = {"rows": [], "page": 0, "coverage": None}
+    state: dict[str, Any] = {"rows": [], "page": 0, "coverage": None, "callback": None}
 
     def _pagination_buttons(pages: int) -> list[widgets.Widget]:
         current = state["page"]
@@ -505,16 +506,63 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         except Exception as exc:
             ais_view.value = render_error(exc, "consultar el estado AIS")
 
+    def _close_callback() -> None:
+        """Cierra el servidor de retorno abierto, si lo hay, antes de abrir otro."""
+        previous = state.get("callback")
+        state["callback"] = None
+        if previous is not None:
+            previous.close()
+
+    def _finish_local(callback: Any, timeout: float) -> None:
+        """Espera el retorno en segundo plano y completa la autorización con el ``code``.
+
+        Solo asigna textos y llama a ``_refresh_all``. Un error del banco o el vencimiento del
+        plazo no crean sesión; el campo de código SCA sigue disponible como respaldo.
+        """
+        try:
+            code = callback.wait_code(timeout)
+            with _service() as service:
+                result = service.complete_and_sync(code)
+            ais_view.value = status_banner(
+                f"Autorización completada y sincronizada: {result['sync']}", "ok"
+            )
+        except Exception as exc:
+            ais_view.value = render_error(exc, "completar la autorización AIS")
+        finally:
+            callback.close()
+            if state.get("callback") is callback:
+                state["callback"] = None
+        _refresh_all()
+
     def _on_ais_auth(_button: widgets.Button) -> None:
+        _close_callback()
         try:
             with _service() as service:
-                result = service.start_authorization()
-            ais_view.value = status_banner(
-                f"Abre esta URL para autorizar Revolut: {result.get('url')}", "ok"
-            )
+                result = service.start_local_authorization()
         except Exception as exc:
             ais_view.value = render_error(exc, "iniciar la autorización AIS")
             _load_coverage()
+            return
+        callback = result["callback"]
+        state["callback"] = callback
+        ais_view.value = (
+            status_banner(
+                "El navegador mostrará un aviso de certificado autofirmado la primera vez: "
+                "acéptelo para completar el retorno.",
+                "warning",
+            )
+            + status_banner(f"Abre esta URL para autorizar Revolut: {result.get('url')}", "ok")
+            + status_banner(
+                "Esperando el retorno local. Si no llega, use el campo de código SCA.",
+                "ok",
+            )
+        )
+        threading.Thread(
+            target=_finish_local,
+            args=(callback, result["timeout_seconds"]),
+            name="bank-local-callback",
+            daemon=True,
+        ).start()
 
     def _on_ais_sync(_button: widgets.Button) -> None:
         code = bank_code.value.strip()

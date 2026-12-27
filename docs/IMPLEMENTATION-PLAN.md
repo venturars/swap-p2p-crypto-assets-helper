@@ -18,7 +18,7 @@ La implementación consta de seis fases. Las fases 1 y 2 están implementadas y 
 **Verificación realizada**
 
 - `uv run alembic upgrade head` crea el esquema sobre una base limpia sin `-c`.
-- `uv run pytest`: 99 tests en verde al cerrar la fase; la suite actual tiene 518 tests (configuración, tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
+- `uv run pytest`: 99 tests en verde al cerrar la fase; la suite actual tiene 560 tests (configuración, tablas y constraints, `UTCDateTime`, exactitud `Decimal`, operaciones y efectivo con auditoría `before`/`after`, documentos, exportación, respaldo/restauración y callbacks de UI).
 - `uv run lint-imports`: 2 contratos kept, 0 broken.
 - `src/crypto_manager/ui/dashboard.ipynb` ejecutable en `127.0.0.1` con token.
 

@@ -207,8 +207,14 @@ class EnableBankingProvider(BankProvider):
         if self._session_id:
             self._request("GET", f"/sessions/{self._session_id}")
 
-    def start_authorization(self, *, redirect_url: str | None = None) -> dict[str, Any]:
-        """Inicia el flujo SCA y devuelve la URL que el titular debe abrir en el navegador."""
+    def start_authorization(
+        self, *, redirect_url: str | None = None, state: str | None = None
+    ) -> dict[str, Any]:
+        """Inicia el flujo SCA y devuelve la URL que el titular debe abrir en el navegador.
+
+        Si se pasa ``state``, se envía ese valor a Enable Banking para que el retorno
+        local lo compruebe; sin él se genera uno, como antes.
+        """
         valid_until = (utcnow() + timedelta(days=180)).isoformat().replace("+00:00", "Z")
         body = {
             "access": {"balances": True, "transactions": True, "valid_until": valid_until},
@@ -218,7 +224,7 @@ class EnableBankingProvider(BankProvider):
             },
             "psu_type": "personal",
             "redirect_url": redirect_url or self.settings.enable_banking_redirect_url,
-            "state": uuid4().hex,
+            "state": state or uuid4().hex,
         }
         return self._request("POST", "/auth", json_body=body)
 

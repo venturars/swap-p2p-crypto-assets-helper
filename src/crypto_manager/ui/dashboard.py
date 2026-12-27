@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import threading
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
@@ -638,11 +639,58 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
         _bank_action(action)
 
+    bank_auth_state: dict[str, Any] = {"callback": None}
+
+    def _close_bank_callback() -> None:
+        """Cierra el servidor de retorno abierto, si lo hay, antes de abrir otro."""
+        previous = bank_auth_state["callback"]
+        bank_auth_state["callback"] = None
+        if previous is not None:
+            previous.close()
+
+    def _finish_bank_local(callback: Any, timeout: float) -> None:
+        """Espera el retorno en segundo plano y completa la sincronización con el ``code``.
+
+        Solo asigna la salida de ``bank_out`` y llama a ``refresh``. Un error del banco o el
+        vencimiento del plazo no crean sesión; el campo de código SCA sigue como respaldo.
+        """
+        try:
+            code = callback.wait_code(timeout)
+            with session_scope() as session:
+                result = BankSyncService(session, settings).complete_and_sync(code)
+            with bank_out:
+                bank_out.clear_output(wait=True)
+                print("Sincronización AIS:", result["sync"])
+        except Exception as exc:
+            with bank_out:
+                bank_out.clear_output(wait=True)
+                print("Error:", redact_text(str(exc)))
+        finally:
+            callback.close()
+            if bank_auth_state["callback"] is callback:
+                bank_auth_state["callback"] = None
+        refresh()
+
     def on_bank_auth(_: Any) -> None:
+        _close_bank_callback()
+
         def action() -> None:
             with session_scope() as session:
-                result = BankSyncService(session, settings).start_authorization()
-                print("Abre esta URL para autorizar Revolut:", result.get("url"))
+                result = BankSyncService(session, settings).start_local_authorization()
+            callback = result["callback"]
+            bank_auth_state["callback"] = callback
+            print(
+                "El navegador mostrará un aviso de certificado autofirmado la primera vez: "
+                "acéptelo para completar el retorno."
+            )
+            print("Abre esta URL para autorizar Revolut:", result.get("url"))
+            print("Esperando el retorno local. Si no llega, use el campo de código SCA.")
+            threading.Thread(
+                target=_finish_bank_local,
+                args=(callback, result["timeout_seconds"]),
+                name="bank-local-callback",
+                daemon=True,
+            ).start()
 
         _bank_action(action)
 

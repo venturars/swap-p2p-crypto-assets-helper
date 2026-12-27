@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import runpy
+import threading
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -203,6 +204,23 @@ def test_descarga_de_pdf_muestra_enlace(
     assert doc.storage_path in enlaces[0].path
 
 
+class _RetornoFalso:
+    """Retorno local simulado: el hilo espera hasta que lo cierran; no entrega código."""
+
+    redirect_url = "https://127.0.0.1:8889/"
+    timeout_seconds = 30
+
+    def __init__(self) -> None:
+        self.liberar = threading.Event()
+
+    def wait_code(self, timeout: float) -> str:
+        self.liberar.wait(timeout)
+        raise RuntimeError("Retorno cerrado sin código")
+
+    def close(self) -> None:
+        self.liberar.set()
+
+
 def test_acciones_de_banca_ais_con_servicio_simulado(
     settings: Settings,
     capsys: pytest.CaptureFixture[str],
@@ -210,14 +228,29 @@ def test_acciones_de_banca_ais_con_servicio_simulado(
 ) -> None:
     servicio = MagicMock()
     servicio.status.return_value = {"linked": True}
-    servicio.start_authorization.return_value = {"url": "http://127.0.0.1:8888/authorizar"}
+    retorno = _RetornoFalso()
+    servicio.start_local_authorization.return_value = {
+        "url": "https://sca.example/authorizar",
+        "callback": retorno,
+        "timeout_seconds": 30,
+    }
     servicio.complete_and_sync.return_value = {"sync": "sincronizado"}
     monkeypatch.setattr(dashboard, "BankSyncService", lambda *_args, **_kwargs: servicio)
 
     tab = build_dashboard(settings)
     assert "Estado AIS:" in _click(tab, "Estado AIS", capsys)
-    assert "http://127.0.0.1:8888/authorizar" in _click(tab, "Iniciar autorización", capsys)
+    salida = _click(tab, "Iniciar autorización", capsys)
+    assert "https://sca.example/authorizar" in salida
+    assert "certificado autofirmado" in salida
+    servicio.start_local_authorization.assert_called_once()
     assert "Pega el código SCA del retorno" in _click(tab, "Completar y sincronizar", capsys)
+
+    # El retorno de la prueba se cierra sin código: el hilo termina sin sincronizar.
+    retorno.close()
+    for hilo in threading.enumerate():
+        if hilo.name == "bank-local-callback":
+            hilo.join(5)
+    servicio.complete_and_sync.assert_not_called()
 
     _by_description(tab, widgets.Text, "Código SCA").value = "codigo-sca-123"
     salida = _click(tab, "Completar y sincronizar", capsys)

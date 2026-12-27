@@ -418,6 +418,49 @@ class BankSyncService:
         require_ais_allowed(self.session)
         return self.provider.start_authorization()
 
+    def start_local_authorization(self) -> dict[str, Any]:
+        """Inicia la autorización AIS con retorno local en loopback.
+
+        Comprueba la cobertura de 90 días, abre el servidor de retorno y solo después pide la
+        URL SCA con el ``state`` de ese servidor. Devuelve ``url``, ``callback`` (objeto con
+        ``wait_code`` y ``close``) y ``timeout_seconds``. Si el servidor no se abre, lanza
+        ``DomainError`` ``RETORNO_LOCAL_NO_DISPONIBLE`` y no devuelve URL.
+        """
+        from uuid import uuid4
+
+        from crypto_manager.banking.enable_banking import EnableBankingError
+        from crypto_manager.banking.local_callback import start_local_callback
+        from crypto_manager.config.logging import redact_text
+        from crypto_manager.operations.banking_coverage import require_ais_allowed
+
+        require_ais_allowed(self.session)
+        settings = self.provider.settings
+        key_path = settings.enable_banking_private_key_path
+        if key_path is None:
+            raise DomainError(
+                "Configure ENABLEBANKING_PRIVATE_KEY_PATH para el retorno local",
+                code="RETORNO_LOCAL_NO_DISPONIBLE",
+            )
+        state = uuid4().hex
+        timeout = settings.enable_banking_callback_timeout_seconds
+        try:
+            callback = start_local_callback(
+                settings.enable_banking_redirect_url,
+                cert_dir=key_path.parent,
+                state=state,
+                timeout_seconds=timeout,
+            )
+        except EnableBankingError as exc:
+            raise DomainError(redact_text(str(exc)), code="RETORNO_LOCAL_NO_DISPONIBLE") from exc
+        try:
+            result = self.provider.start_authorization(
+                redirect_url=callback.redirect_url, state=state
+            )
+        except Exception:
+            callback.close()
+            raise
+        return {"url": result.get("url"), "callback": callback, "timeout_seconds": timeout}
+
     def complete_and_sync(self, code: str, *, strategy: str = "longest") -> dict[str, Any]:
         from crypto_manager.operations.banking_coverage import require_ais_allowed
 
