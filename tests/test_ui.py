@@ -346,3 +346,321 @@ def test_sincronizar_refresca_la_pestana_wallets(
     for chain_id in cadenas:
         esperado += [("sync", chain_id), ("overview", None)]
     assert eventos == esperado
+
+
+def test_run_del_tablero_no_filtra_parametros_de_sqlalchemy(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # RNF-13: SQLAlchemy incluye los valores de la fila en [parameters: …]; el tablero no los
+    # muestra y usa el mensaje genérico.
+    from sqlalchemy.exc import OperationalError
+
+    valor = "Ref-tablero-42-secreta"
+    original = OperationalError(
+        "SELECT cash_movements.id FROM cash_movements WHERE counterparty_reference = ?",
+        {"p1": valor},
+        Exception("disk I/O error"),
+    )
+
+    def _falla(self: CashService) -> Decimal:
+        raise original
+
+    monkeypatch.setattr(CashService, "cash_balance", _falla)
+    tab = build_dashboard(settings)
+    capsys.readouterr()
+    _button(tab, "Actualizar efectivo").click()
+    salida = capsys.readouterr().out
+    assert "No se pudo completar la acción. Revisa los datos y vuelve a intentarlo." in salida
+    assert valor not in salida
+    assert "[parameters" not in salida
+    assert "disk I/O error" not in salida
+
+
+def test_run_del_tablero_muestra_error_de_dominio_redactado(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # RNF-13: un error de dominio muestra su mensaje, con las credenciales redactadas.
+    from crypto_manager.operations import errors
+
+    secreto = "api_key=clave-secreta-456"
+
+    def _falla(self: CashService) -> Decimal:
+        raise errors.DomainError(f"Configuración no válida con {secreto}")
+
+    monkeypatch.setattr(CashService, "cash_balance", _falla)
+    tab = build_dashboard(settings)
+    capsys.readouterr()
+    _button(tab, "Actualizar efectivo").click()
+    salida = capsys.readouterr().out
+    assert "Configuración no válida con" in salida
+    assert "clave-secreta-456" not in salida
+    assert "No se pudo completar la acción" not in salida
+
+
+def _html_de(root: widgets.Widget) -> str:
+    return "".join(w.value for w in _walk(root) if isinstance(w, widgets.HTML))
+
+
+def test_refresh_bank_sync_info_no_filtra_parametros(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # RNF-13: el aviso AIS del tablero no muestra [parameters: …] ni el valor de la fila.
+    from sqlalchemy.exc import OperationalError
+
+    from crypto_manager.operations.service import BankSyncService
+
+    valor = "Ref-banca-11-secreta"
+    original = OperationalError(
+        "SELECT bank_transactions.id FROM bank_transactions WHERE reference = ?",
+        {"p1": valor},
+        Exception("disk I/O error"),
+    )
+
+    def _falla(self: BankSyncService) -> dict[str, Any]:
+        raise original
+
+    monkeypatch.setattr(BankSyncService, "last_sync_status", _falla)
+    tab = build_dashboard(settings)
+    tab.refresh()
+    html = _html_de(tab)
+    assert (
+        "Error al consultar la última actualización bancaria: "
+        "No se pudo completar la acción. Revisa los datos y vuelve a intentarlo." in html
+    )
+    assert valor not in html
+    assert "[parameters" not in html
+    assert "disk I/O error" not in html
+
+
+def test_refresh_bank_sync_info_muestra_dominio_redactado(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # RNF-13: un error de dominio en el aviso AIS muestra su mensaje redactado.
+    from crypto_manager.operations import errors
+    from crypto_manager.operations.service import BankSyncService
+
+    secreto = "api_key=clave-banca-44"
+
+    def _falla(self: BankSyncService) -> dict[str, Any]:
+        raise errors.DomainError(f"Sesión bancaria no válida con {secreto}")
+
+    monkeypatch.setattr(BankSyncService, "last_sync_status", _falla)
+    tab = build_dashboard(settings)
+    tab.refresh()
+    html = _html_de(tab)
+    assert "Error al consultar la última actualización bancaria: " in html
+    assert "Sesión bancaria no válida con" in html
+    assert "clave-banca-44" not in html
+    assert "No se pudo completar la acción" not in html
+
+
+def test_finish_bank_local_muestra_dominio_redactado(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # RNF-13: un error de dominio en el retorno local AIS muestra su mensaje redactado.
+    import threading
+
+    from crypto_manager.operations import errors
+    from crypto_manager.operations.service import BankSyncService
+
+    secreto = "api_key=clave-retorno-55"
+
+    class _Retorno:
+        timeout_seconds = 1
+
+        def wait_code(self, timeout: float) -> str:
+            raise errors.DomainError(f"Código de retorno no válido con {secreto}")
+
+        def close(self) -> None:
+            return None
+
+    def _inicio(self: BankSyncService) -> dict[str, Any]:
+        return {"callback": _Retorno(), "timeout_seconds": 1, "url": "https://127.0.0.1:8889/"}
+
+    monkeypatch.setattr(BankSyncService, "start_local_authorization", _inicio)
+    tab = build_dashboard(settings)
+    capsys.readouterr()
+    _button(tab, "Iniciar autorización").click()
+    for hilo in threading.enumerate():
+        if hilo.name == "bank-local-callback":
+            hilo.join(5)
+    salida = capsys.readouterr().out
+    assert "Error: Código de retorno no válido con" in salida
+    assert "clave-retorno-55" not in salida
+    assert "No se pudo completar la acción" not in salida
+
+
+def test_sync_por_red_no_filtra_parametros(
+    settings: Settings,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # RNF-13: el bucle de sincronización por red muestra el mensaje genérico, sin parámetros.
+    from sqlalchemy.exc import OperationalError
+
+    from crypto_manager.operations.service import WalletService
+    from crypto_manager.ui import dashboard
+
+    _carteras_activas(session)
+    primera = WalletService(session, settings).active_chain_ids()[0]
+    valor = "Ref-red-22-secreta"
+
+    class _Falla(WalletService):
+        def sync_chain(self, chain_id: int) -> dict[str, Any]:
+            if chain_id == primera:
+                raise OperationalError(
+                    "INSERT INTO blockchain_transactions (tx_hash) VALUES (?)",
+                    {"p1": valor},
+                    Exception("disk I/O error"),
+                )
+            return {
+                "chain_id": chain_id,
+                "network": "red-b",
+                "status": "completed",
+                "records_inserted": 0,
+                "records_skipped": 0,
+            }
+
+    monkeypatch.setattr(dashboard, "WalletService", _Falla)
+    tab = build_dashboard(settings)
+    capsys.readouterr()
+    _button(tab, "Sincronizar ahora").click()
+    salida = capsys.readouterr().out
+    assert (
+        f"{primera}: error · No se pudo completar la acción. "
+        "Revisa los datos y vuelve a intentarlo." in salida
+    )
+    assert valor not in salida
+    assert "[parameters" not in salida
+    assert "disk I/O error" not in salida
+
+
+def test_sync_por_red_muestra_dominio_redactado(
+    settings: Settings,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # RNF-13: un error de dominio en la sincronización por red muestra su mensaje redactado.
+    from crypto_manager.operations import errors
+    from crypto_manager.operations.service import WalletService
+    from crypto_manager.ui import dashboard
+
+    _carteras_activas(session)
+    primera = WalletService(session, settings).active_chain_ids()[0]
+    secreto = "api_key=clave-secreta-789"
+
+    class _Falla(WalletService):
+        def sync_chain(self, chain_id: int) -> dict[str, Any]:
+            if chain_id == primera:
+                raise errors.DomainError(f"Configuración no válida con {secreto}")
+            return {
+                "chain_id": chain_id,
+                "network": "red-b",
+                "status": "completed",
+                "records_inserted": 0,
+                "records_skipped": 0,
+            }
+
+    monkeypatch.setattr(dashboard, "WalletService", _Falla)
+    tab = build_dashboard(settings)
+    capsys.readouterr()
+    _button(tab, "Sincronizar ahora").click()
+    salida = capsys.readouterr().out
+    assert f"{primera}: error · Configuración no válida con" in salida
+    assert "clave-secreta-789" not in salida
+
+
+def test_finish_bank_local_no_filtra_parametros(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # RNF-13: el retorno local de AIS, si falla con SQLAlchemy, no muestra [parameters: …].
+    import threading
+
+    from sqlalchemy.exc import OperationalError
+
+    from crypto_manager.operations.service import BankSyncService
+
+    valor = "Ref-retorno-33-secreta"
+
+    class _Retorno:
+        timeout_seconds = 1
+
+        def wait_code(self, timeout: float) -> str:
+            raise OperationalError(
+                "UPDATE bank_sessions SET code = ?",
+                {"p1": valor},
+                Exception("disk I/O error"),
+            )
+
+        def close(self) -> None:
+            return None
+
+    def _inicio(self: BankSyncService) -> dict[str, Any]:
+        return {"callback": _Retorno(), "timeout_seconds": 1, "url": "https://127.0.0.1:8889/"}
+
+    monkeypatch.setattr(BankSyncService, "start_local_authorization", _inicio)
+    tab = build_dashboard(settings)
+    capsys.readouterr()
+    _button(tab, "Iniciar autorización").click()
+    for hilo in threading.enumerate():
+        if hilo.name == "bank-local-callback":
+            hilo.join(5)
+    salida = capsys.readouterr().out
+    assert (
+        "Error: No se pudo completar la acción. Revisa los datos y vuelve a intentarlo." in salida
+    )
+    assert valor not in salida
+    assert "[parameters" not in salida
+    assert "disk I/O error" not in salida
+
+
+def test_tablero_efectivo_sin_recibo(settings: Settings, session: Session) -> None:
+    # RF-10: el tablero no tiene caja ni columna de recibo; el alta de efectivo se registra.
+    CashService(session).add_movement(
+        CashMovementCreate(
+            occurred_at=datetime(2026, 6, 10, tzinfo=UTC),
+            amount_eur=Decimal("12.00"),
+            direction="incoming",
+            description="Sin recibo",
+        )
+    )
+    session.commit()
+    tab = build_dashboard(settings)
+    assert not [
+        w for w in _walk(tab) if isinstance(w, widgets.Text) and w.description == "Nº recibo"
+    ]
+    _button(tab, "Actualizar efectivo").click()
+    html = _html_de(tab)
+    assert "<th>Recibo</th>" not in html
+    assert "<th>Referencia</th>" in html
+    assert "Sin recibo" in html
+
+
+def test_criterio_comun_de_mensajes_de_error() -> None:
+    # RNF-13 y RNF-16: validación con campo sin valores; dominio redactado; resto genérico.
+    from pydantic import BaseModel, ValidationError
+
+    from crypto_manager.operations import errors
+    from crypto_manager.ui import dashboard
+    from crypto_manager.ui import errors as ui_errors
+
+    class Modelo(BaseModel):
+        importe: Decimal
+
+    try:
+        Modelo(importe="no-numero-987")
+    except ValidationError as exc:
+        validacion = ui_errors.error_message(exc)
+    assert validacion.startswith("importe:")
+    assert "no-numero-987" not in validacion
+
+    dominio = ui_errors.error_message(errors.DomainError("Fallo con api_key=clave-secreta-321"))
+    assert "clave-secreta-321" not in dominio
+    assert dominio.startswith("Fallo con")
+
+    generico = ui_errors.error_message(RuntimeError("texto original con valor-999"))
+    assert generico == ui_errors.GENERIC_ERROR_MESSAGE
+    assert "valor-999" not in generico
+    assert dashboard.error_message is ui_errors.error_message

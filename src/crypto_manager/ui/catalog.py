@@ -2,7 +2,8 @@
 
 Solo llama a ``CatalogService``. No importa modelos, blockchain ni web3. La URL del RPC se
 edita en el formulario y se enmascara en la tabla, los avisos y los errores. Cada acción abre
-una ``Session``, confirma si escribe y muestra el error saneado con ``redact_text``.
+una ``Session``, confirma si escribe y muestra el error con el criterio común de ``ui/errors.py``,
+enmascarando además cualquier URL del RPC.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.catalog import CatalogService
 from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.schemas import NetworkCreate, TokenCreate
+from crypto_manager.ui.errors import error_message
 from crypto_manager.ui.theme import (
     ACTION_LAYOUT,
     BUTTON_CLASS_DEACTIVATE,
@@ -121,8 +123,8 @@ def render_probe(result: dict[str, Any]) -> str:
 
 
 def render_error(exc: Exception) -> str:
-    """Error del cuaderno: sin URL ni credenciales, con el mensaje escapado."""
-    return status_banner(f"Error: {_sanear(str(exc))}", "error")
+    """Error del cuaderno con el criterio común, sin URL, credenciales ni parámetros de fila."""
+    return status_banner(f"Error: {_sanear(error_message(exc))}", "error")
 
 
 def _network_options(networks: list[dict[str, Any]]) -> list[tuple[str, Any]]:

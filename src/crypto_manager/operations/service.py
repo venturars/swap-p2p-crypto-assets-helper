@@ -16,6 +16,7 @@ from crypto_manager.accounting.fx import FrankfurterFxClient
 from crypto_manager.config.constants import DISPLAY_TZ
 from crypto_manager.models import (
     Asset,
+    AuditLog,
     BankTransaction,
     BlockchainTransaction,
     CashMovement,
@@ -31,6 +32,7 @@ from crypto_manager.operations.errors import DomainError, ExternalError, NotFoun
 from crypto_manager.operations.schemas import (
     BankTransactionFilter,
     CashMovementCreate,
+    CashMovementFilter,
     CashMovementUpdate,
     OperationCreate,
     OperationUpdate,
@@ -257,6 +259,72 @@ class CashService:
             stmt = stmt.where(CashMovement.operation_id == operation_id)
         stmt = stmt.order_by(CashMovement.occurred_at.desc()).limit(limit)
         return list(self.session.scalars(stmt).all())
+
+    def list_rows(self, filters: CashMovementFilter | None = None) -> list[dict[str, Any]]:
+        """Lista de movimientos de efectivo con filtros, sin exponer ORM.
+
+        Los filtros se combinan (Y). Las fechas son días de ``DISPLAY_TZ``: ``date_from`` es el
+        inicio de su día y ``date_to`` incluye todo su día. ``text`` busca sin distinguir
+        mayúsculas en la referencia de contraparte y la descripción, con ``%``, ``_`` y ``\\``
+        escapados. Orden: fecha descendente y, a igualdad, id descendente. Lanza
+        ``DomainError`` ``FILTRO_NO_VALIDO`` si el rango de fechas está invertido, antes de
+        consultar.
+        """
+        flt = filters or CashMovementFilter()
+        if flt.date_from is not None and flt.date_to is not None and flt.date_from > flt.date_to:
+            raise DomainError("El rango de fechas está invertido", code="FILTRO_NO_VALIDO")
+
+        tz = ZoneInfo(DISPLAY_TZ)
+        stmt = select(CashMovement)
+        if flt.direction is not None:
+            stmt = stmt.where(CashMovement.direction == flt.direction)
+        if flt.text is not None:
+            pattern = f"%{_escape_like(flt.text)}%"
+            stmt = stmt.where(
+                or_(
+                    CashMovement.counterparty_reference.ilike(pattern, escape="\\"),
+                    CashMovement.description.ilike(pattern, escape="\\"),
+                )
+            )
+        if flt.date_from is not None:
+            start = datetime(flt.date_from.year, flt.date_from.month, flt.date_from.day, tzinfo=tz)
+            stmt = stmt.where(CashMovement.occurred_at >= as_utc(start))
+        if flt.date_to is not None:
+            next_day = flt.date_to + timedelta(days=1)
+            end = datetime(next_day.year, next_day.month, next_day.day, tzinfo=tz)
+            stmt = stmt.where(CashMovement.occurred_at < as_utc(end))
+        stmt = stmt.order_by(CashMovement.occurred_at.desc(), CashMovement.id.desc())
+        return [_cash_movement_dict(mov) for mov in self.session.scalars(stmt).all()]
+
+    def get_movement(self, mov_id: int) -> dict[str, Any]:
+        """Detalle de un movimiento de efectivo, con su fecha de alta.
+
+        ``created_at`` es la fecha del asiento ``create`` de ``audit_log`` para el movimiento, o
+        ``None`` si no existe. Lanza ``NotFoundError`` si el movimiento no existe.
+        """
+        movement = self.session.get(CashMovement, mov_id)
+        if movement is None:
+            raise NotFoundError(f"Movimiento de efectivo {mov_id} no encontrado")
+        created = self.session.scalar(
+            select(AuditLog.created_at)
+            .where(
+                AuditLog.entity_type == "cash_movement",
+                AuditLog.entity_id == str(mov_id),
+                AuditLog.action == "create",
+            )
+            .order_by(AuditLog.id.asc())
+            .limit(1)
+        )
+        detail = _cash_movement_dict(movement)
+        detail["created_at"] = as_utc(created) if created is not None else None
+        return detail
+
+    def summary(self, filters: CashMovementFilter | None = None) -> dict[str, Any]:
+        """Totales en EUR de los mismos movimientos que ``list_rows``, en ``Decimal``.
+
+        Devuelve entradas, salidas, neto y recuento. Hereda las validaciones de ``list_rows``.
+        """
+        return _summarize_rows(self.list_rows(filters))
 
 
 class AccountingService:
@@ -573,6 +641,26 @@ def _summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "outgoing": outgoing,
         "net": incoming - outgoing,
         "count": len(rows),
+    }
+
+
+def _escape_like(text: str) -> str:
+    """Escapa los comodines de LIKE para que ``%``, ``_`` y ``\\`` se busquen literalmente."""
+    return re.sub(r"([\\%_])", r"\\\1", text)
+
+
+def _cash_movement_dict(mov: CashMovement) -> dict[str, Any]:
+    """Serializa un movimiento de efectivo para la capa de UI, sin exponer ORM."""
+    return {
+        "id": mov.id,
+        "occurred_at": as_utc(mov.occurred_at),
+        "amount_eur": mov.amount_eur,
+        "direction": mov.direction,
+        "counterparty_reference": mov.counterparty_reference,
+        "operation_id": mov.operation_id,
+        "description": mov.description,
+        "document_id": mov.document_id,
+        "updated_at": as_utc(mov.updated_at),
     }
 
 

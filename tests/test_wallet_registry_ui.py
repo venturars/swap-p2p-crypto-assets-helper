@@ -207,6 +207,26 @@ def test_render_error_abrevia_la_direccion_y_sanea() -> None:
     assert "clave-123" not in texto
 
 
+def test_render_error_no_filtra_parametros_de_sqlalchemy() -> None:
+    """RNF-17: una excepción de SQLAlchemy no muestra sus parámetros ni el valor de la fila."""
+    from sqlalchemy.exc import OperationalError
+
+    valor = "Ref-cartera-55-secreta"
+    texto = render_error(
+        OperationalError(
+            "INSERT INTO wallets (alias) VALUES (?)",
+            {"p1": valor},
+            Exception("disk I/O error"),
+        )
+    )
+
+    assert "cm-banner-error" in texto
+    assert "No se pudo completar la acción. Revisa los datos y vuelve a intentarlo." in texto
+    assert valor not in texto
+    assert "[parameters" not in texto
+    assert "disk I/O error" not in texto
+
+
 # --- Construcción y acciones con widgets reales -----------------------------------------------
 
 
@@ -652,8 +672,9 @@ def test_copia_por_fila_con_error_muestra_aviso_saneado(
     _copiar_de_fila(cuaderno, "Fila").click()
 
     salida = _salida(cuaderno)
+    # RNF-17: una excepción que no es de dominio muestra el mensaje genérico, sin su texto.
     assert "cm-banner-error" in salida
-    assert "0x1111…1111" in salida
+    assert "No se pudo completar la acción" in salida
     assert WALLET_A not in salida
     assert "secreto-456" not in salida
 
@@ -754,8 +775,9 @@ def test_copiar_con_error_muestra_el_aviso_saneado(
     _boton(cuaderno, "Copiar dirección").click()
 
     salida = _salida(cuaderno)
+    # RNF-17: una excepción que no es de dominio muestra el mensaje genérico, sin su texto.
     assert "cm-banner-error" in salida
-    assert "0x1111…1111" in salida
+    assert "No se pudo completar la acción" in salida
     assert WALLET_A not in salida
     assert "secreto-123" not in salida
 

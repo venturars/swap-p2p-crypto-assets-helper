@@ -167,7 +167,8 @@ def test_schemas_validan_importes_comisiones_y_fechas() -> None:
         CashMovementUpdate(amount_eur=Decimal("0"))
     movimiento = CashMovementUpdate(amount_eur=Decimal("12.50"))
     assert movimiento.amount_eur == Decimal("12.50")
-    assert CashMovementUpdate(occurred_at=None).occurred_at is None
+    with pytest.raises(ValidationError, match="no puede quedar vacío"):
+        CashMovementUpdate(occurred_at=None)
     assert CashMovementUpdate(occurred_at=momento).occurred_at == datetime(
         2026, 6, 10, 12, 0, tzinfo=UTC
     )

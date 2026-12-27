@@ -13,11 +13,11 @@ import ipywidgets as widgets
 from sqlalchemy.orm import Session
 
 from crypto_manager.accounting.fx import FrankfurterFxClient, quote_commission
-from crypto_manager.config.logging import redact_text
 from crypto_manager.config.plan_lifecycle import cleanup_completed_plan
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.documents.service import DocumentService
+from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.schemas import (
     CashMovementCreate,
     OperationCreate,
@@ -31,6 +31,7 @@ from crypto_manager.operations.service import (
     OperationService,
     WalletService,
 )
+from crypto_manager.ui.errors import error_message
 from crypto_manager.ui.theme import status_banner
 
 
@@ -38,12 +39,12 @@ def _parse_decimal(text: str, field: str, *, required: bool = False) -> Decimal 
     value = str(text or "").strip()
     if not value:
         if required:
-            raise ValueError(f"{field} es obligatorio")
+            raise DomainError(f"{field} es obligatorio")
         return None
     try:
         return Decimal(value.replace(",", "."))
     except InvalidOperation as exc:
-        raise ValueError(f"{field} debe ser un número decimal válido") from exc
+        raise DomainError(f"{field} debe ser un número decimal válido") from exc
 
 
 def _date_to_utc(value: date | datetime | None) -> datetime | None:
@@ -155,7 +156,6 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     )
     cash_reference = widgets.Text(description="Referencia")
     cash_desc = widgets.Text(description="Descripción")
-    cash_receipt = widgets.Text(description="Nº recibo")
     btn_cash_add = widgets.Button(description="Añadir movimiento", button_style="success")
     cash_out = widgets.Output()
     cash_balance_html = widgets.HTML(value="<p>Saldo: —</p>")
@@ -231,7 +231,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             "<tr>"
             f"<td>{_esc(m.id)}</td><td>{_esc(m.occurred_at)}</td>"
             f"<td>{_esc(m.direction)}</td><td>{_esc(m.amount_eur)}</td>"
-            f"<td>{_esc(m.counterparty_reference)}</td><td>{_esc(m.receipt_number)}</td>"
+            f"<td>{_esc(m.counterparty_reference)}</td>"
             f"<td>{_esc(m.operation_id)}</td><td>{_esc(m.description)}</td>"
             "</tr>"
             for m in movements
@@ -239,7 +239,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         cash_list.value = (
             "<table border='1' cellpadding='4'>"
             "<tr><th>ID</th><th>Fecha UTC</th><th>Dirección</th><th>EUR</th>"
-            "<th>Referencia</th><th>Recibo</th><th>Operación</th><th>Descripción</th></tr>"
+            "<th>Referencia</th><th>Operación</th><th>Descripción</th></tr>"
             f"{rows}</table>"
         )
 
@@ -343,7 +343,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                 info = BankSyncService(session, settings).last_sync_status()
         except Exception as exc:
             bank_sync_html.value = status_banner(
-                f"Error al consultar la última actualización bancaria: {redact_text(str(exc))}",
+                f"Error al consultar la última actualización bancaria: {error_message(exc)}",
                 "error",
             )
             return
@@ -401,7 +401,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         except Exception as exc:
             with output:
                 output.clear_output(wait=True)
-                print("Error:", redact_text(str(exc)))
+                print("Error:", error_message(exc))
 
     def on_refresh(_: Any) -> None:
         _run(refresh, dash_out)
@@ -463,7 +463,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         def action() -> None:
             op_id = op_review_id.value.strip()
             if not op_id:
-                raise ValueError("Indica el ID de la operación")
+                raise DomainError("Indica el ID de la operación")
             with session_scope() as session:
                 OperationService(session).update_operation(
                     op_id,
@@ -484,7 +484,6 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                     direction=cash_direction.value,
                     counterparty_reference=cash_reference.value.strip() or None,
                     description=cash_desc.value.strip() or None,
-                    receipt_number=cash_receipt.value.strip() or None,
                 )
                 movement = CashService(session).add_movement(data)
                 print(f"Movimiento creado: {movement.id}")
@@ -509,7 +508,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             name = str(item.get("name", ""))
             content = item.get("content", b"")
         else:
-            raise ValueError("Selecciona un fichero antes de subir")
+            raise DomainError("Selecciona un fichero antes de subir")
         if isinstance(content, memoryview):
             content = content.tobytes()
         if not isinstance(content, bytes):
@@ -546,7 +545,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         def action() -> None:
             doc_id_value = doc_id.value.strip()
             if not doc_id_value:
-                raise ValueError("Indica el ID del documento")
+                raise DomainError("Indica el ID del documento")
             from IPython.display import FileLink, display
 
             with session_scope() as session:
@@ -564,7 +563,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         def action() -> None:
             doc_id_value = doc_id.value.strip()
             if not doc_id_value:
-                raise ValueError("Indica el ID del documento")
+                raise DomainError("Indica el ID del documento")
             with session_scope() as session:
                 DocumentService(settings, session).delete_document(
                     doc_id_value, confirm_delete=doc_confirm.value
@@ -599,7 +598,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                         outcome = WalletService(session, settings).sync_chain(chain_id)
                     _print_wallet_outcome(outcome)
                 except Exception as exc:
-                    print(f"{chain_id}: error · {redact_text(str(exc))}")
+                    print(f"{chain_id}: error · {error_message(exc)}")
                 refresh_wallets()
 
         _run(action, wallet_out)
@@ -654,7 +653,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         except Exception as exc:
             with bank_out:
                 bank_out.clear_output(wait=True)
-                print("Error:", redact_text(str(exc)))
+                print("Error:", error_message(exc))
         finally:
             callback.close()
             if bank_auth_state["callback"] is callback:
@@ -760,7 +759,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             _panel(
                 "Nuevo movimiento de efectivo",
                 widgets.HBox([cash_date, cash_amount, cash_direction]),
-                widgets.HBox([cash_reference, cash_desc, cash_receipt]),
+                widgets.HBox([cash_reference, cash_desc]),
                 btn_cash_add,
                 cash_out,
             ),

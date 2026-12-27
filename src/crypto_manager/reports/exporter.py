@@ -70,7 +70,10 @@ def export_rows(
 
 
 def export_operations(session: Session, path: Path, fmt: str = "csv") -> Path:
-    """Exporta operaciones con IDs y campos fiscales para trazabilidad."""
+    """Exporta operaciones con IDs y campos fiscales para trazabilidad.
+
+    No incluye ``counterparty_id`` (RNF-12, DP-01): la exportación no necesita la contraparte.
+    """
     ops = session.scalars(select(Operation).order_by(Operation.occurred_at)).all()
     rows = [
         {
@@ -84,7 +87,6 @@ def export_operations(session: Session, path: Path, fmt: str = "csv") -> Path:
             "exchange_rate": op.exchange_rate,
             "fee_eur": op.fee_eur,
             "fee_crypto": op.fee_crypto,
-            "counterparty_id": op.counterparty_id,
             "tax_classification": op.tax_classification,
             "tax_notes": op.tax_notes,
             "description": op.description,
@@ -97,7 +99,11 @@ def export_operations(session: Session, path: Path, fmt: str = "csv") -> Path:
 
 
 def export_cash_movements(session: Session, path: Path, fmt: str = "csv") -> Path:
-    """Exporta movimientos de efectivo con IDs de operación y documento."""
+    """Exporta movimientos de efectivo con IDs de operación y documento.
+
+    No incluye la referencia de contraparte (RNF-12, DP-01): es un dato personal que la
+    exportación no necesita.
+    """
     movements = session.scalars(select(CashMovement).order_by(CashMovement.occurred_at)).all()
     rows = [
         {
@@ -105,12 +111,9 @@ def export_cash_movements(session: Session, path: Path, fmt: str = "csv") -> Pat
             "occurred_at": mov.occurred_at,
             "direction": mov.direction,
             "amount_eur": mov.amount_eur,
-            "counterparty_reference": mov.counterparty_reference,
             "operation_id": mov.operation_id,
             "description": mov.description,
-            "receipt_number": mov.receipt_number,
             "document_id": mov.document_id,
-            "notes": mov.notes,
             "created_at": mov.created_at,
         }
         for mov in movements
