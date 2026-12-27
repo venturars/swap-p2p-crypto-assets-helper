@@ -233,6 +233,24 @@ def _filas(widget: widgets.VBox) -> list[widgets.HBox]:
     return [h for h in _lista(widget).children if isinstance(h, widgets.HBox)]
 
 
+def _pagina(widget: widgets.VBox, nombre: str) -> widgets.Button:
+    """Botón de paginación: «« » o «»» por su texto, «Anterior» o «Siguiente» por su tooltip."""
+    return next(
+        w
+        for w in _descendientes(widget)
+        if isinstance(w, widgets.Button) and nombre in (w.description, w.tooltip)
+    )
+
+
+def _grupo_paginacion(widget: widgets.VBox) -> widgets.HBox:
+    """Grupo unido de paginación: la caja con la clase de grupo del tema."""
+    return next(
+        w
+        for w in _descendientes(widget)
+        if isinstance(w, widgets.HBox) and "cm-join" in w._dom_classes
+    )
+
+
 def _boton_fila(fila: widgets.HBox, descripcion: str) -> widgets.Button:
     return next(
         c for c in fila.children if isinstance(c, widgets.Button) and c.description == descripcion
@@ -736,8 +754,8 @@ def test_detalle_copia_hash_origen_y_destino(
     assert copiados == [hash_salida, WALLET_A, WALLET_B]
 
 
-def test_lista_pagina_de_10_con_navegacion(session: Session, settings: Settings) -> None:
-    """Revisión escenario 2: 16 transacciones dan dos páginas de 10 y 6 filas."""
+def _dieciseis_transacciones(session: Session) -> dict[str, Any]:
+    """Datos base de Alfa más doce entradas: dieciséis transacciones en la cartera de Alfa."""
     ids = _datos(session)
     cartera = session.get(Wallet, ids["a"])
     for indice in range(12):
@@ -752,6 +770,12 @@ def test_lista_pagina_de_10_con_navegacion(session: Session, settings: Settings)
             day=indice % 28 + 1,
         )
     session.commit()
+    return ids
+
+
+def test_lista_pagina_de_10_con_navegacion(session: Session, settings: Settings) -> None:
+    """Revisión escenario 2: 16 transacciones dan dos páginas de 10 y 6 filas."""
+    _dieciseis_transacciones(session)
     session.close()
     widget = _abrir(settings)
 
@@ -759,14 +783,119 @@ def test_lista_pagina_de_10_con_navegacion(session: Session, settings: Settings)
     assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 10
     assert "Página 1 de 2" in _textos(widget)
 
-    _ctl(widget, widgets.Button, "Siguiente").click()
+    _pagina(widget, "»").click()
 
     assert len(_filas(widget)) == 6
     assert "Página 2 de 2" in _textos(widget)
 
-    _ctl(widget, widgets.Button, "Anterior").click()
+    _pagina(widget, "«").click()
 
     assert len(_filas(widget)) == 10
+
+
+def test_paginacion_agrupada_estilo_daisyui(session: Session, settings: Settings) -> None:
+    """Escenario 3: grupo «join», página activa resaltada y extremos deshabilitados."""
+    _dieciseis_transacciones(session)
+    session.close()
+    widget = _abrir(settings)
+
+    grupo = _grupo_paginacion(widget)
+    botones = [w for w in _descendientes(grupo) if isinstance(w, widgets.Button)]
+    assert botones, "El grupo de paginación tiene controles"
+    assert all("cm-join-item" in b._dom_classes for b in botones)
+    activos = [b for b in botones if "cm-join-active" in b._dom_classes]
+    assert [b.description for b in activos] == ["1"]
+    assert _pagina(widget, "«").disabled is True, "Anterior queda deshabilitado en la primera"
+    assert _pagina(widget, "»").disabled is False
+
+    _pagina(widget, "»").click()
+
+    grupo = _grupo_paginacion(widget)
+    botones = [w for w in _descendientes(grupo) if isinstance(w, widgets.Button)]
+    activos = [b for b in botones if "cm-join-active" in b._dom_classes]
+    assert [b.description for b in activos] == ["2"]
+    assert _pagina(widget, "«").disabled is False
+    assert _pagina(widget, "»").disabled is True, "Siguiente queda deshabilitado en la última"
+    assert len(_filas(widget)) == 6
+
+
+def test_cabecera_sin_subtitulo_de_saldos_ni_de_red(session: Session, settings: Settings) -> None:
+    """Revisión escenario 1: la cabecera no muestra el subtítulo de saldos ni el de la red."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+
+    cabecera = _html_con(widget, "Explorador de carteras")
+    assert cabecera == '<div class="cm-header"><h3>Explorador de carteras</h3></div>'
+    todo = _textos(widget)
+    for retirado in (
+        "Saldos, valores USD, transacciones y actividad de una cartera propia",
+        "Solo la sincronización consulta la red",
+    ):
+        assert retirado not in todo
+
+
+def test_todas_las_copias_son_enlaces_sin_boton(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Revisión escenario 2: cada acción de copiar es un enlace subrayado y copia el valor completo."""
+    ids = _dieciseis_transacciones(session)
+    completos: set[str] = set()
+    for tx in session.scalars(
+        select(BlockchainTransaction).where(BlockchainTransaction.wallet_id == ids["a"])
+    ):
+        completos.add(tx.tx_hash)
+        completos.add(tx.to_address if tx.direction == "outgoing" else tx.from_address)
+    completos.update({WALLET_A, WALLET_B})
+    session.close()
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
+    widget = _abrir(settings)
+
+    acciones = [
+        w
+        for w in _descendientes(widget)
+        if isinstance(w, widgets.Button) and str(w.description).startswith("Copiar")
+    ]
+    assert acciones, "Hay acciones de copiar"
+    for accion in acciones:
+        assert "cm-address-link" in accion._dom_classes, f"{accion.description} no es un enlace"
+        assert accion.style.button_color is None, "El enlace no lleva estilo de botón"
+    assert not any(
+        isinstance(w, widgets.Button)
+        and w.description.startswith("Copiar")
+        and "cm-address-link" not in w._dom_classes
+        for w in _descendientes(widget)
+    )
+
+    for accion in acciones:
+        if not accion.disabled:
+            accion.click()
+
+    assert copiados, "Al pulsar los enlaces se copia"
+    assert set(copiados) <= completos, "Se copian valores completos de la base"
+    assert all(len(v) > 20 for v in copiados), "Ningún enlace copia la forma abreviada"
+    assert "Copiado" in _html_con(_detalle(widget), "Copiado")
+
+
+def test_paginacion_no_muestra_textos_anterior_siguiente() -> None:
+    """Revisión escenario 3: la paginación usa « y » con tooltip, no los textos «Anterior» ni «Siguiente»."""
+    texto = Path(wallet_explorer.__file__).read_text(encoding="utf-8")
+    assert 'description="«"' in texto and 'description="»"' in texto
+    assert 'tooltip="Anterior"' in texto and 'tooltip="Siguiente"' in texto
+    assert 'description="Anterior"' not in texto and 'description="Siguiente"' not in texto
+
+
+def test_lista_pagina_de_10_con_navegacion_de_tooltip(session: Session, settings: Settings) -> None:
+    """Revisión escenario 3: los controles de página se localizan por tooltip."""
+    _dieciseis_transacciones(session)
+    session.close()
+    widget = _abrir(settings)
+
+    assert _pagina(widget, "Anterior").disabled is True
+    assert _pagina(widget, "Siguiente").disabled is False
+    _pagina(widget, "Siguiente").click()
+    assert len(_filas(widget)) == 6
 
 
 def test_lista_sin_columnas_de_tipo_ni_sentido(session: Session, settings: Settings) -> None:
@@ -946,5 +1075,9 @@ def test_lista_vacia_no_muestra_detalle(session: Session, settings: Settings) ->
     assert "No hay transacciones" in _texto_lista(widget)
     assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 0
     assert "Sin transacción" in _html_con(_detalle(widget), "Sin transacción")
-    assert _ctl(widget, widgets.Button, "Siguiente").disabled is True
-    assert _ctl(widget, widgets.Button, "Anterior").disabled is True
+    assert not any(
+        isinstance(w, widgets.Button) and w.tooltip == "Siguiente" for w in _descendientes(widget)
+    )
+    assert not any(
+        isinstance(w, widgets.Button) and w.tooltip == "Anterior" for w in _descendientes(widget)
+    )

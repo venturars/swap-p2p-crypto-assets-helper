@@ -28,6 +28,10 @@ from crypto_manager.operations.wallets import WalletRegistryService
 from crypto_manager.ui.clipboard import copy_text
 from crypto_manager.ui.theme import (
     CELL_LAYOUT,
+    JOIN_ACTIVE_CLASS,
+    JOIN_CLASS,
+    JOIN_ITEM_CLASS,
+    LINK_CLASS,
     button_style,
     empty_state,
     header,
@@ -50,6 +54,8 @@ _KIND_LABELS = {"externa": "externa", "interna": "interna entre carteras propias
 _SORT_OPTIONS = [("Tiempo", "time"), ("Moneda", "asset"), ("Red", "network"), ("Valor USD", "usd")]
 _PERIOD_OPTIONS = [("Día", "day"), ("Semana", "week"), ("Mes", "month"), ("Año", "year")]
 PAGE_SIZE = 10
+# Números de página visibles a la vez en la paginación; el resto se alcanza con «« y »».
+_PAGE_WINDOW = 5
 
 
 def _esc(value: Any) -> str:
@@ -228,12 +234,23 @@ def render_transactions(rows: list[dict[str, Any]]) -> str:
     return table_html(_LIST_HEADERS, body)
 
 
+def _copy_link(description: str, disabled: bool = False) -> widgets.Button:
+    """Acción de copiar como enlace subrayado clicable, sin fondo ni borde de botón."""
+    boton = widgets.Button(
+        description=description,
+        disabled=disabled,
+        layout=widgets.Layout(width="auto", margin="0 12px 0 0"),
+    )
+    boton.add_class(LINK_CLASS)
+    return boton
+
+
 def _transaction_widgets(
     rows: list[dict[str, Any]],
     copy_counterparty: Callable[[dict[str, Any]], None],
     copy_hash: Callable[[dict[str, Any]], None],
 ) -> list[widgets.Widget]:
-    """Filas de la página: celdas abreviadas y dos botones que copian el valor completo."""
+    """Filas de la página: celdas abreviadas y dos enlaces que copian el valor completo."""
     if not rows:
         return [widgets.HTML(value=empty_state("No hay transacciones que cumplan los criterios."))]
     head_cells = "".join(f'<div class="cm-cell">{_esc(h)}</div>' for h in _LIST_HEADERS)
@@ -242,20 +259,8 @@ def _transaction_widgets(
     ]
     for row in rows[:PAGE_SIZE]:
         cells = "".join(f'<div class="cm-cell">{c}</div>' for c in _transaction_cells(row))
-        contraparte_button = widgets.Button(
-            description="Copiar contraparte",
-            icon="copy",
-            style=button_style("neutral"),
-            disabled=not _counterparty(row),
-            layout=widgets.Layout(width="auto", min_width="150px"),
-        )
-        hash_button = widgets.Button(
-            description="Copiar hash",
-            icon="copy",
-            style=button_style("neutral"),
-            disabled=not row["tx_hash"],
-            layout=widgets.Layout(width="auto", min_width="120px"),
-        )
+        contraparte_button = _copy_link("Copiar contraparte", disabled=not _counterparty(row))
+        hash_button = _copy_link("Copiar hash", disabled=not row["tx_hash"])
         contraparte_button.on_click(lambda _b, r=row: copy_counterparty(r))
         hash_button.on_click(lambda _b, r=row: copy_hash(r))
         children.append(
@@ -423,9 +428,7 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         description="Sincronizar cartera", icon="refresh", style=button_style("primary")
     )
     sync_view = widgets.HTML(value="")
-    copy_button = widgets.Button(
-        description="Copiar dirección", icon="copy", style=button_style("neutral")
-    )
+    copy_button = _copy_link("Copiar dirección")
     copy_view = widgets.HTML(value="")
     summary_view = widgets.HTML(value="")
 
@@ -452,15 +455,15 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     )
     clear_button = widgets.Button(description="Limpiar", style=button_style("neutral"))
     filter_view = widgets.HTML(value="")
-    prev_button = widgets.Button(description="Anterior", style=button_style("neutral"))
-    next_button = widgets.Button(description="Siguiente", style=button_style("neutral"))
+    pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="0 0 8px 0"))
+    pagination_box.add_class(JOIN_CLASS)
     page_view = widgets.HTML(value="")
     list_box = widgets.VBox()
     tx_select = widgets.Dropdown(options=[], description="Transacción")
     detail_view = widgets.HTML(value="")
-    copy_hash_button = widgets.Button(description="Copiar hash", style=button_style("neutral"))
-    copy_from_button = widgets.Button(description="Copiar origen", style=button_style("neutral"))
-    copy_to_button = widgets.Button(description="Copiar destino", style=button_style("neutral"))
+    copy_hash_button = _copy_link("Copiar hash")
+    copy_from_button = _copy_link("Copiar origen")
+    copy_to_button = _copy_link("Copiar destino")
     tx_copy_view = widgets.HTML(value="")
 
     state: dict[str, Any] = {"rows": [], "page": 0}
@@ -473,6 +476,45 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         detail_view.value = (
             render_transaction_detail(row) if row is not None else empty_state("Sin transacción.")
         )
+
+    def _pagination_buttons(pages: int) -> list[widgets.Widget]:
+        """Grupo «« números »» con la página actual resaltada y los extremos deshabilitados."""
+        current = state["page"]
+        first = max(0, min(current - _PAGE_WINDOW // 2, pages - _PAGE_WINDOW))
+        last = min(pages, first + _PAGE_WINDOW)
+        prev_button = widgets.Button(
+            description="«",
+            tooltip="Anterior",
+            disabled=current == 0,
+            layout=widgets.Layout(width="auto"),
+        )
+        next_button = widgets.Button(
+            description="»",
+            tooltip="Siguiente",
+            disabled=current >= pages - 1,
+            layout=widgets.Layout(width="auto"),
+        )
+        prev_button.on_click(lambda _b: _go_to_page(current - 1))
+        next_button.on_click(lambda _b: _go_to_page(current + 1))
+        buttons: list[widgets.Widget] = [prev_button]
+        for index in range(first, last):
+            numero = widgets.Button(
+                description=str(index + 1),
+                tooltip=f"Página {index + 1}",
+                layout=widgets.Layout(width="auto"),
+            )
+            if index == current:
+                numero.add_class(JOIN_ACTIVE_CLASS)
+            numero.on_click(lambda _b, destino=index: _go_to_page(destino))
+            buttons.append(numero)
+        buttons.append(next_button)
+        for boton in buttons:
+            boton.add_class(JOIN_ITEM_CLASS)
+        return buttons
+
+    def _go_to_page(page: int) -> None:
+        state["page"] = page
+        _render_page()
 
     def _render_page() -> None:
         """Pinta la página actual de la lista; cada página muestra como máximo PAGE_SIZE filas."""
@@ -487,8 +529,7 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             if rows
             else ""
         )
-        prev_button.disabled = state["page"] == 0
-        next_button.disabled = state["page"] >= pages - 1
+        pagination_box.children = _pagination_buttons(pages) if rows else []
         tx_select.options = [(_tx_label(r), r["id"]) for r in current]
         # El detalle toma la primera transacción de esta página, nunca una de otra página.
         tx_select.value = current[0]["id"] if current else None
@@ -624,14 +665,6 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         sort_desc.value = True
         _apply_filters()
 
-    def _on_prev(_button: widgets.Button) -> None:
-        state["page"] -= 1
-        _render_page()
-
-    def _on_next(_button: widgets.Button) -> None:
-        state["page"] += 1
-        _render_page()
-
     def _on_tx(change: dict[str, Any]) -> None:
         if change["name"] == "value":
             _show_detail(change["new"])
@@ -648,8 +681,6 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     sync_button.on_click(_on_sync)
     copy_button.on_click(_on_copy)
     apply_button.on_click(lambda _b: _apply_filters())
-    prev_button.on_click(_on_prev)
-    next_button.on_click(_on_next)
     copy_hash_button.on_click(lambda _b: _copy_selected("tx_hash", "hash"))
     copy_from_button.on_click(lambda _b: _copy_selected("from_address", "origen"))
     copy_to_button.on_click(lambda _b: _copy_selected("to_address", "destino"))
@@ -659,13 +690,7 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     return widgets.VBox(
         [
             style_tag(),
-            widgets.HTML(
-                value=header(
-                    "Explorador de carteras",
-                    "Saldos, valores USD, transacciones y actividad de una cartera propia. "
-                    "Solo la sincronización consulta la red; el resto lee la base local.",
-                )
-            ),
+            widgets.HTML(value=header("Explorador de carteras")),
             widgets.HBox([selector, network, sync_button, copy_button]),
             sync_view,
             copy_view,
@@ -679,7 +704,7 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             widgets.HBox([date_from_text, date_to_text, sort_by, sort_desc]),
             widgets.HBox([apply_button, clear_button]),
             filter_view,
-            widgets.HBox([prev_button, next_button]),
+            pagination_box,
             page_view,
             list_box,
             tx_select,
