@@ -86,7 +86,7 @@ def _local_datetime(value: datetime) -> str:
 
 
 def _midnight_utc(day: date) -> datetime:
-    """Medianoche UTC del día indicado, igual que el alta del tablero."""
+    """Medianoche UTC del día indicado, igual que el alta de efectivo."""
     return datetime(day.year, day.month, day.day, tzinfo=UTC)
 
 

@@ -41,7 +41,7 @@ def all_phases_completed(status_text: str) -> bool:
 def cleanup_completed_plan(root: Path | None = None) -> bool:
     """Elimina el plan temporal y sus enlaces si todas las fases están implementadas.
 
-    Se invoca al construir el tablero. No toca nada mientras quede una fase
+    No se invoca desde ningún cuaderno. No toca nada mientras quede una fase
     pendiente, parcial o sin fila en `docs/status.md`.
     """
     base = Path(root) if root is not None else project_root()

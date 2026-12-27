@@ -1,5 +1,5 @@
 """Sincronización de carteras por red compartida: reanudación, rebobinado, idempotencia,
-servicio ``WalletService.sync_wallet``, filtro del tablero y botón del explorador.
+servicio ``WalletService.sync_wallet``, filtro de carteras y botón del explorador.
 
 Reutiliza ``FakeRpc`` y ``_transfer`` de ``test_blockchain_sync``: un RPC en memoria que filtra
 logs por bloque, dirección y topics. No se consulta ninguna red real.

@@ -74,12 +74,16 @@ def jupyter_command(settings: Settings) -> list[str]:
 
 
 def dashboard_url(port: int, token: str) -> str:
-    """URL local que abre directamente `dashboard.ipynb` con el token."""
-    return f"http://127.0.0.1:{port}/lab/tree/dashboard.ipynb?token={token}"
+    """URL local de la raíz de JupyterLab con el token; la persona elige el cuaderno."""
+    return f"http://127.0.0.1:{port}/lab?token={token}"
+
+
+# Fichero de `ui/` que valida que el servidor sirve la raíz correcta.
+_ROOT_PROBE = "launcher.py"
 
 
 def _server_ready(port: int, token: str, timeout: float = 30.0) -> bool:
-    """Espera a que el servidor sirva `dashboard.ipynb` desde `ui/`.
+    """Espera a que el servidor sirva un fichero de `ui/` como raíz.
 
     Si el puerto ya estaba ocupado por otro Jupyter con distinta raíz, falla
     con un mensaje claro en lugar de abrir una ruta inexistente.
@@ -88,7 +92,7 @@ def _server_ready(port: int, token: str, timeout: float = 30.0) -> bool:
     while time.monotonic() < deadline:
         try:
             response = requests.get(
-                f"http://127.0.0.1:{port}/api/contents/dashboard.ipynb?token={token}",
+                f"http://127.0.0.1:{port}/api/contents/{_ROOT_PROBE}?token={token}",
                 timeout=1,
             )
             if response.status_code == 200:
@@ -132,7 +136,7 @@ def start_jupyterlab(*, open_browser: bool = True, settings: Settings | None = N
     if open_browser:
         webbrowser.open(dashboard_url(port, token))
     print(
-        f"JupyterLab activo en http://127.0.0.1:{port}/lab/tree/dashboard.ipynb "
+        f"JupyterLab activo en http://127.0.0.1:{port}/lab "
         "(raíz: src/crypto_manager/ui, token cargado desde .env)"
     )
     return process.pid
