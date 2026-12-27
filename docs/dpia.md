@@ -26,11 +26,13 @@ Fuente: docs/CONSTITUTION.md, secciones «Objetivo» y «Alcance»; docs/SECURIT
 
 Base jurídica declarada: consentimiento del titular y ejercicio de derechos sobre datos propios en ámbito estrictamente personal (RGPD 6.1.a y RGPD 2.2.c), valoración orientativa no certificada. Para las carteras propias, la base es el uso exclusivamente personal (RGPD 2.2.c), que sustituye al consentimiento; la consulta de lectura al RPC se describe en `docs/SECURITY.md`. Los datos de contrapartes se limitan a un alias elegido por el titular y sin NIF, con exclusión doméstica documentada en `docs/status.md` y su revisión orientativa en el mismo registro; los datos de contrapartes no entran en exportaciones ni informes y, si el tratamiento de datos de terceros dejara de acogerse a la exclusión del art. 2.2.c, habría que documentar una base jurídica específica y la información al interesado. La minimización se aplica mediante alias sin identificadores, `iban_last4` sin IBAN completo y permisos restrictivos por defecto (`0700`/`0600`).
 
-Fuentes de la decisión sobre datos de contrapartes (orientativa, no certificación): EUR-Lex CELEX 32016R0679, CELEX 62017CJ0025 y el checklist de `data-protection-guideline` v0.1.0. Límite: la guía empaqueta el texto de los artículos 6 y 14 (incluido 14.5), pero no el de 2.2.c ni 4.1; esos dos se citan sin consultar su texto oficial.
+Fuentes de la decisión sobre datos de contrapartes (orientativa, no certificación): EUR-Lex CELEX 32016R0679, CELEX 62017CJ0025 y el checklist de `data-protection-guideline` v0.1.0. Límite: la guía empaqueta el texto de los artículos 6 y 14 (incluido 14.5); el de 2.2.c está en EUR-Lex (CELEX 32016R0679), y el de 4.1 se cita sin texto oficial. La conclusión sobre 2.2.c es CL-09 de docs/status.md.
 
 Fuente: docs/CONSTITUTION.md, sección «Datos personales» y «Principios»; docs/SECURITY.md, «Secretos, logs y cuadernos» y «Protección de datos: criterio orientativo»; docs/status.md, decisiones sobre datos de contrapartes
 
 > **Hueco:** si el tratamiento de datos de terceros dejara de acogerse a la exclusión del art. 2.2.c, habría que documentar una base jurídica específica y la información al interesado.
+>
+> **Estado:** el caso actual queda cubierto por CL-09 de docs/status.md, mientras se mantengan sus condiciones. El caso alternativo sigue abierto.
 
 ## 3. Riesgos para los derechos de los interesados
 

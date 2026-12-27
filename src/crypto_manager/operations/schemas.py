@@ -175,10 +175,10 @@ class CashMovementCreate(BaseModel):
     occurred_at: datetime
     amount_eur: Decimal
     direction: Direction
-    counterparty_reference: str | None = None
+    counterparty_reference: str | None = Field(default=None, max_length=255)
     operation_id: str | None = None
     description: str | None = None
-    receipt_number: str | None = None
+    receipt_number: str | None = Field(default=None, max_length=128)
     document_id: str | None = None
     notes: str | None = None
 
@@ -203,15 +203,21 @@ class CashMovementCreate(BaseModel):
 
 
 class CashMovementUpdate(BaseModel):
+    """Corrección de un movimiento de efectivo: los campos obligatorios no pueden quedar vacíos.
+
+    Un campo omitido se conserva; uno informado con ``None`` se rechaza en fecha, importe y
+    sentido, y en los campos de texto vacía su valor.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     occurred_at: datetime | None = None
     amount_eur: Decimal | None = None
     direction: Direction | None = None
-    counterparty_reference: str | None = None
+    counterparty_reference: str | None = Field(default=None, max_length=255)
     operation_id: str | None = None
     description: str | None = None
-    receipt_number: str | None = None
+    receipt_number: str | None = Field(default=None, max_length=128)
     document_id: str | None = None
     notes: str | None = None
 
@@ -223,12 +229,47 @@ class CashMovementUpdate(BaseModel):
     @field_validator("amount_eur")
     @classmethod
     def check_amount(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            raise ValueError("amount_eur no puede quedar vacío")
         return _positive_decimal(value, "amount_eur")
 
     @field_validator("occurred_at")
     @classmethod
     def check_occurred_at(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            raise ValueError("occurred_at no puede quedar vacío")
         return _utc_datetime(value)
+
+    @field_validator("direction")
+    @classmethod
+    def check_direction(cls, value: Direction | None) -> Direction | None:
+        if value is None:
+            raise ValueError("direction no puede quedar vacío")
+        return value
+
+
+class CashMovementFilter(BaseModel):
+    """Criterios opcionales de la lista de movimientos de efectivo.
+
+    Sin criterios, la lista es completa. ``text`` busca en la referencia de contraparte, la
+    descripción y el número de recibo; una cadena vacía cuenta como ausencia de criterio.
+    El rango de fechas se interpreta en días de la zona de visualización.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    direction: Direction | None = None
+    text: str | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
 
 
 class WalletTransactionFilter(BaseModel):

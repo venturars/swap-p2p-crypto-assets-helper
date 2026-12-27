@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import zipfile
-from datetime import UTC
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -95,7 +95,22 @@ def test_export_operations_conserva_decimal_e_ids(
     assert row["exchange_rate"] == "0.9234000000"
     assert "e" not in str(row["crypto_amount"]).lower()
     assert "tax_classification" in row
-    assert "counterparty_id" in row
+    assert "counterparty_id" not in row
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_export_operaciones_sin_contraparte_id(
+    services: SimpleNamespace, session: Session, tmp_path: Path, fmt: str
+) -> None:
+    # RNF-12: la cabecera y las filas de operaciones no traen counterparty_id.
+    _seed_data(services, session)
+    path = tmp_path / f"operaciones-sin-contraparte.{fmt}"
+    export_operations(session, path, fmt)
+    rows = _read_csv(path) if fmt == "csv" else _read_xlsx(path)
+    assert len(rows) == 1
+    assert all("counterparty" not in str(key) for key in rows[0])
+    if fmt == "csv":
+        assert b"counterparty_id" not in path.read_bytes()
 
 
 @pytest.mark.parametrize("fmt", ["csv", "xlsx"])
@@ -113,6 +128,31 @@ def test_export_cash_movements_conserva_decimal_y_trazabilidad(
     assert row["operation_id"] == op.id
     assert "document_id" in row
     assert doc.id is not None
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_export_efectivo_sin_referencia_de_contraparte(
+    services: SimpleNamespace, session: Session, tmp_path: Path, fmt: str
+) -> None:
+    # RNF-12: la referencia de contraparte no sale ni como columna ni como valor.
+    services.cash.add_movement(
+        CashMovementCreate(
+            occurred_at=datetime(2026, 6, 10, 9, 0, tzinfo=UTC),
+            amount_eur=Decimal("20.00"),
+            direction="outgoing",
+            counterparty_reference="Ref-contraparte-55",
+        )
+    )
+    session.commit()
+    path = tmp_path / f"efectivo-sin-ref.{fmt}"
+    export_cash_movements(session, path, fmt)
+    rows = _read_csv(path) if fmt == "csv" else _read_xlsx(path)
+    assert len(rows) == 1
+    assert "counterparty_reference" not in rows[0]
+    assert "Ref-contraparte-55" not in str(rows[0].values())
+    assert rows[0]["amount_eur"] == "20.00"
+    if fmt == "csv":
+        assert b"Ref-contraparte-55" not in path.read_bytes()
 
 
 @pytest.mark.parametrize("fmt", ["csv", "xlsx"])
