@@ -136,6 +136,11 @@ class RpcClient:
             self._w3 = Web3(
                 Web3.HTTPProvider(self.url, request_kwargs={"timeout": self.request_timeout})
             )
+            # Sin dato PoA en el catálogo: el middleware remapea extraData en cadenas PoA
+            # (Polygon, BNB, ...) y no altera los campos que lee la aplicación.
+            from web3.middleware import ExtraDataToPOAMiddleware
+
+            self._w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
         return self._w3
 
     def _read(self, method: str, *args: Any, **kwargs: Any) -> Any:

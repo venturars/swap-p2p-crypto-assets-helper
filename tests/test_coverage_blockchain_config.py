@@ -123,13 +123,21 @@ def test_rpc_url_for_lee_campos_del_ajuste_y_variables_de_entorno(
     assert rpc_url_for("NO_DEFINIDA_RPC_URL", settings) is None
 
 
-def test_rpc_client_no_inyecta_middleware_poa(monkeypatch: pytest.MonkeyPatch) -> None:
-    """El cliente no inyecta middleware PoA: el catálogo no gestiona ese dato."""
+def test_rpc_client_inyecta_middleware_poa_sin_configuracion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El middleware PoA se inyecta siempre, sin campo PoA en el catálogo."""
+    from web3.middleware import ExtraDataToPOAMiddleware
+
     web3_cls = MagicMock(name="Web3")
     monkeypatch.setattr("web3.Web3", web3_cls)
-    client = RpcClient(rpc_url=RPC_URL, network=NET_POLYGON)
-    _ = client.w3
-    web3_cls.return_value.middleware_onion.inject.assert_not_called()
+    for network in (NET_BASE, NET_POLYGON):
+        web3_cls.return_value.middleware_onion.inject.reset_mock()
+        client = RpcClient(rpc_url=RPC_URL, network=network)
+        _ = client.w3
+        web3_cls.return_value.middleware_onion.inject.assert_called_once_with(
+            ExtraDataToPOAMiddleware, layer=0
+        )
 
 
 def test_rpc_client_no_reintenta_errores_deterministas(monkeypatch: pytest.MonkeyPatch) -> None:
