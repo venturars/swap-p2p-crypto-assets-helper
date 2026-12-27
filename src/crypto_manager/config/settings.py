@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from crypto_manager.config.constants import DISPLAY_TZ
@@ -49,12 +49,35 @@ class Settings(BaseSettings):
     jupyter_token: str = ""
 
     # Open Banking AIS de solo lectura (Enable Banking, modalidad cuentas vinculadas propias).
-    enable_banking_app_id: str = ""
-    enable_banking_private_key_path: Path | None = None
-    enable_banking_api_base_url: str = "https://api.enablebanking.com"
-    enable_banking_aspsp_name: str = "Revolut"
-    enable_banking_aspsp_country: str = "ES"
-    enable_banking_redirect_url: str = "http://127.0.0.1:8888/"
+    # Se aceptan las dos grafías de las variables: ENABLEBANKING_* (documentada) y
+    # ENABLE_BANKING_* (nombre del campo), porque pydantic-settings no elimina guiones.
+    enable_banking_app_id: str = Field(
+        "", validation_alias=AliasChoices("ENABLEBANKING_APP_ID", "ENABLE_BANKING_APP_ID")
+    )
+    enable_banking_private_key_path: Path | None = Field(
+        None,
+        validation_alias=AliasChoices(
+            "ENABLEBANKING_PRIVATE_KEY_PATH", "ENABLE_BANKING_PRIVATE_KEY_PATH"
+        ),
+    )
+    enable_banking_api_base_url: str = Field(
+        "https://api.enablebanking.com",
+        validation_alias=AliasChoices("ENABLEBANKING_API_BASE_URL", "ENABLE_BANKING_API_BASE_URL"),
+    )
+    enable_banking_aspsp_name: str = Field(
+        "Revolut",
+        validation_alias=AliasChoices("ENABLEBANKING_ASPSP_NAME", "ENABLE_BANKING_ASPSP_NAME"),
+    )
+    enable_banking_aspsp_country: str = Field(
+        "ES",
+        validation_alias=AliasChoices(
+            "ENABLEBANKING_ASPSP_COUNTRY", "ENABLE_BANKING_ASPSP_COUNTRY"
+        ),
+    )
+    enable_banking_redirect_url: str = Field(
+        "https://127.0.0.1:8888/",
+        validation_alias=AliasChoices("ENABLEBANKING_REDIRECT_URL", "ENABLE_BANKING_REDIRECT_URL"),
+    )
 
     @field_validator("database_url", mode="after")
     @classmethod
