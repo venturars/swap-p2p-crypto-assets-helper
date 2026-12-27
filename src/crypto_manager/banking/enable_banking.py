@@ -117,14 +117,20 @@ class EnableBankingProvider(BankProvider):
             return
         row = self.session.execute(
             select(SyncHistory.checkpoint)
-            .where(SyncHistory.provider == "enable_banking")
+            .where(
+                SyncHistory.provider == "enable_banking",
+                SyncHistory.checkpoint.is_not(None),
+            )
             .order_by(SyncHistory.id.desc())
             .limit(1)
         ).scalar()
         if isinstance(row, dict):
             self._session_id = row.get("session_id")
 
-    def _save_checkpoint(self, extra: dict[str, Any] | None = None) -> None:
+    def _save_checkpoint(
+        self, status: str = "authorized", extra: dict[str, Any] | None = None
+    ) -> None:
+        """Guarda el estado de la sesión AIS; solo la sincronización de movimientos lleva ``success``."""
         if self.session is None:
             return
         self.session.add(
@@ -132,7 +138,7 @@ class EnableBankingProvider(BankProvider):
                 source_type="bank",
                 provider="enable_banking",
                 target=self.settings.enable_banking_aspsp_name,
-                status="success",
+                status=status,
                 checkpoint={"session_id": self._session_id, **(extra or {})},
                 finished_at=utcnow(),
             )
@@ -222,7 +228,7 @@ class EnableBankingProvider(BankProvider):
         self._session_id = data.get("session_id")
         if not self._session_id:
             raise EnableBankingError("Enable Banking no devolvió session_id")
-        self._save_checkpoint({"accounts": len(data.get("accounts", []))})
+        self._save_checkpoint("authorized", {"accounts": len(data.get("accounts", []))})
         return data
 
     def _require_session(self) -> str:
@@ -461,4 +467,4 @@ class EnableBankingProvider(BankProvider):
                 self._request("DELETE", f"/sessions/{self._session_id}")
             finally:
                 self._session_id = None
-                self._save_checkpoint({"revoked_at": iso_utc(utcnow())})
+                self._save_checkpoint("revoked", {"revoked_at": iso_utc(utcnow())})

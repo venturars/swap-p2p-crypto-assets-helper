@@ -255,7 +255,7 @@ def test_bank_sync_service_delega_en_el_proveedor_sin_red(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """La fachada de banca delega estado, autorización, sincronización y desconexión."""
-    from crypto_manager.models import BankAccount, BankTransaction
+    from crypto_manager.models import BankAccount, BankTransaction, SyncHistory
 
     account = BankAccount(provider="enable_banking", name="Revolut")
     session.add(account)
@@ -267,6 +267,16 @@ def test_bank_sync_service_delega_en_el_proveedor_sin_red(
             booking_date=date.today(),
             amount_eur=Decimal("10.00"),
             fingerprint="tx-reciente-para-ais",
+        )
+    )
+    # La cobertura se mide desde la última sincronización correcta, no desde el movimiento.
+    session.add(
+        SyncHistory(
+            source_type="bank",
+            provider="revolut",
+            target="extracto.csv",
+            status="success",
+            finished_at=datetime.now(UTC),
         )
     )
     session.flush()

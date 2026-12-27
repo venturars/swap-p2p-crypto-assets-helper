@@ -13,6 +13,7 @@ from openpyxl import Workbook
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from crypto_manager.banking.enable_banking import EnableBankingProvider
 from crypto_manager.banking.revolut_statements import (
     EXPECTED_HEADERS,
     RevolutStatementProvider,
@@ -20,7 +21,15 @@ from crypto_manager.banking.revolut_statements import (
     parse_statement,
 )
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import BankTransaction, Document, ImportBatch
+from crypto_manager.models import (
+    AuditLog,
+    BankAccount,
+    BankTransaction,
+    Document,
+    ImportBatch,
+    SyncHistory,
+)
+from crypto_manager.models.types import to_madrid
 from crypto_manager.operations.banking_coverage import (
     AIS_COVERAGE_DAYS,
     AIS_GAP_CODE,
@@ -172,63 +181,302 @@ def test_parse_statement_rechaza_formatos_invalidos(content: bytes, name: str, c
     assert error.value.code == code
 
 
-# --- Cobertura de 90 días ---
+# --- Cobertura de 90 días desde la última sincronización correcta ---
+
+_REF = date(2026, 12, 27)
+
+
+def _hoy_madrid() -> date:
+    return to_madrid(datetime.now(UTC)).date()
+
+
+def _ahora_menos(dias: int) -> datetime:
+    """Mediodía UTC de hace ``dias`` días respecto a ``_REF``."""
+    return datetime(2026, 12, 27, 12, tzinfo=UTC) - timedelta(days=dias)
+
+
+def _cuenta(session: Session, provider: str = "revolut") -> BankAccount:
+    account = BankAccount(provider=provider, name="Cuenta de prueba")
+    session.add(account)
+    session.flush()
+    return account
+
+
+def _movimiento(
+    session: Session, account: BankAccount, booking_date: date, fingerprint: str
+) -> None:
+    session.add(
+        BankTransaction(
+            account_id=account.id,
+            provider=account.provider,
+            booking_date=booking_date,
+            amount_eur=Decimal("1.00"),
+            fingerprint=fingerprint,
+        )
+    )
+    session.flush()
+
+
+def _sincronizacion(
+    session: Session,
+    *,
+    provider: str,
+    finished_at: datetime | None,
+    status: str = "success",
+    source_type: str = "bank",
+) -> None:
+    session.add(
+        SyncHistory(
+            source_type=source_type,
+            provider=provider,
+            target="prueba",
+            status=status,
+            finished_at=finished_at,
+        )
+    )
+    session.flush()
 
 
 def test_cobertura_bloquea_ais_sin_movimientos_y_siempre_permite_csv(session: Session) -> None:
-    today = date(2026, 12, 27)
-    status = coverage_status(session, today=today)
+    status = coverage_status(session, today=_REF)
     assert status["requires_csv"] is True
     assert status["ais_allowed"] is False
     assert status["csv_import_allowed"] is True
     with pytest.raises(DomainError) as error:
-        require_ais_allowed(session, today=today)
+        require_ais_allowed(session, today=_REF)
     assert error.value.code == AIS_GAP_CODE
 
 
-def test_cobertura_bloquea_ais_con_hueco_mayor_a_90_dias(session: Session) -> None:
-    from crypto_manager.models import BankAccount, BankTransaction
+def test_cobertura_permite_ais_con_sincronizacion_reciente_y_movimiento_antiguo(
+    session: Session,
+) -> None:
+    cuenta = _cuenta(session)
+    _movimiento(session, cuenta, date(2026, 7, 1), "antiguo-reciente")
+    _sincronizacion(session, provider="revolut", finished_at=_ahora_menos(0))
+    status = coverage_status(session, today=_REF)
+    assert status["last_booking_date"] == date(2026, 7, 1)
+    assert status["ais_allowed"] is True
+    assert status["requires_csv"] is False
+    assert status["gap_days"] == 0
+    assert "más de" not in status["message"]
+    assert "extracto CSV/XLSX actualizado" not in status["message"]
+    assert require_ais_allowed(session, today=_REF)["ais_allowed"] is True
 
-    account = BankAccount(provider="revolut", name="Revolut")
-    session.add(account)
-    session.flush()
-    session.add(
-        BankTransaction(
-            account_id=account.id,
-            provider="revolut",
-            booking_date=date(2026, 12, 27) - timedelta(days=AIS_COVERAGE_DAYS + 1),
-            amount_eur=Decimal("1.00"),
-            fingerprint="antiguo",
-        )
-    )
-    session.flush()
-    status = coverage_status(session, today=date(2026, 12, 27))
+
+def test_cobertura_bloquea_ais_con_sincronizacion_mayor_a_90_dias(session: Session) -> None:
+    cuenta = _cuenta(session)
+    _movimiento(session, cuenta, date(2026, 12, 26), "reciente-con-sync-antigua")
+    _sincronizacion(session, provider="revolut", finished_at=_ahora_menos(AIS_COVERAGE_DAYS + 1))
+    status = coverage_status(session, today=_REF)
     assert status["requires_csv"] is True
+    assert status["ais_allowed"] is False
     assert status["gap_days"] == AIS_COVERAGE_DAYS + 1
     assert status["csv_import_allowed"] is True
     with pytest.raises(DomainError) as error:
-        require_ais_allowed(session, today=date(2026, 12, 27))
+        require_ais_allowed(session, today=_REF)
+    assert error.value.code == AIS_GAP_CODE
+
+
+def test_cobertura_bloquea_ais_con_movimientos_sin_sincronizacion(session: Session) -> None:
+    cuenta = _cuenta(session)
+    _movimiento(session, cuenta, date(2026, 12, 26), "sin-sync")
+    status = coverage_status(session, today=_REF)
+    assert status["requires_csv"] is True
+    assert status["ais_allowed"] is False
+    assert status["last_sync_at"] is None
+    assert status["last_sync_date"] is None
+    assert status["last_sync_source"] is None
+    assert status["gap_days"] is None
+    assert "extracto CSV/XLSX actualizado" in status["message"]
+    with pytest.raises(DomainError) as error:
+        require_ais_allowed(session, today=_REF)
     assert error.value.code == AIS_GAP_CODE
 
 
 def test_cobertura_permite_ais_en_el_limite_de_90_dias(session: Session) -> None:
-    from crypto_manager.models import BankAccount, BankTransaction
+    _sincronizacion(session, provider="enable_banking", finished_at=_ahora_menos(AIS_COVERAGE_DAYS))
+    status = coverage_status(session, today=_REF)
+    assert status["gap_days"] == AIS_COVERAGE_DAYS
+    assert status["ais_allowed"] is True
+    assert require_ais_allowed(session, today=_REF)["ais_allowed"] is True
 
-    today = date(2026, 12, 27)
-    account = BankAccount(provider="revolut", name="Revolut")
-    session.add(account)
+
+def test_cobertura_informa_fecha_y_origen_de_la_sincronizacion(session: Session) -> None:
+    finished = datetime(2026, 12, 26, 8, 30, tzinfo=UTC)
+    _sincronizacion(session, provider="enable_banking", finished_at=finished)
+    status = coverage_status(session, today=_REF)
+    assert status["last_sync_source"] == "ais"
+    assert status["last_sync_date"] == date(2026, 12, 26)
+    assert status["last_sync_at"] == finished
+    assert status["gap_days"] == 1
+    assert "sincronización AIS" in status["message"]
+
+
+def test_cobertura_ignora_sincronizaciones_no_correctas(session: Session) -> None:
+    _sincronizacion(session, provider="revolut", finished_at=_ahora_menos(5))
+    _sincronizacion(session, provider="enable_banking", status="error", finished_at=_ahora_menos(1))
+    _sincronizacion(session, provider="enable_banking", finished_at=None)
+    _sincronizacion(session, provider="otro_banco", finished_at=_ahora_menos(0))
+    status = coverage_status(session, today=_REF)
+    assert status["last_sync_source"] == "csv"
+    assert status["last_sync_date"] == date(2026, 12, 22)
+    assert status["gap_days"] == 5
+
+
+def test_cobertura_bloquea_ais_con_movimientos_recientes_y_sincronizacion_antigua(
+    session: Session,
+) -> None:
+    cuenta = _cuenta(session)
+    _movimiento(session, cuenta, _REF, "hoy-1")
+    _movimiento(session, cuenta, _REF - timedelta(days=1), "hoy-2")
+    _sincronizacion(session, provider="enable_banking", finished_at=_ahora_menos(120))
+    status = coverage_status(session, today=_REF)
+    assert status["requires_csv"] is True
+    assert status["gap_days"] == 120
+    with pytest.raises(DomainError) as error:
+        require_ais_allowed(session, today=_REF)
+    assert error.value.code == AIS_GAP_CODE
+
+
+def test_cobertura_usa_la_sincronizacion_mas_reciente(session: Session) -> None:
+    # La fila con id menor es la más reciente por finished_at: el criterio no es el id.
+    _sincronizacion(session, provider="enable_banking", finished_at=_ahora_menos(2))
+    _sincronizacion(session, provider="revolut", finished_at=_ahora_menos(10))
+    status = coverage_status(session, today=_REF)
+    assert status["last_sync_source"] == "ais"
+    assert status["gap_days"] == 2
+
+
+def test_cobertura_fallo_de_sincronizacion_no_cambia_la_ultima_correcta(
+    settings: Settings, session: Session
+) -> None:
+    _sincronizacion(session, provider="revolut", finished_at=_ahora_menos(3))
+    _sincronizacion(session, provider="enable_banking", status="error", finished_at=_ahora_menos(0))
+    with pytest.raises(DomainError):
+        BankSyncService(session, settings).import_statement(b"Otra,Cosa\n1,2\n", "malo.csv")
     session.flush()
+    status = coverage_status(session, today=_REF)
+    assert status["last_sync_source"] == "csv"
+    assert status["last_sync_date"] == date(2026, 12, 24)
+    assert status["gap_days"] == 3
+
+
+def test_cobertura_fecha_de_sincronizacion_en_europe_madrid(session: Session) -> None:
+    # 23:30 UTC del 27 de diciembre ya es 28 de diciembre en Europe/Madrid.
+    finished = datetime(2026, 12, 27, 23, 30, tzinfo=UTC)
+    _sincronizacion(session, provider="revolut", finished_at=finished)
+    status = coverage_status(session, today=date(2026, 12, 28))
+    assert status["last_sync_date"] == date(2026, 12, 28)
+    assert status["last_sync_date"] != finished.date()
+    assert status["gap_days"] == 0
+    assert status["last_sync_at"] == finished
+
+
+def test_cobertura_no_expone_datos_personales(settings: Settings, session: Session) -> None:
+    day = _hoy_madrid().isoformat()
+    content = _csv(
+        f"Transfer,Current,{day} 18:39:14,{day} 18:39:15,To Contraparte Secreta,-123.45,0.00,EUR,COMPLETED,500.00",
+    )
+    BankSyncService(session, settings).import_statement(content, "extracto-privado-secreto.csv")
+    antes_sync = len(session.scalars(select(SyncHistory)).all())
+    antes_audit = len(session.scalars(select(AuditLog)).all())
+
+    status = coverage_status(session, today=_hoy_madrid())
+
+    assert set(status) == {
+        "as_of",
+        "cutoff",
+        "max_ais_days",
+        "transaction_count",
+        "last_booking_date",
+        "last_sync_at",
+        "last_sync_date",
+        "last_sync_source",
+        "gap_days",
+        "requires_csv",
+        "ais_allowed",
+        "csv_import_allowed",
+        "message",
+    }
+    texto = f"{status['message']} {status['last_sync_source']}"
+    assert "Contraparte Secreta" not in texto
+    assert "extracto-privado" not in texto
+    assert "123.45" not in texto
+    # La cobertura es de solo lectura: no añade sincronizaciones ni auditoría.
+    assert len(session.scalars(select(SyncHistory)).all()) == antes_sync
+    assert len(session.scalars(select(AuditLog)).all()) == antes_audit
+
+
+def _sesion_ais(
+    session: Session, *, status: str, checkpoint: dict[str, Any] | None, finished_at: datetime
+) -> None:
+    """Fila de estado de la sesión AIS: ``authorized`` o ``revoked``, con checkpoint."""
     session.add(
-        BankTransaction(
-            account_id=account.id,
-            provider="revolut",
-            booking_date=today - timedelta(days=AIS_COVERAGE_DAYS),
-            amount_eur=Decimal("1.00"),
-            fingerprint="en-limite",
+        SyncHistory(
+            source_type="bank",
+            provider="enable_banking",
+            target="prueba",
+            status=status,
+            checkpoint=checkpoint,
+            finished_at=finished_at,
         )
     )
     session.flush()
-    assert require_ais_allowed(session, today=today)["ais_allowed"] is True
+
+
+def test_cobertura_ignora_estado_de_sesion_ais(settings: Settings, session: Session) -> None:
+    # RF-11 y CB-01: authorized y revoked no son sincronización correcta.
+    _sesion_ais(
+        session,
+        status="authorized",
+        checkpoint={"session_id": "sesion-1"},
+        finished_at=_ahora_menos(0),
+    )
+    _sesion_ais(
+        session,
+        status="revoked",
+        checkpoint={"session_id": "sesion-1", "revoked_at": "2026-12-27T11:00:00Z"},
+        finished_at=_ahora_menos(1),
+    )
+    status = coverage_status(session, today=_REF)
+    assert status["last_sync_at"] is None
+    assert status["last_sync_date"] is None
+    assert status["last_sync_source"] is None
+    assert status["requires_csv"] is True
+    assert status["ais_allowed"] is False
+
+    # Tras una sincronización correcta, authorized y revoked posteriores no la desplazan.
+    finished = _ahora_menos(4)
+    _sincronizacion(session, provider="enable_banking", finished_at=finished)
+    _sesion_ais(
+        session,
+        status="revoked",
+        checkpoint={"session_id": "sesion-1", "revoked_at": "2026-12-27T11:00:00Z"},
+        finished_at=_ahora_menos(0),
+    )
+    status = coverage_status(session, today=_REF)
+    assert status["last_sync_at"] == finished
+    assert status["last_sync_source"] == "ais"
+    assert status["gap_days"] == 4
+
+    # La sesión AIS se carga desde la última fila con checkpoint no nulo, aunque una
+    # sincronización success posterior no lleve checkpoint.
+    _sesion_ais(
+        session,
+        status="authorized",
+        checkpoint={"session_id": "sesion-antigua"},
+        finished_at=_ahora_menos(10),
+    )
+    _sincronizacion(session, provider="enable_banking", finished_at=_ahora_menos(2))
+    _sesion_ais(
+        session,
+        status="authorized",
+        checkpoint={"session_id": "sesion-nueva"},
+        finished_at=_ahora_menos(1),
+    )
+    _sincronizacion(session, provider="enable_banking", finished_at=_ahora_menos(0))
+    proveedor = EnableBankingProvider(settings, session)
+    assert proveedor._session_id == "sesion-nueva"
 
 
 # --- Importación, idempotencia, saldo y listado ---
@@ -290,6 +538,12 @@ def test_import_statement_xlsx_actualiza_cobertura(settings: Settings, session: 
     assert result["source_format"] == "xlsx"
     assert result["inserted"] == 1
     assert BankSyncService(session, settings).coverage()["ais_allowed"] is True
+    # La importación cuenta como sincronización correcta de origen csv.
+    status = coverage_status(session, today=_hoy_madrid())
+    assert status["last_sync_source"] == "csv"
+    assert status["last_sync_date"] == _hoy_madrid()
+    assert status["gap_days"] == 0
+    assert status["ais_allowed"] is True
 
 
 def test_list_transactions_filtros_orden_y_validacion(settings: Settings, session: Session) -> None:
