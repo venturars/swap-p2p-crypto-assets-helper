@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
@@ -222,6 +222,44 @@ class CashMovementUpdate(BaseModel):
     @classmethod
     def check_occurred_at(cls, value: datetime | None) -> datetime | None:
         return _utc_datetime(value)
+
+
+class WalletTransactionFilter(BaseModel):
+    """Criterios opcionales de la lista y la búsqueda de transacciones de una cartera.
+
+    Todos son opcionales; sin criterios, la búsqueda devuelve la lista completa. El rango de
+    fechas se interpreta en la zona de visualización y el servicio comprueba que no esté
+    invertido (``DomainError``).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    asset: str | None = None
+    chain_id: StrictInt | None = None
+    counterparty: str | None = None
+    tx_hash: str | None = None
+    amount: Decimal | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+    direction: Literal["recibida", "enviada"] | None = None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def reject_floats(cls, value: object) -> object:
+        return _no_float(value, "amount")
+
+    @field_validator("amount")
+    @classmethod
+    def check_amount(cls, value: Decimal | None) -> Decimal | None:
+        return _positive_decimal(value, "amount")
+
+    @field_validator("asset", "counterparty", "tx_hash", mode="before")
+    @classmethod
+    def blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
 
 
 class WalletToken(BaseModel):

@@ -334,11 +334,10 @@ def test_transferencia_con_cartera_dada_de_baja_pasa_a_externa(
     )
     session.flush()
 
-    informe = WalletService(session, _cfg_sync(settings)).wallet_report(a.id)
+    movimientos = WalletService(session, _cfg_sync(settings)).wallet_transactions(a.id)
 
-    assert all(x["count"] == 0 for x in informe["internal_transfers"])
-    contrapartes = {c["address"] for c in informe["counterparties"][0]["by_amount"]}
-    assert b.address in contrapartes
+    assert [(m["direction"], m["kind"]) for m in movimientos] == [("enviada", "externa")]
+    assert movimientos[0]["to_address"] == b.address
 
 
 def test_fallo_de_rpc_no_afecta_a_la_edicion_local(

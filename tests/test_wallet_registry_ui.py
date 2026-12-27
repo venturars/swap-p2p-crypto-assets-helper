@@ -28,7 +28,7 @@ from crypto_manager.models import AuditLog, Wallet
 from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.schemas import WalletCreate
 from crypto_manager.operations.wallets import WalletRegistryService
-from crypto_manager.ui import theme, wallet_registry
+from crypto_manager.ui import clipboard, theme, wallet_registry
 from crypto_manager.ui.wallet_registry import (
     build_wallet_registry,
     render_error,
@@ -767,15 +767,15 @@ def test_copy_text_elige_la_herramienta_del_sistema(
 ) -> None:
     """macOS usa ``pbcopy`` y el resto toma la primera herramienta disponible."""
     ejecutado: dict[str, Any] = {}
-    monkeypatch.setattr(wallet_registry, "sys", SimpleNamespace(platform=plataforma))
-    monkeypatch.setattr(wallet_registry.shutil, "which", disponibles.get)
+    monkeypatch.setattr(clipboard, "sys", SimpleNamespace(platform=plataforma))
+    monkeypatch.setattr(clipboard.shutil, "which", disponibles.get)
     monkeypatch.setattr(
-        wallet_registry.subprocess,
+        clipboard.subprocess,
         "run",
         lambda comando, **kwargs: ejecutado.update(comando=comando, kwargs=kwargs),
     )
 
-    wallet_registry._copy_text(WALLET_A)
+    clipboard.copy_text(WALLET_A)
 
     assert ejecutado["comando"] == esperado
     assert ejecutado["kwargs"]["input"] == WALLET_A
@@ -787,11 +787,16 @@ def test_copy_text_sin_herramienta_lanza_error_claro(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Sin herramienta de portapapeles se lanza un ``RuntimeError`` explícito."""
-    monkeypatch.setattr(wallet_registry, "sys", SimpleNamespace(platform="linux"))
-    monkeypatch.setattr(wallet_registry.shutil, "which", lambda _nombre: None)
+    monkeypatch.setattr(clipboard, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(clipboard.shutil, "which", lambda _nombre: None)
 
     with pytest.raises(RuntimeError, match="No hay una herramienta de portapapeles disponible"):
-        wallet_registry._copy_text(WALLET_A)
+        clipboard.copy_text(WALLET_A)
+
+
+def test_registro_usa_la_copia_compartida() -> None:
+    """El registro y el explorador comparten ``copy_text``; ``_copy_text`` sigue como alias."""
+    assert wallet_registry._copy_text is clipboard.copy_text
 
 
 def test_salida_sigue_siendo_el_ultimo_hijo_y_vacia_al_inicio(settings: Settings) -> None:

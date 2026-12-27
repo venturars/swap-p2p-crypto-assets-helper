@@ -197,6 +197,47 @@ CSS = f"""
   text-align: left;
   text-decoration: underline;
 }}
+.cm-join {{
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+  width: auto;
+}}
+.cm-join .cm-join-item {{
+  background: {PALETTE["background"]};
+  border: 1px solid var(--cm-border);
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--cm-text);
+  cursor: pointer;
+  font-size: 0.9em;
+  margin: 0 0 0 -1px;
+  min-width: 36px;
+  padding: 4px 10px;
+}}
+.cm-join .cm-join-item:first-child {{
+  border-radius: 6px 0 0 6px;
+  margin-left: 0;
+}}
+.cm-join .cm-join-item:last-child {{
+  border-radius: 0 6px 6px 0;
+}}
+.cm-join .cm-join-item:hover:not(:disabled) {{
+  background: {PALETTE["neutral_bg"]};
+}}
+.cm-join .cm-join-item:disabled {{
+  color: {PALETTE["muted"]};
+  cursor: not-allowed;
+  opacity: 0.5;
+}}
+.cm-join .cm-join-item.cm-join-active {{
+  background: var(--cm-accent);
+  border-color: var(--cm-accent);
+  color: {PALETTE["background"]};
+  font-weight: 600;
+  z-index: 1;
+}}
 .cm-toggle.cm-toggle {{
   background: {PALETTE["neutral_bg"]};
   border: 1px solid var(--cm-border);
@@ -227,6 +268,12 @@ _BUTTON_TEXT_COLORS = {
 }
 
 BUTTON_CLASS_DEACTIVATE = "cm-btn-deactivate"
+# Acción de copiar: texto subrayado clicable, sin fondo ni borde (mismo patrón que las direcciones).
+LINK_CLASS = "cm-address-link"
+# Paginación al estilo DaisyUI: grupo unido (join), elemento del grupo y página activa.
+JOIN_CLASS = "cm-join"
+JOIN_ITEM_CLASS = "cm-join-item"
+JOIN_ACTIVE_CLASS = "cm-join-active"
 # Clases de los botones de alternancia: ``ToggleButton`` no admite fondo propio en su estilo.
 TOGGLE_CLASS = "cm-toggle"
 TOGGLE_ON_CLASS = "cm-toggle-on"
@@ -331,7 +378,11 @@ __all__ = [
     "CSS",
     "FIELD_LAYOUT",
     "FIELD_WIDTH",
+    "JOIN_ACTIVE_CLASS",
+    "JOIN_CLASS",
+    "JOIN_ITEM_CLASS",
     "LABEL_LAYOUT",
+    "LINK_CLASS",
     "TOGGLE_LAYOUT",
     "TOGGLE_CLASS",
     "TOGGLE_ON_CLASS",
