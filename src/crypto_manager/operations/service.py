@@ -460,6 +460,20 @@ class BankSyncService:
         counters = self.provider.sync_transactions(strategy=strategy)
         return {"status": self.provider.get_connection_status(), "sync": counters}
 
+    def sync_now(self, *, strategy: str = "longest") -> dict[str, Any]:
+        """Sincroniza los movimientos con la sesión AIS ya autorizada, sin código SCA.
+
+        Lanza ``DomainError`` ``SIN_SESION_AIS`` si no hay sesión. Devuelve el estado de la
+        conexión y los contadores de la sincronización, sin datos de movimientos.
+        """
+        if not self.status()["has_session"]:
+            raise DomainError(
+                "No hay sesión AIS. Use «Iniciar autorización» antes de sincronizar.",
+                code="SIN_SESION_AIS",
+            )
+        counters = self.provider.sync_transactions(strategy=strategy)
+        return {"status": self.provider.get_connection_status(), "sync": counters}
+
     def disconnect(self) -> None:
         self.provider.disconnect()
 
@@ -527,23 +541,10 @@ class BankSyncService:
         """Resumen agregado en EUR de los mismos movimientos que ``list_transactions``.
 
         Reutiliza la lista con los mismos filtros, así que hereda sus validaciones y lanza
-        ``DomainError`` ``FILTRO_NO_VALIDO`` sin cifras parciales. Devuelve totales de
-        entradas, salidas, neto y recuento, más desgloses por contraparte (ordenados por
-        neto absoluto descendente y nombre ascendente) y por mes ``AAAA-MM`` (ascendente).
-        Todos los importes son ``Decimal``.
+        ``DomainError`` ``FILTRO_NO_VALIDO`` sin cifras parciales. Devuelve solo los totales
+        de entradas, salidas, neto y recuento. Todos los importes son ``Decimal``.
         """
-        rows = self.list_transactions(filters)
-        return {
-            **_summarize_rows(rows),
-            "by_counterparty": sorted(
-                _group_rows(rows, lambda r: _counterparty_key(r), "counterparty"),
-                key=lambda item: (-abs(item["net"]), item["counterparty"]),
-            ),
-            "by_month": sorted(
-                _group_rows(rows, lambda r: _month_key(r), "month"),
-                key=lambda item: item["month"],
-            ),
-        }
+        return _summarize_rows(self.list_transactions(filters))
 
     def get_transaction(self, transaction_id: int) -> dict[str, Any]:
         """Detalle de un movimiento bancario con sus adjuntos, sin exponer ORM."""
@@ -556,9 +557,6 @@ class BankSyncService:
         if tx is None:
             raise NotFoundError(f"Transacción bancaria {transaction_id} no encontrada")
         return _bank_transaction_dict(tx)
-
-
-SIN_CONTRAPARTE = "Sin contraparte"
 
 
 def _summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -581,30 +579,6 @@ def _summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "net": incoming - outgoing,
         "count": len(rows),
     }
-
-
-def _group_rows(
-    rows: list[dict[str, Any]],
-    key_of: Any,
-    key_name: str,
-) -> list[dict[str, Any]]:
-    """Agrupa movimientos por la clave que devuelve ``key_of`` y resume cada grupo."""
-    groups: dict[str, list[dict[str, Any]]] = {}
-    for row in rows:
-        groups.setdefault(key_of(row), []).append(row)
-    return [{key_name: key, **_summarize_rows(group)} for key, group in groups.items()]
-
-
-def _counterparty_key(row: dict[str, Any]) -> str:
-    """Nombre de contraparte sin espacios, o «Sin contraparte» si no hay nombre."""
-    name = (row["counterparty_name"] or "").strip()
-    return name or SIN_CONTRAPARTE
-
-
-def _month_key(row: dict[str, Any]) -> str:
-    """Mes natural de la fecha de registro en formato ``AAAA-MM``."""
-    booked = row["booking_date"]
-    return f"{booked.year:04d}-{booked.month:02d}"
 
 
 def _bank_transaction_dict(tx: BankTransaction) -> dict[str, Any]:

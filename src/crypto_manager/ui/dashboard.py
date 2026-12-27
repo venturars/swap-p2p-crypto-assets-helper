@@ -186,8 +186,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     # --- Banca (Open Banking AIS de solo lectura) ---
     btn_bank_status = widgets.Button(description="Estado AIS")
     btn_bank_auth = widgets.Button(description="Iniciar autorización", button_style="info")
-    bank_code = widgets.Text(description="Código SCA", placeholder="code del retorno")
-    btn_bank_sync = widgets.Button(description="Completar y sincronizar", button_style="success")
+    btn_bank_sync = widgets.Button(description="Sincronizar", button_style="success")
     btn_bank_disconnect = widgets.Button(description="Revocar sesión", button_style="danger")
     bank_sync_html = widgets.HTML(value="")
     bank_out = widgets.Output()
@@ -643,7 +642,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         """Espera el retorno en segundo plano y completa la sincronización con el ``code``.
 
         Solo asigna la salida de ``bank_out`` y llama a ``refresh``. Un error del banco o el
-        vencimiento del plazo no crean sesión; el campo de código SCA sigue como respaldo.
+        vencimiento del plazo no crean sesión; el titular puede volver a iniciar la autorización.
         """
         try:
             code = callback.wait_code(timeout)
@@ -675,7 +674,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
                 "acéptelo para completar el retorno."
             )
             print("Abre esta URL para autorizar Revolut:", result.get("url"))
-            print("Esperando el retorno local. Si no llega, use el campo de código SCA.")
+            print("Esperando el retorno local. Si no llega, vuelva a iniciar la autorización.")
             threading.Thread(
                 target=_finish_bank_local,
                 args=(callback, result["timeout_seconds"]),
@@ -687,11 +686,8 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
     def on_bank_sync(_: Any) -> None:
         def action() -> None:
-            code = bank_code.value.strip()
-            if not code:
-                raise ValueError("Pega el código SCA del retorno")
             with session_scope() as session:
-                result = BankSyncService(session, settings).complete_and_sync(code)
+                result = BankSyncService(session, settings).sync_now()
                 print("Sincronización AIS:", result["sync"])
             refresh()
 
@@ -742,7 +738,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             _panel(
                 "Revolut vía Open Banking AIS (solo lectura, €0/mes)",
                 widgets.HBox([btn_bank_status, btn_bank_auth, btn_bank_disconnect]),
-                widgets.HBox([bank_code, btn_bank_sync]),
+                widgets.HBox([btn_bank_sync]),
                 bank_out,
             ),
         ],

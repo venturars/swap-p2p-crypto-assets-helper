@@ -156,7 +156,6 @@ def render_transactions(rows: list[dict[str, Any]]) -> str:
 
 
 _SUMMARY_TOTAL_HEADERS = ["Entradas EUR", "Salidas EUR", "Neto EUR", "Movimientos"]
-_SUMMARY_BREAKDOWN_HEADERS = ["Entradas EUR", "Salidas EUR", "Neto EUR", "Movimientos"]
 
 
 def _summary_figures(item: dict[str, Any]) -> list[Any]:
@@ -170,28 +169,14 @@ def _summary_figures(item: dict[str, Any]) -> list[Any]:
 
 
 def render_bank_summary(summary: dict[str, Any]) -> str:
-    """Resumen agregado en HTML: totales y desgloses por contraparte y por mes.
+    """Resumen agregado en HTML: solo la tabla de totales bajo «Resumen».
 
-    Solo presenta lo que devuelve ``BankSyncService.summary``; no suma ni agrupa. Las
-    contrapartes y los meses se escapan antes de pintarse.
+    Solo presenta lo que devuelve ``BankSyncService.summary``; no suma ni agrupa.
     """
     if summary["count"] == 0:
         return empty_state("No hay movimientos que resumir con estos filtros.")
     totals = table_html(_SUMMARY_TOTAL_HEADERS, [_row(_summary_figures(summary))])
-    counterparties = table_html(
-        ["Contraparte", *_SUMMARY_BREAKDOWN_HEADERS],
-        [
-            _row([item["counterparty"], *_summary_figures(item)])
-            for item in summary["by_counterparty"]
-        ],
-    )
-    months = table_html(
-        ["Mes", *_SUMMARY_BREAKDOWN_HEADERS],
-        [_row([item["month"], *_summary_figures(item)]) for item in summary["by_month"]],
-    )
-    return (
-        f"<h4>Resumen</h4>{totals}<h4>Por contraparte</h4>{counterparties}<h4>Por mes</h4>{months}"
-    )
+    return f"<h4>Resumen</h4>{totals}"
 
 
 def render_transaction_detail(row: dict[str, Any]) -> str:
@@ -275,9 +260,8 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         style=button_style("primary"),
         layout=widgets.Layout(width="auto", flex="0 0 auto"),
     )
-    bank_code = widgets.Text(description="Código SCA", placeholder="code del retorno")
-    btn_ais_sync = widgets.Button(
-        description="Completar y sincronizar",
+    btn_sync = widgets.Button(
+        description="Sincronizar",
         icon="refresh",
         style=button_style("primary"),
         layout=widgets.Layout(width="auto", flex="0 0 auto"),
@@ -289,7 +273,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
     )
     ais_view = widgets.HTML(value="")
 
-    provider_filter = widgets.Dropdown(options=[("Todos", None)], description="Proveedor")
     direction_filter = widgets.Dropdown(options=_DIRECTION_OPTIONS, description="Sentido")
     status_filter = widgets.Dropdown(options=_STATUS_OPTIONS, description="Estado")
     text_filter = widgets.Text(description="Texto", placeholder="Contraparte, descripción…")
@@ -421,20 +404,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         sync_view.value = render_sync_info(info)
         balance_view.value = f"<p><strong>Saldo Revolut EUR:</strong> {_esc(_num(balance))}</p>"
 
-    def _load_provider_options() -> None:
-        """Opciones de proveedor a partir de todos los movimientos, sin depender de los filtros."""
-        try:
-            with _service() as service:
-                providers = sorted({r["provider"] for r in service.list_transactions()})
-        except Exception as exc:
-            filter_view.value = render_error(exc, "cargar los proveedores")
-            return
-        actual = provider_filter.value
-        if actual not in {None, *providers}:
-            actual = None
-        provider_filter.options = [("Todos", None), *((p, p) for p in providers)]
-        provider_filter.value = actual
-
     def _clear_results() -> None:
         """Vacía resumen, lista, paginación y selector: no quedan cifras ni filas anteriores."""
         state["rows"] = []
@@ -450,7 +419,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
     def _apply_filters() -> None:
         try:
             flt = BankTransactionFilter(
-                provider=provider_filter.value,
                 direction=direction_filter.value,
                 status=status_filter.value,
                 text=text_filter.value,
@@ -475,7 +443,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
 
     def _refresh_all() -> None:
         _load_sync_info()
-        _load_provider_options()
         _apply_filters()
 
     def _on_ais_status(_button: widgets.Button) -> None:
@@ -497,7 +464,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         """Espera el retorno en segundo plano y completa la autorización con el ``code``.
 
         Solo asigna textos y llama a ``_refresh_all``. Un error del banco o el vencimiento del
-        plazo no crean sesión; el campo de código SCA sigue disponible como respaldo.
+        plazo no crean sesión; el titular puede volver a iniciar la autorización.
         """
         try:
             code = callback.wait_code(timeout)
@@ -533,7 +500,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             )
             + status_banner(f"Abre esta URL para autorizar Revolut: {result.get('url')}", "ok")
             + status_banner(
-                "Esperando el retorno local. Si no llega, use el campo de código SCA.",
+                "Esperando el retorno local. Si no llega, vuelva a iniciar la autorización.",
                 "ok",
             )
         )
@@ -544,18 +511,16 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             daemon=True,
         ).start()
 
-    def _on_ais_sync(_button: widgets.Button) -> None:
-        code = bank_code.value.strip()
-        if not code:
-            ais_view.value = status_banner("Pega el código SCA del retorno.", "warning")
-            return
+    def _on_sync(_button: widgets.Button) -> None:
+        """Sincroniza con la sesión AIS ya autorizada; un error no cambia la lista ni el resumen."""
         try:
             with _service() as service:
-                result = service.complete_and_sync(code)
-            ais_view.value = status_banner(f"Sincronización AIS: {result['sync']}", "ok")
+                result = service.sync_now()
         except Exception as exc:
             ais_view.value = render_error(exc, "sincronizar por AIS")
             _load_sync_info()
+            return
+        ais_view.value = status_banner(f"Sincronización AIS: {result['sync']}", "ok")
         _refresh_all()
 
     def _on_ais_disconnect(_button: widgets.Button) -> None:
@@ -567,7 +532,6 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             ais_view.value = render_error(exc, "revocar la sesión AIS")
 
     def _on_clear(_button: widgets.Button) -> None:
-        provider_filter.value = None
         direction_filter.value = None
         status_filter.value = None
         text_filter.value = ""
@@ -648,7 +612,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
 
     btn_ais_status.on_click(_on_ais_status)
     btn_ais_auth.on_click(_on_ais_auth)
-    btn_ais_sync.on_click(_on_ais_sync)
+    btn_sync.on_click(_on_sync)
     btn_ais_disconnect.on_click(_on_ais_disconnect)
     btn_apply.on_click(lambda _b: _apply_filters())
     btn_clear.on_click(_on_clear)
@@ -668,12 +632,11 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             widgets.HTML(value=header("Explorador bancario", "Revolut · solo lectura · AIS")),
             sync_view,
             balance_view,
-            widgets.HBox([btn_ais_status, btn_ais_auth, btn_ais_disconnect]),
-            widgets.HBox([bank_code, btn_ais_sync]),
+            widgets.HBox([btn_ais_status, btn_ais_auth, btn_sync, btn_ais_disconnect]),
             ais_view,
             widgets.HTML(value="<h4>Movimientos</h4>"),
             summary_view,
-            widgets.HBox([provider_filter, direction_filter, status_filter]),
+            widgets.HBox([direction_filter, status_filter]),
             widgets.HBox([text_filter, date_from_text, date_to_text, amount_text]),
             widgets.HBox([sort_by, sort_desc, btn_apply, btn_clear]),
             filter_view,

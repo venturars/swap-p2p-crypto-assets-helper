@@ -234,7 +234,7 @@ def test_acciones_de_banca_ais_con_servicio_simulado(
         "callback": retorno,
         "timeout_seconds": 30,
     }
-    servicio.complete_and_sync.return_value = {"sync": "sincronizado"}
+    servicio.sync_now.return_value = {"sync": "sincronizado"}
     monkeypatch.setattr(dashboard, "BankSyncService", lambda *_args, **_kwargs: servicio)
 
     tab = build_dashboard(settings)
@@ -243,8 +243,6 @@ def test_acciones_de_banca_ais_con_servicio_simulado(
     assert "https://sca.example/authorizar" in salida
     assert "certificado autofirmado" in salida
     servicio.start_local_authorization.assert_called_once()
-    assert "Pega el código SCA del retorno" in _click(tab, "Completar y sincronizar", capsys)
-
     # El retorno de la prueba se cierra sin código: el hilo termina sin sincronizar.
     retorno.close()
     for hilo in threading.enumerate():
@@ -252,10 +250,13 @@ def test_acciones_de_banca_ais_con_servicio_simulado(
             hilo.join(5)
     servicio.complete_and_sync.assert_not_called()
 
-    _by_description(tab, widgets.Text, "Código SCA").value = "codigo-sca-123"
-    salida = _click(tab, "Completar y sincronizar", capsys)
+    # El botón Sincronizar usa la sesión ya autorizada, sin campo de código.
+    assert not [
+        w for w in _walk(tab) if isinstance(w, widgets.Text) and w.description == "Código SCA"
+    ]
+    salida = _click(tab, "Sincronizar", capsys)
     assert "Sincronización AIS: sincronizado" in salida
-    servicio.complete_and_sync.assert_called_once_with("codigo-sca-123")
+    servicio.sync_now.assert_called_once_with()
     assert "Sesión AIS revocada" in _click(tab, "Revocar sesión", capsys)
     servicio.disconnect.assert_called_once()
 

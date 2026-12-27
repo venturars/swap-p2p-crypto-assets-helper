@@ -281,7 +281,7 @@ def test_bank_explorer_renderizado_escapa_datos() -> None:
 
 # --- Aviso de última actualización, orden y ausencia de importación ---
 
-_BOTONES_AIS = ("Estado AIS", "Iniciar autorización", "Completar y sincronizar", "Revocar sesión")
+_BOTONES_AIS = ("Estado AIS", "Iniciar autorización", "Sincronizar", "Revocar sesión")
 
 
 def test_explorador_muestra_solo_la_fecha_de_ultima_actualizacion(
@@ -355,12 +355,6 @@ def test_explorador_pone_resumen_encima_de_los_filtros(
     resumen = _indice(
         hijos, lambda w: isinstance(w, widgets.HTML) and "<h4>Resumen</h4>" in w.value
     )
-    filtro_proveedor = _indice(
-        hijos,
-        lambda w: any(
-            isinstance(d, widgets.Dropdown) and d.description == "Proveedor" for d in _walk(w)
-        ),
-    )
     filtro_texto = _indice(
         hijos,
         lambda w: any(isinstance(t, widgets.Text) and t.description == "Texto" for t in _walk(w)),
@@ -376,7 +370,7 @@ def test_explorador_pone_resumen_encima_de_los_filtros(
         lambda w: isinstance(w, widgets.HTML) and w.value == "<h4>Detalle y justificantes</h4>",
     )
 
-    assert movimientos < resumen < filtro_proveedor < filtro_texto < boton_filtrar < detalle
+    assert movimientos < resumen < filtro_texto < boton_filtrar < detalle
 
 
 def test_explorador_y_tablero_sin_importacion_de_extractos(
@@ -402,3 +396,26 @@ def test_explorador_y_tablero_sin_importacion_de_extractos(
     tablero = dashboard.build_dashboard(settings)
     revisar(tablero, {"Seleccionar"})
     assert "Importación de extractos" not in _html(tablero)
+
+
+def test_explorador_y_tablero_sin_codigo_manual_ni_proveedor(
+    settings: Settings, session: Session
+) -> None:
+    # Escenario 4, RF-05 y RF-09: sin «Código SCA», sin «Completar y sincronizar» y sin filtro
+    # «Proveedor»; sí «Iniciar autorización», «Sincronizar» y «Revocar sesión».
+    session.commit()
+    explorador = bank_explorer.build_bank_explorer(settings)
+    tablero = dashboard.build_dashboard(settings)
+
+    for raiz in (explorador, tablero):
+        descripciones = {str(getattr(w, "description", "") or "") for w in _walk(raiz)}
+        assert "Código SCA" not in descripciones
+        assert "Completar y sincronizar" not in descripciones
+        for boton in ("Iniciar autorización", "Sincronizar", "Revocar sesión"):
+            assert boton in descripciones, boton
+
+    filtros = {
+        w.description for w in _walk(explorador) if isinstance(w, (widgets.Text, widgets.Dropdown))
+    }
+    assert "Proveedor" not in filtros
+    assert {"Sentido", "Estado", "Texto", "Desde", "Hasta", "Importe"} <= filtros

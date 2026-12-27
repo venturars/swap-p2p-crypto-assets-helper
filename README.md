@@ -39,7 +39,7 @@ Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base S
 1. Crea cuenta en <https://enablebanking.com/cp> y registra una aplicación `PRODUCTION` subiendo un certificado propio (`openssl genrsa -out private.key 4096` y `openssl req -new -x509 -days 365 -key private.key -out public.crt ...`). Pega el certificado completo en formato PEM, con `-----BEGIN CERTIFICATE-----` y `-----END CERTIFICATE-----`. Guarda `private.key` con permisos `0600` en una carpeta privada ignorada por git (`enablebanking/` en la raíz) o fuera del repositorio.
 2. Activa la aplicación en modo restringido con _Activate by linking accounts_ vinculando tu cuenta Revolut ES.
 3. Registra en _Allowed redirect URLs_ del panel de Enable Banking la URL exacta `https://127.0.0.1:8889/` y añade a `.env`: `ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY_PATH=/ruta/absoluta/private.key` y `ENABLEBANKING_REDIRECT_URL=https://127.0.0.1:8889/`, idéntica a la registrada. El puerto 8888 queda para JupyterLab. `ENABLEBANKING_CALLBACK_TIMEOUT_SECONDS` (300 por defecto, entre 30 y 900) fija el tiempo que el retorno local espera la autorización.
-4. Desde `bank_explorer.ipynb` o la pestaña Banca, pulsa «Iniciar autorización»: la aplicación levanta un listener HTTPS de un solo uso en `https://127.0.0.1:8889/`, solo en loopback, y muestra la URL SCA. La primera vez el navegador avisa del certificado autofirmado: acepta la excepción para `127.0.0.1`. Ese certificado y su clave se generan con `openssl` en `enablebanking/localhost.crt` y `enablebanking/localhost.key` (la clave queda con permisos `0600`); es distinto del certificado de la aplicación del panel. Tras autorizar, el `code` se captura automáticamente y la sincronización se completa sin copiarlo a mano. Si el retorno no llega en el plazo o el puerto está ocupado, queda «Código SCA» como respaldo manual, con «Completar y sincronizar»: pega ahí el `code` de la barra de direcciones tras el SCA. La aplicación no registra el `code` ni el `state` en logs y no los guarda.
+4. Desde `bank_explorer.ipynb` o la pestaña Banca, pulsa «Iniciar autorización»: la aplicación levanta un listener HTTPS de un solo uso en `https://127.0.0.1:8889/`, solo en loopback, y muestra la URL SCA. La primera vez el navegador avisa del certificado autofirmado: acepta la excepción para `127.0.0.1`. Ese certificado y su clave se generan con `openssl` en `enablebanking/localhost.crt` y `enablebanking/localhost.key` (la clave queda con permisos `0600`); es distinto del certificado de la aplicación del panel. Tras autorizar, el `code` se captura automáticamente y la sesión queda lista sin copiarlo a mano. Si el retorno no llega en el plazo o el puerto está ocupado, la autorización falla con un mensaje saneado y se repite «Iniciar autorización»; no hay campo para pegar un código SCA. «Sincronizar» reutiliza la sesión AIS ya autorizada, sin código SCA, y «Revocar sesión» cierra esa sesión. La aplicación no registra el `code` ni el `state` en logs y no los guarda.
 
 Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo plano por cuenta y endpoint cada 24 h y, pasada la ventana inicial de consentimiento, Revolut limita el historial a 90 días. Para años anteriores, sincroniza justo tras renovar el consentimiento.
 
@@ -47,7 +47,7 @@ Límites PSD2 verificados: consentimiento hasta 180 días, 4 lecturas en segundo
 
 La fecha de la última sincronización AIS correcta se muestra en el cuaderno `bank_explorer.ipynb` y en la pestaña Banca del tablero como información. No bloquea la autorización ni la sincronización: el aviso no impide actuar. El saldo EUR del tablero procede de la última lectura AIS.
 
-En el explorador bancario se pueden filtrar movimientos, consultar el detalle y adjuntar justificantes a cada movimiento. Encima de los filtros, un resumen agregado en EUR muestra entradas, salidas, saldo neto y número de movimientos de los movimientos filtrados, con desgloses por contraparte y por mes; los importes se suman en valor absoluto según la dirección del movimiento, se calcula en la aplicación con `Decimal` y no se guarda.
+En el explorador bancario se pueden filtrar movimientos, consultar el detalle y adjuntar justificantes a cada movimiento. Los filtros no incluyen proveedor. Encima de los filtros, un resumen agregado en EUR muestra solo totales: entradas, salidas, saldo neto y número de movimientos de los movimientos filtrados. No hay desgloses por contraparte ni por mes. Los importes se suman en valor absoluto según la dirección del movimiento, se calcula en la aplicación con `Decimal` y no se guarda.
 
 ## Comprobaciones
 
@@ -55,7 +55,7 @@ En el explorador bancario se pueden filtrar movimientos, consultar el detalle y 
 uv run ruff check .            # linter
 uv run ruff format --check .   # formateador
 uv run lint-imports            # 2 contratos de fronteras, 0 incumplimientos
-uv run pytest                  # 554 tests
+uv run pytest                  # 563 tests
 uv run alembic upgrade head    # 7 migraciones sobre base limpia
 uv run alembic check           # esquema igual a los modelos
 ```

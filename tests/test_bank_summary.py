@@ -1,4 +1,4 @@
-"""Resumen agregado de movimientos bancarios: totales, desgloses y presentación en el explorador."""
+"""Resumen agregado de movimientos bancarios: totales, filtros, decimales y signo."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.schemas import BankTransactionFilter
 from crypto_manager.operations.service import BankSyncService
 from crypto_manager.ui import bank_explorer
-from crypto_manager.ui.bank_explorer import render_bank_summary
 
 _SEQUENCE = count(1)
 
@@ -108,7 +107,7 @@ def _html(root: widgets.Widget) -> str:
     return "".join(w.value for w in walk(root) if isinstance(w, widgets.HTML))
 
 
-def test_resumen_suma_entradas_salidas_y_desgloses_en_decimal(
+def test_resumen_suma_entradas_salidas_y_netos_en_decimal(
     settings: Settings, session: Session
 ) -> None:
     _movimientos_mixtos(session)
@@ -121,37 +120,7 @@ def test_resumen_suma_entradas_salidas_y_desgloses_en_decimal(
     assert all(isinstance(resumen[k], Decimal) for k in ("incoming", "outgoing", "net")), (
         "los totales deben ser Decimal"
     )
-
-    # Ordenación: abs(neto) descendente; Beta (70.25) antes que Alpha (70.10).
-    assert [c["counterparty"] for c in resumen["by_counterparty"]] == ["Beta", "Alpha"]
-    beta, alpha = resumen["by_counterparty"]
-    assert (beta["incoming"], beta["outgoing"], beta["net"], beta["count"]) == (
-        Decimal("10.00"),
-        Decimal("80.25"),
-        Decimal("-70.25"),
-        2,
-    )
-    assert (alpha["incoming"], alpha["outgoing"], alpha["net"], alpha["count"]) == (
-        Decimal("100.10"),
-        Decimal("30.00"),
-        Decimal("70.10"),
-        2,
-    )
-
-    # Meses ascendentes en formato AAAA-MM.
-    assert [m["month"] for m in resumen["by_month"]] == ["2026-01", "2026-02"]
-    enero, febrero = resumen["by_month"]
-    assert enero["net"] == Decimal("19.85")
-    assert febrero["net"] == Decimal("-20.00")
-
-    # Los desgloses suman el total global.
-    for clave in ("incoming", "outgoing", "net"):
-        assert sum(c[clave] for c in resumen["by_counterparty"]) == resumen[clave]
-        assert sum(m[clave] for m in resumen["by_month"]) == resumen[clave]
-    for clave in ("by_counterparty", "by_month"):
-        assert sum(item["count"] for item in resumen[clave]) == resumen["count"]
-        for item in resumen[clave]:
-            assert all(isinstance(item[k], Decimal) for k in ("incoming", "outgoing", "net"))
+    assert set(resumen) == {"incoming", "outgoing", "net", "count"}
 
 
 def test_resumen_respeta_los_filtros_de_la_lista(settings: Settings, session: Session) -> None:
@@ -169,7 +138,6 @@ def test_resumen_respeta_los_filtros_de_la_lista(settings: Settings, session: Se
     assert resumen["count"] == len(service.list_transactions(solo_febrero)) == 2
     assert resumen["incoming"] == Decimal("10.00")
     assert resumen["outgoing"] == Decimal("30.00")
-    assert [m["month"] for m in resumen["by_month"]] == ["2026-02"]
 
 
 def test_resumen_vacio_devuelve_ceros_y_listas_vacias(settings: Settings, session: Session) -> None:
@@ -179,21 +147,7 @@ def test_resumen_vacio_devuelve_ceros_y_listas_vacias(settings: Settings, sessio
         "outgoing": Decimal("0.00"),
         "net": Decimal("0.00"),
         "count": 0,
-        "by_counterparty": [],
-        "by_month": [],
     }
-
-
-def test_resumen_agrupa_sin_contraparte(settings: Settings, session: Session) -> None:
-    _movimiento(session, booking=date(2026, 3, 1), amount="5.00", counterparty=None)
-    _movimiento(session, booking=date(2026, 3, 2), amount="-2.00", counterparty="   ")
-    _movimiento(session, booking=date(2026, 3, 3), amount="1.00", counterparty="Gamma")
-
-    resumen = BankSyncService(session, settings).summary()
-    sin = next(c for c in resumen["by_counterparty"] if c["counterparty"] == "Sin contraparte")
-    assert sin["count"] == 2
-    assert sin["net"] == Decimal("3.00")
-    assert sum(c["count"] for c in resumen["by_counterparty"]) == 3
 
 
 def test_resumen_conserva_dos_decimales(settings: Settings, session: Session) -> None:
@@ -205,7 +159,6 @@ def test_resumen_conserva_dos_decimales(settings: Settings, session: Session) ->
     assert str(resumen["incoming"]) == "0.30"
     assert str(resumen["outgoing"]) == "0.05"
     assert str(resumen["net"]) == "0.25"
-    assert str(resumen["by_month"][0]["net"]) == "0.25"
 
 
 def test_resumen_neto_negativo_sin_recorte(settings: Settings, session: Session) -> None:
@@ -215,42 +168,6 @@ def test_resumen_neto_negativo_sin_recorte(settings: Settings, session: Session)
     resumen = BankSyncService(session, settings).summary()
     assert resumen["net"] == Decimal("-7.50")
     assert str(resumen["net"]) == "-7.50"
-    assert resumen["by_counterparty"][0]["net"] == Decimal("-7.50")
-    assert "-7.50" in render_bank_summary(resumen)
-
-
-def test_resumen_mes_con_anio_distinto_no_se_mezcla(settings: Settings, session: Session) -> None:
-    _movimiento(session, booking=date(2025, 3, 15), amount="10.00", counterparty="Zeta")
-    _movimiento(session, booking=date(2026, 3, 15), amount="-3.00", counterparty="Zeta")
-
-    resumen = BankSyncService(session, settings).summary()
-    meses = {m["month"]: m for m in resumen["by_month"]}
-    assert list(meses) == ["2025-03", "2026-03"]
-    assert meses["2025-03"]["count"] == 1 and meses["2025-03"]["net"] == Decimal("10.00")
-    assert meses["2026-03"]["count"] == 1 and meses["2026-03"]["net"] == Decimal("-3.00")
-
-
-def test_render_bank_summary_escapa_y_muestra_desgloses(
-    settings: Settings, session: Session
-) -> None:
-    _movimiento(session, booking=date(2026, 1, 1), amount="10.00", counterparty="<img src=x>")
-    _movimiento(session, booking=date(2026, 2, 1), amount="-4.00", counterparty="Beta")
-    resumen = BankSyncService(session, settings).summary()
-
-    html_text = render_bank_summary(resumen)
-    assert "<h4>Resumen</h4>" in html_text
-    assert "Por contraparte" in html_text and "Por mes" in html_text
-    assert "Neto EUR" in html_text
-    assert "2026-01" in html_text and "2026-02" in html_text
-    assert "6.00" in html_text  # neto global
-    assert "&lt;img src=x&gt;" in html_text
-    assert "<img" not in html_text
-
-    vacio = render_bank_summary(
-        BankSyncService(session, settings).summary(BankTransactionFilter(text="no existe"))
-    )
-    assert "No hay movimientos que resumir" in vacio
-    assert "<h4>Resumen</h4>" not in vacio
 
 
 def test_resumen_con_rango_invertido_no_muestra_cifras_parciales(
@@ -305,19 +222,8 @@ def test_resumen_no_registra_datos_personales(settings: Settings, session: Sessi
     assert not session.new and not session.dirty and not session.deleted
     assert session.scalar(select(func.count()).select_from(AuditLog)) == auditorias_antes
 
-    # RGPD-01: solo los campos de la lista; nada nuevo en el diccionario.
-    assert set(resumen) == {
-        "incoming",
-        "outgoing",
-        "net",
-        "count",
-        "by_counterparty",
-        "by_month",
-    }
-    for item in resumen["by_counterparty"]:
-        assert set(item) == {"counterparty", "incoming", "outgoing", "net", "count"}
-    for item in resumen["by_month"]:
-        assert set(item) == {"month", "incoming", "outgoing", "net", "count"}
+    # RGPD-01: solo totales; nada nuevo en el diccionario.
+    assert set(resumen) == {"incoming", "outgoing", "net", "count"}
 
     # RGPD-03: el error de filtro no lleva nombres de contraparte ni importes.
     with pytest.raises(DomainError) as error:
@@ -350,7 +256,6 @@ def test_resumen_inmune_al_signo_guardado(settings: Settings, session: Session) 
     resumen = BankSyncService(session, settings).summary()
     assert resumen["outgoing"] == Decimal("7.52")
     assert resumen["net"] == Decimal("-7.52")
-    assert resumen["by_counterparty"][0]["outgoing"] == Decimal("7.52")
 
 
 def test_resumen_con_salida_guardada_en_positivo_y_entrada(
@@ -375,3 +280,52 @@ def test_resumen_con_salida_guardada_en_positivo_y_entrada(
     assert resumen["outgoing"] == Decimal("3.76")
     assert resumen["net"] == Decimal("6.25")
     assert all(isinstance(resumen[k], Decimal) for k in ("incoming", "outgoing", "net"))
+
+
+def test_resumen_solo_totales_sin_desgloses(settings: Settings, session: Session) -> None:
+    # Escenario 5, RF-07 y RF-08: el diccionario y la tabla solo muestran totales.
+    _movimientos_mixtos(session)
+    session.commit()
+
+    resumen = BankSyncService(session, settings).summary()
+    assert set(resumen) == {"incoming", "outgoing", "net", "count"}
+
+    texto = bank_explorer.render_bank_summary(resumen)
+    assert "<h4>Resumen</h4>" in texto
+    assert "Entradas EUR" in texto and "Salidas EUR" in texto and "Neto EUR" in texto
+    assert "Por contraparte" not in texto
+    assert "Por mes" not in texto
+    assert "Alpha" not in texto and "Beta" not in texto
+
+    from crypto_manager.operations import service as servicio_modulo
+
+    for retirado in ("_group_rows", "_counterparty_key", "_month_key", "SIN_CONTRAPARTE"):
+        assert not hasattr(servicio_modulo, retirado), retirado
+
+
+def test_filtro_provider_sigue_en_el_servicio(settings: Settings, session: Session) -> None:
+    # CB-02 y RF-10: el filtro por proveedor sigue en el servicio aunque la UI ya no lo envíe.
+    _movimiento(session, booking=date(2026, 7, 1), amount="10.00", counterparty="Revolut")
+    session.add(
+        BankTransaction(
+            account_id=_account(session).id,
+            provider="otro-banco",
+            booking_date=date(2026, 7, 2),
+            description="Otro",
+            counterparty_name="Otro",
+            amount_eur=Decimal("20.00"),
+            currency="EUR",
+            status="completed",
+            direction="incoming",
+            fingerprint=f"test-provider-{next(_SEQUENCE)}",
+        )
+    )
+    session.commit()
+    service = BankSyncService(session, settings)
+
+    solo_revolut = BankTransactionFilter(provider="revolut")
+    filas = service.list_transactions(solo_revolut)
+    assert [f["counterparty_name"] for f in filas] == ["Revolut"]
+    resumen = service.summary(solo_revolut)
+    assert resumen["count"] == 1
+    assert resumen["incoming"] == Decimal("10.00")

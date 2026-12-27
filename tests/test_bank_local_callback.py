@@ -596,13 +596,13 @@ def test_ui_completa_sincronizacion_con_el_code_del_hilo(
     assert "CODIGO-UI" not in _html(viewer)
 
 
-def test_tablero_inicia_retorno_local_y_mantiene_respaldo(
+def test_tablero_inicia_retorno_local_sin_campo_manual(
     monkeypatch: pytest.MonkeyPatch,
     settings: Settings,
     session: Session,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RF-12: la pestaña Banca usa el retorno local y conserva el respaldo manual."""
+    """RF-12: la pestaña Banca usa el retorno local y no tiene campo de código manual."""
     retorno = _CallbackFalso(codigo="CODIGO-TABLERO")
     codigos: list[str] = []
 
@@ -626,12 +626,12 @@ def test_tablero_inicia_retorno_local_y_mantiene_respaldo(
     assert "https://sca.example/tablero" in salida
     assert "certificado autofirmado" in salida
 
-    # El respaldo manual sigue en la pestaña.
-    assert _boton(tab, "Completar y sincronizar") is not None
+    # Sin respaldo manual: el botón Sincronizar sustituye al campo de código.
+    assert _boton(tab, "Sincronizar") is not None
     campos = [
         w for w in _walk(tab) if isinstance(w, widgets.Text) and w.description == "Código SCA"
     ]
-    assert len(campos) == 1
+    assert campos == []
 
     retorno.liberar.set()
     _hilos_retorno()
@@ -665,4 +665,36 @@ def test_puerto_ocupado_no_muestra_url_en_la_ui(
     texto = _html(viewer)
     assert "ocupado" in texto
     assert "Abre esta URL" not in texto
-    assert _boton(viewer, "Completar y sincronizar") is not None
+    assert _boton(viewer, "Sincronizar") is not None
+
+
+def test_retorno_local_completa_sin_codigo_manual(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, session: Session
+) -> None:
+    # Escenario 8 y RF-06: el retorno local llama a complete_and_sync(code) y la UI no pide código.
+    retorno = _CallbackFalso(codigo="CODIGO-AUTO")
+    codigos: list[str] = []
+    viewer = _explorador_con_servicio(
+        monkeypatch,
+        settings,
+        start=lambda: {
+            "url": "https://sca.example/auto",
+            "callback": retorno,
+            "timeout_seconds": 30,
+        },
+        codigos=codigos,
+    )
+    campos = [
+        w for w in _walk(viewer) if isinstance(w, widgets.Text) and "SCA" in str(w.description)
+    ]
+    assert campos == []
+
+    _boton(viewer, "Iniciar autorización").click()
+    retorno.liberar.set()
+    _hilos_retorno()
+
+    assert codigos == ["CODIGO-AUTO"]
+    texto = _html(viewer)
+    assert "Autorización completada y sincronizada" in texto
+    assert "respaldo" not in texto.lower()
+    assert "CODIGO-AUTO" not in texto
