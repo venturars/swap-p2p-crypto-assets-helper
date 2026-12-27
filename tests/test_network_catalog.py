@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from web3 import Web3
 
@@ -498,6 +498,28 @@ def test_cuaderno_show_catalog_devuelve_vbox(settings: Settings) -> None:
     tablero = catalog_ui.show_catalog(settings)
 
     assert isinstance(tablero, widgets.VBox)
+
+
+def test_cuaderno_explorador_y_variable_rpc_son_editables(
+    settings: Settings, engine: Engine
+) -> None:
+    """Los campos editables de la red están habilitados al dar de alta y al editar."""
+    import ipywidgets as widgets
+
+    tablero = catalog_ui.show_catalog(settings)
+    pestanas = next(c for c in tablero.children if isinstance(c, widgets.Tab))
+    red_form = next(c for c in pestanas.children[0].children if isinstance(c, widgets.VBox))
+    selector, chain, name, explorer, poa, rpc, _botones = red_form.children
+
+    assert selector.value == catalog_ui.NEW
+    assert not chain.disabled and not name.disabled
+    assert not explorer.disabled and not poa.disabled and not rpc.disabled
+
+    selector.value = BASE
+    assert explorer.value == "https://basescan.org"
+    assert rpc.value == "BASE_RPC_URL"
+    assert chain.disabled and name.disabled
+    assert not explorer.disabled and not poa.disabled and not rpc.disabled
 
 
 def test_cuaderno_error_se_sanea(session: Session) -> None:

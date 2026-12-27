@@ -208,7 +208,7 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
         red_chain.disabled = not nueva
         red_name.disabled = not nueva
         for campo in (red_explorer, red_poa, red_rpc):
-            campo.disabled = nueva
+            campo.disabled = False
         red_guardar.disabled = nueva
         red_baja.disabled = nueva
         red_probar.disabled = nueva
