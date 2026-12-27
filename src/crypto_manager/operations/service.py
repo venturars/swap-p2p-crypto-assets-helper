@@ -457,20 +457,17 @@ class WalletService:
         }
 
     def sync_wallet(self, wallet_id: int, chain_id: int | None = None) -> list[dict[str, Any]]:
-        """Sincroniza una cartera activa y devuelve un resultado por red.
+        """Sincroniza las redes de una cartera activa usando el punto de control de red.
 
         Sin ``chain_id`` sincroniza cada red de la cartera; con ``chain_id`` solo esa red, que
         debe pertenecer a la cartera (``DomainError`` ``RED_NO_VALIDA_PARA_CARTERA`` si no).
-        Cada red lee solo los tokens que la cartera sigue en ella y tiene su propio punto de
-        control. Lanza ``NotFoundError`` si la cartera no existe o está dada de baja. Un error
-        de configuración de una red (red no soportada, RPC sin URL) deja esa red como
-        ``failed`` con su resumen saneado y no detiene las demás. Un fallo del RPC queda en
-        ``sync_history`` con ``status = failed``.
+        Delega en ``sync_chain``: así el explorador y el tablero comparten el mismo punto de
+        control, no vuelven a recorrer la cadena desde el bloque 0 y leen todos los tokens
+        seguidos de la red en una sola pasada. Lanza ``NotFoundError`` si la cartera no existe
+        o está dada de baja. Un error de configuración de una red deja esa red como ``failed``
+        con su resumen saneado y no detiene las demás.
         """
-        from crypto_manager.config.settings import get_settings
-
         wallet = self._active_wallet(wallet_id)
-        settings = self.settings or get_settings()
         chains = sorted(network.chain_id for network in wallet.networks)
         if chain_id is not None:
             if chain_id not in chains:
@@ -481,62 +478,61 @@ class WalletService:
         outcomes: list[dict[str, Any]] = []
         for red in chains:
             try:
-                outcomes.append(self._sync_wallet_network(wallet, red, settings))
+                outcome = self.sync_chain(red)
             except DomainError as exc:
-                outcomes.append(
-                    {
-                        "wallet_id": wallet.id,
-                        "chain_id": red,
-                        "network": network_name(red),
-                        "status": "failed",
-                        "start_block": None,
-                        "end_block": None,
-                        "records_inserted": 0,
-                        "records_skipped": 0,
-                        "error_summary": exc.message,
-                    }
-                )
+                outcome = {
+                    "chain_id": red,
+                    "network": network_name(red),
+                    "status": "failed",
+                    "start_block": None,
+                    "end_block": None,
+                    "records_inserted": 0,
+                    "records_skipped": 0,
+                    "error_summary": exc.message,
+                }
+            outcomes.append({"wallet_id": wallet.id, **outcome})
         return outcomes
 
-    def _sync_wallet_network(self, wallet: Wallet, chain_id: int, settings: Any) -> dict[str, Any]:
-        """Sincroniza una cartera en una red y devuelve su resultado saneado."""
+    def reset_chain_sync(self, chain_id: int, *, start_date: date | None = None) -> dict[str, Any]:
+        """Rebobina el punto de control de una red para volver a leer desde ``start_date``.
+
+        Escribe una marca ``reset`` en ``sync_history`` que invalida el ``start_block`` y el
+        ``last_completed_block`` anteriores; la siguiente sincronización resuelve el bloque
+        inicial desde esa fecha y reanuda desde ahí sin borrar filas de ``blockchain_transactions``
+        ni historial previo. Si no se indica ``start_date``, usa ``CHAIN_SYNC_START_DATE``.
+        """
         from crypto_manager.blockchain.networks import get_network
-        from crypto_manager.blockchain.rpc import RpcClient
-        from crypto_manager.blockchain.sync import sync_wallet as run_wallet_sync
         from crypto_manager.config.logging import redact_text
+        from crypto_manager.config.settings import get_settings
+        from crypto_manager.models.types import utcnow
 
         try:
             network = get_network(chain_id)
         except ValueError as exc:
             raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
-        rpc_url = getattr(settings, network.rpc_env_var.lower())
-        if not rpc_url:
-            raise DomainError("RPC no configurado para la red", code="SINCRONIZACION_NO_VALIDA")
-        rpc = RpcClient(
-            network=network,
-            rpc_url=rpc_url,
-            max_block_range=settings.max_block_range_for(chain_id),
-        )
-        try:
-            result = run_wallet_sync(
-                self.session,
-                rpc,
-                wallet,
-                chain_id,
-                on_batch_committed=self.session.commit,
+        settings = self.settings or get_settings()
+        fecha = start_date or settings.sync_start_date()
+        if not isinstance(fecha, date):
+            raise DomainError("Fecha de inicio no válida", code="SINCRONIZACION_NO_VALIDA")
+        now = utcnow()
+        self.session.add(
+            SyncHistory(
+                source_type="blockchain",
+                provider="json-rpc",
+                target=network.name,
+                start_block=None,
+                status="completed",
+                checkpoint={"start_date": fecha.isoformat(), "reset": True},
+                started_at=now,
+                finished_at=now,
             )
-        except ValueError as exc:
-            raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
+        )
+        self.session.commit()
         return {
-            "wallet_id": wallet.id,
             "chain_id": chain_id,
             "network": network.name,
-            "status": result.status,
-            "start_block": result.start_block,
-            "end_block": result.end_block,
-            "records_inserted": result.records_inserted,
-            "records_skipped": result.records_skipped,
-            "error_summary": result.error_summary,
+            "status": "reset",
+            "start_date": fecha.isoformat(),
         }
 
     def sync_all(self) -> list[dict[str, Any]]:
@@ -762,20 +758,6 @@ class WalletService:
             )
         return movements
 
-    def _last_wallet_sync(self, wallet_id: int, chain_id: int) -> SyncHistory | None:
-        """Última sincronización de una cartera en una red (``target`` de la cartera)."""
-        from crypto_manager.blockchain.sync import wallet_sync_target
-
-        return self.session.scalars(
-            select(SyncHistory)
-            .where(
-                SyncHistory.source_type == "blockchain",
-                SyncHistory.target == wallet_sync_target(wallet_id, chain_id),
-            )
-            .order_by(SyncHistory.id.desc())
-            .limit(1)
-        ).first()
-
     def wallet_summary(self, wallet_id: int) -> dict[str, Any]:
         """Cabecera de una cartera: saldos por red y moneda, valor USD, número de transacciones,
         actividad y última sincronización por red.
@@ -823,7 +805,7 @@ class WalletService:
 
         last_syncs = []
         for network in sorted(wallet.networks, key=lambda n: n.chain_id):
-            last = self._last_wallet_sync(wallet.id, network.chain_id)
+            last = self._last_sync_row(network_name(network.chain_id))
             last_syncs.append(
                 {
                     "network": network_name(network.chain_id),

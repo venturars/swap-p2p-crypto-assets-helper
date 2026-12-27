@@ -58,34 +58,45 @@ def _start_timestamp(start_date: date) -> int:
 
 
 def _registered_start_date(session: Session, network_name: str, requested: date) -> str:
-    """Fecha de la primera resolución de la red; si no hay, la solicitada."""
-    checkpoint = session.scalars(
+    """Última fecha de inicio registrada para la red; si no hay, la solicitada.
+
+    Un ``reset`` con una fecha nueva sustituye a la registrada anteriormente.
+    """
+    checkpoints = session.scalars(
         select(SyncHistory.checkpoint)
         .where(
             SyncHistory.source_type == "blockchain",
             SyncHistory.target == network_name,
-            SyncHistory.start_block.is_not(None),
+            SyncHistory.checkpoint.is_not(None),
         )
         .order_by(SyncHistory.id.desc())
-        .limit(1)
-    ).first()
-    if isinstance(checkpoint, dict) and checkpoint.get("start_date"):
-        return str(checkpoint["start_date"])
+    )
+    for checkpoint in checkpoints:
+        if isinstance(checkpoint, dict) and checkpoint.get("start_date"):
+            return str(checkpoint["start_date"])
     return requested.isoformat()
 
 
 def _stored_start_block(session: Session, network_name: str) -> int | None:
-    """Bloque inicial ya registrado para la red en la última sincronización, si existe."""
-    return session.scalars(
-        select(SyncHistory.start_block)
+    """Bloque inicial ya registrado para la red; un marcador ``reset`` lo invalida.
+
+    Tras un rebobinado explícito se ignora cualquier ``start_block`` anterior, para que
+    ``resolve_start_block`` vuelva a resolverlo desde la fecha registrada.
+    """
+    rows = session.execute(
+        select(SyncHistory.start_block, SyncHistory.checkpoint)
         .where(
             SyncHistory.source_type == "blockchain",
             SyncHistory.target == network_name,
-            SyncHistory.start_block.is_not(None),
         )
         .order_by(SyncHistory.id.desc())
-        .limit(1)
-    ).first()
+    ).all()
+    for start_block, checkpoint in rows:
+        if isinstance(checkpoint, dict) and checkpoint.get("reset"):
+            return None
+        if start_block is not None:
+            return start_block
+    return None
 
 
 def resolve_start_block(session: Session, rpc: RpcClient, chain_id: int, start_date: date) -> int:
@@ -433,7 +444,11 @@ def _record_failure(
 
 
 def _resume_block(session: Session, target: str) -> int | None:
-    """Último bloque completado según el punto de control más reciente del destino."""
+    """Último bloque completado según el punto de control más reciente del destino.
+
+    Un marcador ``reset`` más reciente que cualquier ``last_completed_block`` obliga a
+    empezar de nuevo desde ``start_block``.
+    """
     checkpoints = session.scalars(
         select(SyncHistory.checkpoint)
         .where(
@@ -444,9 +459,34 @@ def _resume_block(session: Session, target: str) -> int | None:
         .order_by(SyncHistory.id.desc())
     )
     for checkpoint in checkpoints:
-        if isinstance(checkpoint, dict) and "last_completed_block" in checkpoint:
+        if not isinstance(checkpoint, dict):
+            continue
+        if "last_completed_block" in checkpoint:
             return int(checkpoint["last_completed_block"])
+        if checkpoint.get("reset"):
+            return None
     return None
+
+
+def _close_stale_runs(session: Session, target: str) -> None:
+    """Cierra las ejecuciones ``running`` de un destino dejadas por celdas interrumpidas.
+
+    Conserva sus puntos de control: la reanudación sigue partiendo del último bloque
+    completado, pero la interfaz deja de mostrar «en curso» para siempre.
+    """
+    stale = session.scalars(
+        select(SyncHistory).where(
+            SyncHistory.source_type == "blockchain",
+            SyncHistory.target == target,
+            SyncHistory.status == "running",
+        )
+    ).all()
+    for row in stale:
+        row.status = "failed"
+        row.error_summary = "Ejecución interrumpida; reanudada por otra"
+        row.finished_at = utcnow()
+    if stale:
+        session.flush()
 
 
 def _record_completed_without_tokens(
@@ -490,6 +530,9 @@ def sync_chain(
     completar la ejecución, para que el llamador confirme la sesión.
     """
     network = get_network(chain_id)
+    rpc_url = getattr(settings, network.rpc_env_var.lower())
+    if not rpc_url:
+        raise ValueError("RPC no configurado para la red")
     start_date = settings.sync_start_date()
     date_label = _registered_start_date(session, network.name, start_date)
 
@@ -516,7 +559,7 @@ def sync_chain(
         )
 
     try:
-        start_block = resolve_start_block(session, rpc, chain_id, start_date)
+        start_block = resolve_start_block(session, rpc, chain_id, date.fromisoformat(date_label))
     except (RuntimeError, HTTPError, Web3RPCError) as exc:
         return _record_failure(
             session,
@@ -529,6 +572,7 @@ def sync_chain(
         )
 
     resume = _resume_block(session, network.name)
+    _close_stale_runs(session, network.name)
     first_block = max(start_block, resume + 1) if resume is not None else start_block
 
     row = SyncHistory(
@@ -577,7 +621,7 @@ def sync_chain(
             session.flush()
             _notify_committed(on_batch_committed)
             low_cursor = high + 1
-    except (RuntimeError, ValueError, HTTPError, Web3RPCError) as exc:
+    except (RuntimeError, ValueError, HTTPError, Web3RPCError, _RangeLimitExceeded) as exc:
         row.status = "failed"
         row.end_block = last_completed
         row.records_inserted = inserted_total
@@ -612,118 +656,12 @@ def sync_chain(
 
 
 def wallet_sync_target(wallet_id: int, chain_id: int) -> str:
-    """Valor de ``target`` en ``sync_history`` de la sincronización de una cartera en una red."""
-    return f"wallet:{wallet_id}:{chain_id}"
+    """Target heredado ``wallet:<id>:<chain_id>`` en ``sync_history``.
 
-
-def sync_wallet(
-    session: Session,
-    rpc: RpcClient,
-    wallet: Wallet,
-    chain_id: int,
-    on_batch_committed: Callable[[], None] | None = None,
-) -> SyncResult:
-    """Lee los Transfer de los tokens que sigue la cartera en una red y guarda sus movimientos.
-
-    Recorre desde el bloque 0, o desde el bloque siguiente a su punto de control propio
-    (``wallet:<id>:<chain_id>``), hasta el último bloque. Guarda las salidas de la cartera y
-    las entradas desde direcciones que no siguen ese token; una entrada desde otra cartera
-    que lo sigue se omite, porque la consulta de salientes de esa cartera ya la guarda. No
-    toca el punto de control ni el estado de la sincronización de la red. Sin tokens
-    seguidos, registra ``completed`` sin llamar al RPC.
+    Se conserva solo para identificar filas antiguas, que no gobiernan la sincronización
+    actual: todas las redes usan el punto de control compartido por red de ``sync_chain``.
     """
-    target = wallet_sync_target(wallet.id, chain_id)
-    followed = {
-        token_id: (token, followers)
-        for token_id, (token, followers) in _followed_tokens(session, chain_id).items()
-        if any(follower.id == wallet.id for follower in followers)
-    }
-    if not followed:
-        return _record_completed_without_tokens(session, target, None, on_batch_committed)
-
-    resume = _resume_block(session, target)
-    first_block = resume + 1 if resume is not None else 0
-
-    try:
-        latest = rpc.block_number()
-    except (RuntimeError, ValueError, HTTPError, Web3RPCError) as exc:
-        return _record_failure(session, rpc, target, 0, exc, None, on_batch_committed)
-
-    row = SyncHistory(
-        source_type="blockchain",
-        provider="json-rpc",
-        target=target,
-        start_block=0,
-        status="running",
-        checkpoint=None,
-        started_at=utcnow(),
-    )
-    session.add(row)
-    session.flush()
-
-    timestamps: dict[int, int] = {}
-    inserted_total = 0
-    skipped_total = 0
-    last_completed: int | None = resume
-    low_cursor = first_block
-    try:
-        while low_cursor <= latest:
-            high = min(low_cursor + rpc.max_block_range - 1, latest)
-            candidates: list[Candidate] = []
-            unrecognized_total = 0
-            try:
-                for token, followers in followed.values():
-                    own = {follower.address for follower in followers}
-                    found, unrecognized = _read_batch(
-                        rpc, token, [wallet], own, low_cursor, high, timestamps
-                    )
-                    candidates.extend(found)
-                    unrecognized_total += unrecognized
-            except _RangeLimitExceeded as exc:
-                if exc.limit >= rpc.max_block_range:
-                    raise
-                rpc.max_block_range = exc.limit
-                continue
-            inserted, skipped = _write_batch(session, latest, timestamps, candidates)
-            inserted_total += inserted
-            skipped_total += skipped + unrecognized_total
-            last_completed = high
-            row.checkpoint = {"last_completed_block": high}
-            session.flush()
-            _notify_committed(on_batch_committed)
-            low_cursor = high + 1
-    except (RuntimeError, ValueError, HTTPError, Web3RPCError, _RangeLimitExceeded) as exc:
-        row.status = "failed"
-        row.end_block = last_completed
-        row.records_inserted = inserted_total
-        row.records_skipped = skipped_total
-        row.error_summary = _error_summary(exc, rpc.url)
-        row.finished_at = utcnow()
-        session.flush()
-        _notify_committed(on_batch_committed)
-        return SyncResult(
-            status="failed",
-            start_block=0,
-            end_block=last_completed,
-            records_inserted=inserted_total,
-            records_skipped=skipped_total,
-            error_summary=row.error_summary,
-        )
-
-    row.status = "completed"
-    row.end_block = latest
-    row.records_inserted = inserted_total
-    row.records_skipped = skipped_total
-    row.finished_at = utcnow()
-    session.flush()
-    _notify_committed(on_batch_committed)
-    return SyncResult(
-        status="completed",
-        start_block=0,
-        end_block=latest,
-        records_inserted=inserted_total,
-        records_skipped=skipped_total,
-    )
+    return f"wallet:{wallet_id}:{chain_id}"
 
 
 __all__ = [
@@ -731,6 +669,5 @@ __all__ = [
     "ensure_chain_token",
     "resolve_start_block",
     "sync_chain",
-    "sync_wallet",
     "wallet_sync_target",
 ]

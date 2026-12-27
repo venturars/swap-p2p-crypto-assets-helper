@@ -138,24 +138,41 @@ def render_wallet_summary(summary: dict[str, Any]) -> str:
         )
         parts.append(f"<p>Transacciones confirmadas: {_esc(summary['transaction_count'])}</p>")
     else:
+        negativos = [a for net in summary["by_network"] for a in net["assets"] if a["saldo"] < 0]
+        if negativos:
+            parts.append(
+                status_banner(
+                    "Historial incompleto: hay saldos que darían negativo y se muestran en 0. "
+                    "Rebobina y sincroniza la red desde el inicio para corregirlos.",
+                    "warning",
+                )
+            )
+        usd_total = summary["usd_total"]
+        if usd_total is not None and usd_total < 0:
+            usd_total = Decimal(0)
         parts.append(
             f"<p>Transacciones confirmadas: {_esc(summary['transaction_count'])} · "
-            f"Valor total en USD: {_esc(_usd(summary['usd_total']))}</p>"
+            f"Valor total en USD: {_esc(_usd(usd_total))}</p>"
         )
-        balance_rows = [
-            _row(
-                [
-                    net["network"],
-                    a["asset"],
-                    _num(a["entradas"]),
-                    _num(a["salidas"]),
-                    _num(a["saldo"]),
-                    _usd(a["usd_value"]),
-                ]
-            )
-            for net in summary["by_network"]
-            for a in net["assets"]
-        ]
+        balance_rows = []
+        for net in summary["by_network"]:
+            for a in net["assets"]:
+                saldo = max(a["saldo"], Decimal(0))
+                usd_value = a["usd_value"]
+                if usd_value is not None and usd_value < 0:
+                    usd_value = Decimal(0)
+                balance_rows.append(
+                    _row(
+                        [
+                            net["network"],
+                            a["asset"],
+                            _num(a["entradas"]),
+                            _num(a["salidas"]),
+                            _num(saldo),
+                            _usd(usd_value),
+                        ]
+                    )
+                )
         parts.append(
             section_card(
                 "Saldos por red y moneda",
@@ -673,6 +690,7 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         """Sincroniza la red elegida o todas, y refresca toda la vista al terminar."""
         wallet_id = selector.value
         sync_button.disabled = True
+        sync_view.value = status_banner("Sincronizando la red…", "ok")
         try:
             with _service() as service:
                 if network.value is None:

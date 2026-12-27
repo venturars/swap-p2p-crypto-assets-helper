@@ -250,12 +250,11 @@ def test_sync_chain_reanuda_con_varios_tokens(settings: Settings, session: Sessi
 def test_sync_wallet_respeta_tokens_y_red_de_la_cartera(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """RF-13: la sincronización de una cartera en una red lee solo los tokens que la cartera
-    sigue en esa red, y su punto de control es propio."""
+    """RF-13: la sincronización de una cartera usa la red y lee solo los tokens seguidos."""
     usdc = _usdc(session)
     a = _wallet(session, WALLET_A, token=usdc)
     _otro_token(session)
-    rpc = RecordingRpc(latest=30, max_block_range=100)
+    rpc = RecordingRpc(latest=100, max_block_range=100)
     monkeypatch.setattr(rpc_module, "RpcClient", lambda **_kwargs: rpc)
 
     (data,) = WalletService(session, _cfg_sync(settings)).sync_wallet(a.id)
@@ -263,9 +262,7 @@ def test_sync_wallet_respeta_tokens_y_red_de_la_cartera(
     assert data["status"] == "completed"
     assert data["network"] == "base"
     assert set(rpc.addresses) == {CONTRACT.lower()}
-    filas = session.scalars(
-        select(SyncHistory).where(SyncHistory.target == f"wallet:{a.id}:{BASE}")
-    ).all()
+    filas = session.scalars(select(SyncHistory).where(SyncHistory.target == "base")).all()
     assert len(filas) == 1
 
 
@@ -347,7 +344,7 @@ def test_fallo_de_rpc_no_afecta_a_la_edicion_local(
     usdc = _usdc(session)
     a = _wallet(session, WALLET_A, token=usdc)
     session.commit()
-    fallido = RecordingRpc(latest=100, max_block_range=10, fail_from=0)
+    fallido = RecordingRpc(latest=100, max_block_range=10, fail_from=48)
     monkeypatch.setattr(rpc_module, "RpcClient", lambda **_kwargs: fallido)
 
     (data,) = WalletService(session, _cfg_sync(settings)).sync_wallet(a.id)

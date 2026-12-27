@@ -24,7 +24,6 @@ from sqlalchemy.orm import Session
 from test_blockchain_sync import EXTERNAL, WALLET_A, WALLET_B, _cfg
 
 from crypto_manager.blockchain import rpc as rpc_module
-from crypto_manager.blockchain.sync import wallet_sync_target
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
     Asset,
@@ -610,7 +609,7 @@ def test_actividad_y_sincronizacion_en_cabecera(session: Session, settings: Sett
     session.add(
         SyncHistory(
             source_type="blockchain",
-            target=wallet_sync_target(a, CHAIN_BASE),
+            target="base",
             status="completed",
             end_block=100,
             finished_at=datetime(2026, 3, 1, 12, tzinfo=UTC),
@@ -625,6 +624,23 @@ def test_actividad_y_sincronizacion_en_cabecera(session: Session, settings: Sett
     assert "Última: 2026-03-04 13:00" in texto
     assert "base: completada · bloque final 100 · 2026-03-01 13:00" in texto
     assert "polygon: no ejecutada" in texto
+
+
+def test_saldo_negativo_se_muestra_en_cero_con_aviso(session: Session, settings: Settings) -> None:
+    """Si faltan eventos anteriores, la vista nunca muestra saldo negativo y avisa."""
+    a = _datos(session)["a"]
+    resumen = WalletService(session, _cfg(settings)).wallet_summary(a)
+    activo = resumen["by_network"][0]["assets"][0]
+    activo["saldo"] = Decimal("-0.000020")
+    activo["usd_value"] = Decimal("-0.000020")
+    resumen["usd_total"] = Decimal("-0.000020")
+
+    texto = render_wallet_summary(resumen)
+
+    assert "Historial incompleto" in texto
+    assert "-0.000020" not in texto
+    assert "<td>0</td>" in texto
+    assert "<td>0 USD</td>" in texto
 
 
 def test_build_wallet_explorer_sin_carteras(settings: Settings) -> None:

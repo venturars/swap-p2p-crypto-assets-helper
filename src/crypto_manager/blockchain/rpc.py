@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from crypto_manager.blockchain.networks import NetworkConfig
+from crypto_manager.config.logging import redact_text
 
 logger = logging.getLogger(__name__)
 
@@ -71,15 +72,30 @@ def is_invalid_params(exc: Exception) -> bool:
     return False
 
 
+_DETERMINISTIC_RPC_MARKERS = (
+    "limit exceeded",
+    "too many results",
+    "query returned more than",
+    "pruned history unavailable",
+    "missing trie node",
+    "historical state unavailable",
+    "earliest available",
+)
+
+
 def _is_retryable(exc: Exception) -> bool:
     """Separa fallos de red o limitación temporal de errores deterministas de RPC."""
     from requests import HTTPError
-    from web3.exceptions import ExtraDataLengthError, Web3ValidationError
+    from web3.exceptions import ExtraDataLengthError, Web3RPCError, Web3ValidationError
 
     if isinstance(
         exc, (ExtraDataLengthError, Web3ValidationError, ValueError)
     ) or is_invalid_params(exc):
         return False
+    if isinstance(exc, Web3RPCError) and exc.args:
+        payload = str(exc.args[0]).lower()
+        if any(marker in payload for marker in _DETERMINISTIC_RPC_MARKERS):
+            return False
     if isinstance(exc, HTTPError):
         response = exc.response
         status = response.status_code if response is not None else None
@@ -143,8 +159,9 @@ class RpcClient:
                     delay,
                 )
                 time.sleep(delay)
+        cause = redact_text(str(last_error)).replace(self.url, "<endpoint>")
         raise RuntimeError(
-            f"Fallo RPC tras {self.retry_policy.max_attempts} intentos"
+            f"Fallo RPC tras {self.retry_policy.max_attempts} intentos: {cause[:300]}"
         ) from last_error
 
     def chain_id(self, *, verify: bool = True) -> int:

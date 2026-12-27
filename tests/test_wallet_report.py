@@ -437,30 +437,29 @@ def test_actividad_y_ultima_sincronizacion_por_red(session: Session, settings: S
     _red(session, a, CHAIN_POLYGON)
     _tx(session, a, direction="incoming", amount="1", frm=_addr("x"), to=_addr("a"), day=1)
     _tx(session, a, direction="incoming", amount="2", frm=_addr("x"), to=_addr("a"), day=5)
-    base_target = wallet_sync_target(a.id, CHAIN_BASE)
     session.add_all(
         [
+            # Las filas heredadas wallet:<id>:<chain> no gobiernan la vista.
             SyncHistory(
                 source_type="blockchain",
-                target=base_target,
+                target=wallet_sync_target(a.id, CHAIN_BASE),
+                status="failed",
+                error_summary="Fallo heredado",
+                finished_at=datetime(2026, 3, 8, tzinfo=UTC),
+            ),
+            SyncHistory(
+                source_type="blockchain",
+                target="base",
                 status="completed",
                 end_block=500,
                 finished_at=datetime(2026, 3, 1, tzinfo=UTC),
             ),
             SyncHistory(
                 source_type="blockchain",
-                target=base_target,
+                target="base",
                 status="failed",
                 error_summary="Fallo de red",
                 finished_at=datetime(2026, 3, 2, tzinfo=UTC),
-            ),
-            # Una sincronización de la red completa no cuenta para la cartera.
-            SyncHistory(
-                source_type="blockchain",
-                target="base",
-                status="completed",
-                end_block=900,
-                finished_at=datetime(2026, 3, 9, tzinfo=UTC),
             ),
         ]
     )
