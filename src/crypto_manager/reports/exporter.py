@@ -113,9 +113,7 @@ def export_cash_movements(session: Session, path: Path, fmt: str = "csv") -> Pat
             "amount_eur": mov.amount_eur,
             "operation_id": mov.operation_id,
             "description": mov.description,
-            "receipt_number": mov.receipt_number,
             "document_id": mov.document_id,
-            "notes": mov.notes,
             "created_at": mov.created_at,
         }
         for mov in movements

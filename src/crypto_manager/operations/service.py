@@ -265,7 +265,7 @@ class CashService:
 
         Los filtros se combinan (Y). Las fechas son días de ``DISPLAY_TZ``: ``date_from`` es el
         inicio de su día y ``date_to`` incluye todo su día. ``text`` busca sin distinguir
-        mayúsculas en la referencia, la descripción y el recibo, con ``%``, ``_`` y ``\\``
+        mayúsculas en la referencia de contraparte y la descripción, con ``%``, ``_`` y ``\\``
         escapados. Orden: fecha descendente y, a igualdad, id descendente. Lanza
         ``DomainError`` ``FILTRO_NO_VALIDO`` si el rango de fechas está invertido, antes de
         consultar.
@@ -284,7 +284,6 @@ class CashService:
                 or_(
                     CashMovement.counterparty_reference.ilike(pattern, escape="\\"),
                     CashMovement.description.ilike(pattern, escape="\\"),
-                    CashMovement.receipt_number.ilike(pattern, escape="\\"),
                 )
             )
         if flt.date_from is not None:
@@ -660,9 +659,7 @@ def _cash_movement_dict(mov: CashMovement) -> dict[str, Any]:
         "counterparty_reference": mov.counterparty_reference,
         "operation_id": mov.operation_id,
         "description": mov.description,
-        "receipt_number": mov.receipt_number,
         "document_id": mov.document_id,
-        "notes": mov.notes,
         "updated_at": as_utc(mov.updated_at),
     }
 

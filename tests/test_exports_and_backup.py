@@ -131,6 +131,22 @@ def test_export_cash_movements_conserva_decimal_y_trazabilidad(
 
 
 @pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_export_efectivo_sin_recibo_ni_notas(
+    services: SimpleNamespace, session: Session, tmp_path: Path, fmt: str
+) -> None:
+    # RF-10 y RNF-14: la exportación de efectivo no trae recibo ni notas.
+    _seed_data(services, session)
+    path = tmp_path / f"efectivo-sin-recibo.{fmt}"
+    export_cash_movements(session, path, fmt)
+    rows = _read_csv(path) if fmt == "csv" else _read_xlsx(path)
+    assert len(rows) == 1
+    assert "receipt_number" not in rows[0]
+    assert "notes" not in rows[0]
+    if fmt == "csv":
+        assert b"receipt_number" not in path.read_bytes()
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
 def test_export_efectivo_sin_referencia_de_contraparte(
     services: SimpleNamespace, session: Session, tmp_path: Path, fmt: str
 ) -> None:

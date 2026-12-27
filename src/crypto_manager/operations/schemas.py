@@ -178,9 +178,7 @@ class CashMovementCreate(BaseModel):
     counterparty_reference: str | None = Field(default=None, max_length=255)
     operation_id: str | None = None
     description: str | None = None
-    receipt_number: str | None = Field(default=None, max_length=128)
     document_id: str | None = None
-    notes: str | None = None
 
     @field_validator("amount_eur", mode="before")
     @classmethod
@@ -217,9 +215,7 @@ class CashMovementUpdate(BaseModel):
     counterparty_reference: str | None = Field(default=None, max_length=255)
     operation_id: str | None = None
     description: str | None = None
-    receipt_number: str | None = Field(default=None, max_length=128)
     document_id: str | None = None
-    notes: str | None = None
 
     @field_validator("amount_eur", mode="before")
     @classmethod
@@ -251,8 +247,8 @@ class CashMovementUpdate(BaseModel):
 class CashMovementFilter(BaseModel):
     """Criterios opcionales de la lista de movimientos de efectivo.
 
-    Sin criterios, la lista es completa. ``text`` busca en la referencia de contraparte, la
-    descripción y el número de recibo; una cadena vacía cuenta como ausencia de criterio.
+    Sin criterios, la lista es completa. ``text`` busca en la referencia de contraparte y la
+    descripción; una cadena vacía cuenta como ausencia de criterio.
     El rango de fechas se interpreta en días de la zona de visualización.
     """
 

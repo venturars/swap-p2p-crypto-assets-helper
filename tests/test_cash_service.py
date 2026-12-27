@@ -28,7 +28,6 @@ def _alta(
     direction: str,
     counterparty: str | None = None,
     description: str | None = None,
-    receipt: str | None = None,
 ) -> int:
     movement = service.add_movement(
         CashMovementCreate(
@@ -37,7 +36,6 @@ def _alta(
             direction=direction,
             counterparty_reference=counterparty,
             description=description,
-            receipt_number=receipt,
         )
     )
     service.session.flush()  # la sesión de pruebas no hace autoflush: el asiento debe escribirse
@@ -236,15 +234,34 @@ def test_texto_con_comodines_se_busca_literal(session: Session) -> None:
     assert _descripciones("pago") == ["Pago xx", "Pago_x", "Pago 1000", "Pago 100%"]
 
 
-def test_texto_busca_en_referencia_descripcion_y_recibo(session: Session) -> None:
+def test_texto_busca_en_referencia_y_descripcion(session: Session) -> None:
+    # RF-03 revisado: la búsqueda de texto no mira recibo ni notas, que ya no existen.
     service = CashService(session)
     fecha = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
     _alta(service, occurred_at=fecha, amount="1.00", direction="incoming", counterparty="Ana")
     _alta(service, occurred_at=fecha, amount="2.00", direction="incoming", description="Ana")
-    _alta(service, occurred_at=fecha, amount="3.00", direction="incoming", receipt="REC-ANA-1")
     _alta(service, occurred_at=fecha, amount="4.00", direction="incoming", counterparty="Luis")
 
-    assert len(service.list_rows(CashMovementFilter(text="ana"))) == 3
+    assert len(service.list_rows(CashMovementFilter(text="ana"))) == 2
+
+
+def test_cash_movement_sin_recibo_ni_notas(session: Session) -> None:
+    # RF-10: el detalle y la lista del servicio no devuelven recibo ni notas.
+    service = CashService(session)
+    mov_id = _alta(
+        service,
+        occurred_at=datetime(2026, 6, 10, 12, 0, tzinfo=UTC),
+        amount="1.00",
+        direction="incoming",
+        counterparty="Ana",
+    )
+
+    detalle = service.get_movement(mov_id)
+    fila = service.list_rows()[0]
+    for registro in (detalle, fila):
+        assert "receipt_number" not in registro
+        assert "notes" not in registro
+    assert detalle["counterparty_reference"] == "Ana"
 
 
 # --- Alta, corrección y auditoría ---
@@ -316,21 +333,18 @@ def test_importe_invalido_no_escribe(session: Session) -> None:
     assert _total_movimientos(session) == 0
 
 
-def test_longitud_maxima_de_referencia_y_recibo(session: Session) -> None:
-    # CB-04: se rechaza por longitud, sin truncar.
+def test_longitud_maxima_de_referencia(session: Session) -> None:
+    # CB-04: la referencia se rechaza por longitud, sin truncar.
     fecha = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
     referencia_limite = "R" * 255
-    recibo_limite = "N" * 128
 
     alta = CashMovementCreate(
         occurred_at=fecha,
         amount_eur=Decimal("1.00"),
         direction="incoming",
         counterparty_reference=referencia_limite,
-        receipt_number=recibo_limite,
     )
     assert alta.counterparty_reference == referencia_limite
-    assert alta.receipt_number == recibo_limite
 
     with pytest.raises(ValidationError):
         CashMovementCreate(
@@ -340,16 +354,31 @@ def test_longitud_maxima_de_referencia_y_recibo(session: Session) -> None:
             counterparty_reference="R" * 256,
         )
     with pytest.raises(ValidationError):
+        CashMovementUpdate(counterparty_reference="R" * 256)
+
+
+def test_recibo_y_notas_se_rechazan_en_alta_y_correccion(session: Session) -> None:
+    # CB-12 y RF-10: el esquema rechaza recibo y notas, que los movimientos ya no tienen.
+    fecha = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
+    with pytest.raises(ValidationError):
         CashMovementCreate(
             occurred_at=fecha,
             amount_eur=Decimal("1.00"),
             direction="incoming",
-            receipt_number="N" * 129,
+            receipt_number="REC-1",
         )
     with pytest.raises(ValidationError):
-        CashMovementUpdate(counterparty_reference="R" * 256)
+        CashMovementCreate(
+            occurred_at=fecha,
+            amount_eur=Decimal("1.00"),
+            direction="incoming",
+            notes="nota",
+        )
     with pytest.raises(ValidationError):
-        CashMovementUpdate(receipt_number="N" * 129)
+        CashMovementUpdate(receipt_number="REC-1")
+    with pytest.raises(ValidationError):
+        CashMovementUpdate(notes="nota")
+    assert _total_movimientos(session) == 0
 
 
 def test_movimiento_inexistente_no_cambia_nada(session: Session) -> None:

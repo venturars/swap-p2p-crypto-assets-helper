@@ -2,8 +2,8 @@
 
 Solo presenta los diccionarios que devuelve ``CashService``. No importa modelos, ``banking``,
 ``blockchain`` ni ``web3``. Los importes son ``Decimal`` de extremo a extremo; ningún importe
-pasa por ``float``. Los errores se muestran saneados: no repiten importes, referencias,
-descripciones ni recibos.
+pasa por ``float``. Los errores se muestran saneados: no repiten importes, referencias ni
+descripciones.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from crypto_manager.config.constants import DISPLAY_TZ
-from crypto_manager.config.logging import redact_text
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.errors import DomainError
@@ -31,6 +30,7 @@ from crypto_manager.operations.schemas import (
     CashMovementUpdate,
 )
 from crypto_manager.operations.service import CashService
+from crypto_manager.ui.errors import error_message
 from crypto_manager.ui.theme import (
     JOIN_CLASS,
     JOIN_ITEM_CLASS,
@@ -171,8 +171,6 @@ def render_movement_detail(row: dict[str, Any]) -> str:
         ("Importe EUR", f"{_num(row['amount_eur'])} EUR"),
         ("Referencia de contraparte", _dash(row["counterparty_reference"])),
         ("Descripción", _dash(row["description"])),
-        ("Número de recibo", _dash(row["receipt_number"])),
-        ("Notas", _dash(row["notes"])),
         ("Operación vinculada", _dash(row["operation_id"])),
         ("Documento vinculado", _dash(row["document_id"])),
         ("Última actualización", _local_datetime(row["updated_at"])),
@@ -193,20 +191,9 @@ def render_error(exc: Exception, action: str = "completar la operación") -> str
     excepción (SQLAlchemy incluido) no muestra su texto original, porque puede llevar los
     valores de la fila en ``[parameters: …]``; muestra un mensaje genérico.
     """
-    if isinstance(exc, ValidationError):
-        detail = redact_text(
-            "; ".join(
-                f"{'.'.join(str(part) for part in err['loc']) or 'campo'}: {err['msg']}"
-                for err in exc.errors()
-            )
-        )
-    elif isinstance(exc, DomainError):
-        detail = redact_text(exc.message)
-    else:
-        return status_banner(
-            f"No se pudo {action}. Revisa los datos y vuelve a intentarlo.", "error"
-        )
-    return status_banner(f"Error al {action}: {detail}", "error")
+    if isinstance(exc, ValidationError | DomainError):
+        return status_banner(f"Error al {action}: {error_message(exc)}", "error")
+    return status_banner(f"No se pudo {action}. Revisa los datos y vuelve a intentarlo.", "error")
 
 
 def _tx_label(row: dict[str, Any]) -> str:
@@ -233,7 +220,7 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
 
     balance_view = widgets.HTML(value="")
     direction_filter = widgets.Dropdown(options=_DIRECTION_FILTER, description="Sentido")
-    text_filter = widgets.Text(description="Texto", placeholder="Referencia, descripción o recibo")
+    text_filter = widgets.Text(description="Texto", placeholder="Referencia o descripción")
     date_from_text = widgets.Text(description="Desde", placeholder="AAAA-MM-DD")
     date_to_text = widgets.Text(description="Hasta", placeholder="AAAA-MM-DD")
     btn_apply = widgets.Button(
@@ -268,10 +255,9 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
         options=_DIRECTION_FORM, value="incoming", description="Sentido"
     )
     form_counterparty = widgets.Text(description="Referencia", placeholder="Referencia libre")
-    form_description = widgets.Text(description="Descripción")
-    form_receipt = widgets.Text(description="Recibo")
-    form_notes = widgets.Textarea(description="Notas")
+    form_description = widgets.Textarea(description="Descripción", rows=4)
     form_reason = widgets.Text(description="Motivo", placeholder="Opcional, solo en corrección")
+    btn_today = widgets.Button(description="Hoy", layout=widgets.Layout(width="60px"))
     btn_save = widgets.Button(
         description="Guardar movimiento", icon="save", style=button_style("primary")
     )
@@ -365,8 +351,6 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
         form_direction.value = "incoming"
         form_counterparty.value = ""
         form_description.value = ""
-        form_receipt.value = ""
-        form_notes.value = ""
         form_reason.value = ""
         btn_save.description = "Guardar movimiento"
 
@@ -384,8 +368,6 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
             "direction": form_direction.value,
             "counterparty_reference": _optional(form_counterparty.value),
             "description": _optional(form_description.value),
-            "receipt_number": _optional(form_receipt.value),
-            "notes": _optional(form_notes.value),
         }
 
     def _on_save(_button: widgets.Button) -> None:
@@ -424,8 +406,6 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
         form_direction.value = row["direction"]
         form_counterparty.value = row["counterparty_reference"] or ""
         form_description.value = row["description"] or ""
-        form_receipt.value = row["receipt_number"] or ""
-        form_notes.value = row["notes"] or ""
         form_reason.value = ""
         btn_save.description = "Guardar corrección"
         form_view.value = ""
@@ -433,6 +413,10 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
     def _on_new(_button: widgets.Button) -> None:
         _clear_form()
         form_view.value = ""
+
+    def _on_today(_button: widgets.Button) -> None:
+        """Rellena la fecha del alta con el día de hoy en Europe/Madrid."""
+        form_date.value = datetime.now(ZoneInfo(DISPLAY_TZ)).date().isoformat()
 
     def _on_clear(_button: widgets.Button) -> None:
         direction_filter.value = None
@@ -448,6 +432,7 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
     btn_edit.on_click(_on_edit)
     btn_save.on_click(_on_save)
     btn_new.on_click(_on_new)
+    btn_today.on_click(_on_today)
     tx_select.observe(
         lambda c: _show_detail(c["new"]) if c["name"] == "value" else None, names="value"
     )
@@ -470,10 +455,9 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
             detail_view,
             widgets.HTML(value="<h4>Alta y corrección</h4>"),
             form_title,
-            widgets.HBox([form_date, form_amount, form_direction]),
-            widgets.HBox([form_counterparty, form_description]),
-            widgets.HBox([form_receipt, form_reason]),
-            form_notes,
+            widgets.HBox([form_date, btn_today, form_amount, form_direction]),
+            widgets.HBox([form_counterparty, form_reason]),
+            form_description,
             widgets.HBox([btn_save, btn_new]),
             form_view,
         ],

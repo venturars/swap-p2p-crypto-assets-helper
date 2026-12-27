@@ -241,9 +241,7 @@ class CashMovement(Base):
     counterparty_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
     operation_id: Mapped[str | None] = mapped_column(ForeignKey("operations.id"), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    receipt_number: Mapped[str | None] = mapped_column(String(128), nullable=True)
     document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id"), nullable=True)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
     )

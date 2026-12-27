@@ -1,6 +1,6 @@
 # Modelo entidad-relación
 
-El esquema tiene 21 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py`, `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`) y `src/crypto_manager/migrations/versions/a9d3e6f1c825_network_token_catalog.py` (catálogo de redes y tokens, tras `f3a8c1d5e902`), y `src/crypto_manager/migrations/versions/e7c4b2a9d310_bank_transaction_documents.py` (`documents.bank_transaction_id`, tras `a9d3e6f1c825`) y `src/crypto_manager/migrations/versions/b1d9f4e6a720_bank_transactions_drop_origin.py` (retira de `bank_transactions` las columnas de origen, tras `e7c4b2a9d310`), que se aplican con `uv run alembic upgrade head`. SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+El esquema tiene 21 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py`, `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`) y `src/crypto_manager/migrations/versions/a9d3e6f1c825_network_token_catalog.py` (catálogo de redes y tokens, tras `f3a8c1d5e902`), y `src/crypto_manager/migrations/versions/e7c4b2a9d310_bank_transaction_documents.py` (`documents.bank_transaction_id`, tras `a9d3e6f1c825`) y `src/crypto_manager/migrations/versions/b1d9f4e6a720_bank_transactions_drop_origin.py` (retira de `bank_transactions` las columnas de origen, tras `e7c4b2a9d310`) y `src/crypto_manager/migrations/versions/c5a2e8d1f473_cash_movement_drop_receipt_notes.py` (retira de `cash_movements` `receipt_number` y `notes`, y limpia sus claves en `audit_log`, tras `b1d9f4e6a720`), que se aplican con `uv run alembic upgrade head`. SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
 ## Diagrama Mermaid
 
@@ -420,13 +420,12 @@ Activo económico genérico: la condición de emisión nativa frente a puenteada
 | `counterparty_reference` | `String(255)` | nullable |
 | `operation_id` | `String(36)` | `FK → operations.id`, nullable |
 | `description` | `Text` | nullable |
-| `receipt_number` | `String(128)` | nullable |
 | `document_id` | `String(36)` | `FK → documents.id`, nullable |
-| `notes` | `Text` | nullable |
 | `updated_at` | `UTCDateTime` | `NOT NULL` |
 | `created_at` | `UTCDateTime` | `NOT NULL` |
 
 - Índice: `ix_cash_movements_occurred_at`.
+- Sin `receipt_number` ni `notes`: la migración `c5a2e8d1f473` retira esas columnas.
 - Checks: `ck_cash_movements_direction_valid`, `ck_cash_movements_amount_positive`.
 
 ### 9. `wallets`
@@ -702,16 +701,16 @@ Catálogo de contratos ERC-20 aceptados en una red del catálogo. Se siembra con
 
 ## Finalidad y conservación de datos personales (RGPD 5)
 
-Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema. Las carteras tienen bloqueo y purga por llamada explícita: la baja y la rectificación bloquean los datos hasta el 31 de diciembre del sexto año natural posterior al año del evento, y después la purga los destruye. El resto de tablas no tiene plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a la política de conservación).
+Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema. Las carteras tienen bloqueo y purga por llamada explícita: la baja y la rectificación bloquean los datos hasta el 31 de diciembre del sexto año natural posterior al año del evento, y después la purga los destruye. Los movimientos de efectivo y sus asientos de `audit_log` tienen el mismo criterio de seis años desde cada evento, como criterio prudencial. El resto de tablas no tiene plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a la política de conservación).
 
 | Tabla | Campos con datos personales o identificables | Finalidad | Conservación |
 | --- | --- | --- | --- |
 | `operations` | `counterparty_id`, `description`, `notes`, `tax_notes` | Registrar y corregir operaciones patrimoniales del titular y preparar información fiscal. | Permanece mientras exista la operación; el plazo fiscal se fijará en la Fase 6. |
 | `counterparties` | `name`, `reference`, `notes` | Identificar de forma mínima mediante un alias elegido por el titular. | Permanece mientras exista la operación vinculada; política confirmada de alias y sin NIF (`CounterpartyService` rechaza DNI/NIE). |
-| `cash_movements` | `counterparty_reference`, `description`, `notes`, `receipt_number` | Registrar entradas y salidas de efectivo en EUR y su justificación. | Permanece mientras exista el movimiento; el plazo fiscal se fijará en la Fase 6. |
+| `cash_movements` | `counterparty_reference`, `description` | Registrar entradas y salidas de efectivo en EUR y su justificación. | Criterio prudencial: se conservan seis años desde cada evento (alta o corrección), hasta el 31 de diciembre del sexto año natural posterior; después se bloquean y se destruyen por purga explícita, prevista para la Fase 6. El plazo fiscal se fijará en la Fase 6. |
 | `bank_transactions` | `counterparty_name`, `counterparty_iban_masked`, `description`, `reference`, `raw_payload` | Conservar el payload y la referencia original de los movimientos leídos de Revolut por AIS (Fase 3). | `raw_payload` se conserva sin sobrescritura; no hay borrado automático. |
 | `documents` | `original_filename`, `description`, `storage_path`, `sha256`, `bank_transaction_id` | Asociar justificantes a operaciones y a movimientos bancarios y verificar su integridad. | Fichero `0600` en `private_documents/`; baja solo con `confirm_delete=True` y asiento en `audit_log`. |
-| `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos. Las filas de carteras (`create`, `update`, `deactivate`) quedan bloqueadas (`blocked_until`) y se destruyen con la purga; sin asientos de exportación hoy. |
+| `audit_log` | `entity_id`, `before_json`, `after_json`, `reason`, `actor` | Conservar el estado previo y posterior de altas, correcciones y bajas confirmadas. | Registro de traza en la base local, sin secretos. Las filas de carteras (`create`, `update`, `deactivate`) quedan bloqueadas (`blocked_until`) y se destruyen con la purga; los asientos de `cash_movement` siguen el criterio de seis años desde cada evento. La migración `c5a2e8d1f473` quitó las claves `receipt_number` y `notes` de sus `before_json` y `after_json` y añadió un asiento de limpieza sin valores. Sin asientos de exportación hoy. |
 | `wallets` | `alias`, `address`, `display_address` | Identificar direcciones propias para la sincronización on-chain y la trazabilidad fiscal (Fase 2; registro en `wallet_registry`). | Activa mientras no se dé de baja; la baja confirmada la bloquea hasta el vencimiento del plazo y la purga la destruye. No guarda claves privadas. |
 | `wallet_networks` | `wallet_id` (vincula con la cartera) | Registrar las redes que sigue cada cartera. | Se bloquea con la cartera y se destruye con la purga. |
 | `wallet_tokens` | `wallet_id` (vincula con la cartera) | Registrar los tokens que sigue cada cartera. | Se bloquea con la cartera y se destruye con la purga. |

@@ -614,3 +614,53 @@ def test_finish_bank_local_no_filtra_parametros(
     assert valor not in salida
     assert "[parameters" not in salida
     assert "disk I/O error" not in salida
+
+
+def test_tablero_efectivo_sin_recibo(settings: Settings, session: Session) -> None:
+    # RF-10: el tablero no tiene caja ni columna de recibo; el alta de efectivo se registra.
+    CashService(session).add_movement(
+        CashMovementCreate(
+            occurred_at=datetime(2026, 6, 10, tzinfo=UTC),
+            amount_eur=Decimal("12.00"),
+            direction="incoming",
+            description="Sin recibo",
+        )
+    )
+    session.commit()
+    tab = build_dashboard(settings)
+    assert not [
+        w for w in _walk(tab) if isinstance(w, widgets.Text) and w.description == "Nº recibo"
+    ]
+    _button(tab, "Actualizar efectivo").click()
+    html = _html_de(tab)
+    assert "<th>Recibo</th>" not in html
+    assert "<th>Referencia</th>" in html
+    assert "Sin recibo" in html
+
+
+def test_criterio_comun_de_mensajes_de_error() -> None:
+    # RNF-13 y RNF-16: validación con campo sin valores; dominio redactado; resto genérico.
+    from pydantic import BaseModel, ValidationError
+
+    from crypto_manager.operations import errors
+    from crypto_manager.ui import dashboard
+    from crypto_manager.ui import errors as ui_errors
+
+    class Modelo(BaseModel):
+        importe: Decimal
+
+    try:
+        Modelo(importe="no-numero-987")
+    except ValidationError as exc:
+        validacion = ui_errors.error_message(exc)
+    assert validacion.startswith("importe:")
+    assert "no-numero-987" not in validacion
+
+    dominio = ui_errors.error_message(errors.DomainError("Fallo con api_key=clave-secreta-321"))
+    assert "clave-secreta-321" not in dominio
+    assert dominio.startswith("Fallo con")
+
+    generico = ui_errors.error_message(RuntimeError("texto original con valor-999"))
+    assert generico == ui_errors.GENERIC_ERROR_MESSAGE
+    assert "valor-999" not in generico
+    assert dashboard.error_message is ui_errors.error_message

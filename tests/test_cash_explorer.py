@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import ipywidgets as widgets
 import pytest
@@ -76,8 +77,6 @@ def _alta(
     direction: str,
     counterparty: str | None = None,
     description: str | None = None,
-    receipt: str | None = None,
-    notes: str | None = None,
 ) -> int:
     movement = CashService(session).add_movement(
         CashMovementCreate(
@@ -86,8 +85,6 @@ def _alta(
             direction=direction,
             counterparty_reference=counterparty,
             description=description,
-            receipt_number=receipt,
-            notes=notes,
         )
     )
     session.commit()  # el cuaderno abre sesión propia y solo ve filas confirmadas
@@ -238,8 +235,6 @@ def test_ficha_muestra_importe_exacto(settings: Settings, session: Session) -> N
         direction="outgoing",
         counterparty="Ferretería Ejemplo",
         description="Material",
-        receipt="REC-0042",
-        notes="Nota de prueba",
     )
     viewer = cash_explorer.build_cash_explorer(settings)
     _by_description(viewer, widgets.Dropdown, "Movimiento").value = mov_id
@@ -247,8 +242,11 @@ def test_ficha_muestra_importe_exacto(settings: Settings, session: Session) -> N
     html = _html(viewer)
     assert "Importe EUR</div>" in html
     assert "12.30 EUR" in html
-    for valor in ("Ferretería Ejemplo", "Material", "REC-0042", "Nota de prueba", "salida"):
+    for valor in ("Ferretería Ejemplo", "Material", "salida"):
         assert valor in html
+    # RF-10: la ficha no muestra recibo ni notas.
+    assert "Número de recibo" not in html
+    assert "Notas" not in html
     assert "Fecha de alta" in html
     assert "Última actualización" in html
 
@@ -263,8 +261,6 @@ def test_ficha_sin_alta_muestra_guion() -> None:
         "direction": "outgoing",
         "counterparty_reference": None,
         "description": None,
-        "receipt_number": None,
-        "notes": None,
         "operation_id": None,
         "document_id": None,
         "updated_at": datetime(2026, 6, 10, 12, 0, tzinfo=UTC),
@@ -285,8 +281,6 @@ def test_ficha_con_alta_muestra_fecha_en_madrid() -> None:
         "direction": "incoming",
         "counterparty_reference": "Ana",
         "description": None,
-        "receipt_number": None,
-        "notes": None,
         "operation_id": None,
         "document_id": None,
         "updated_at": datetime(2026, 6, 10, 12, 0, tzinfo=UTC),
@@ -558,3 +552,37 @@ def test_fecha_de_la_lista_es_dia_de_madrid() -> None:
         "description": None,
     }
     assert "<td>2026-06-10</td>" in render_movements([fila])
+
+
+# --- Botón «Hoy», descripción multilínea y formulario sin recibo ni notas (RF-08 a RF-10) ---
+
+
+def test_boton_hoy_rellena_la_fecha_del_dia_en_madrid(settings: Settings) -> None:
+    # Escenario 8: «Hoy» pone la fecha de hoy en Europe/Madrid, en formato AAAA-MM-DD.
+    viewer = cash_explorer.build_cash_explorer(settings)
+    _by_description(viewer, widgets.Text, "Fecha").value = "2020-01-01"
+    _button(viewer, "Hoy").click()
+    esperado = datetime.now(ZoneInfo("Europe/Madrid")).date().isoformat()
+    assert _by_description(viewer, widgets.Text, "Fecha").value == esperado
+
+
+def test_descripcion_es_area_de_texto_multilinea(settings: Settings) -> None:
+    # RF-09: la descripción se escribe en un área de varias líneas.
+    viewer = cash_explorer.build_cash_explorer(settings)
+    assert _by_description(viewer, widgets.Textarea, "Descripción").rows == 4
+    assert _all_by_description(viewer, widgets.Text, "Descripción") == []
+
+
+def test_formulario_y_ficha_sin_recibo_ni_notas(settings: Settings, session: Session) -> None:
+    # RF-10 y escenario 9: el formulario no tiene recibo ni notas, y el alta se registra.
+    viewer = cash_explorer.build_cash_explorer(settings)
+    campos = {
+        w.description
+        for w in _walk(viewer)
+        if isinstance(w, widgets.Text | widgets.Textarea | widgets.Dropdown)
+    }
+    assert "Recibo" not in campos
+    assert "Notas" not in campos
+    _rellenar_alta(viewer, fecha="2026-06-10", importe="5.00", sentido="incoming")
+    _button(viewer, "Guardar movimiento").click()
+    assert _contar_movimientos(session) == 1

@@ -16,12 +16,12 @@ from typing import Any
 import ipywidgets as widgets
 from sqlalchemy.orm import Session
 
-from crypto_manager.config.logging import redact_text
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.schemas import WalletCreate, WalletEdit, WalletToken
 from crypto_manager.operations.wallets import WalletRegistryService
 from crypto_manager.ui.clipboard import copy_text
+from crypto_manager.ui.errors import error_message
 from crypto_manager.ui.theme import (
     ACTION_LAYOUT,
     BUTTON_CLASS_DEACTIVATE,
@@ -187,8 +187,12 @@ def render_result(message: str, ok: bool) -> str:
 
 
 def render_error(exc: Exception) -> str:
-    """Error saneado: sin credenciales y con las direcciones abreviadas."""
-    message = _abbreviate_addresses(redact_text(str(exc)))
+    """Error saneado con el criterio común de ``ui/errors.py`` (RNF-17) y direcciones abreviadas.
+
+    Una excepción que no es de dominio ni de validación, como las de SQLAlchemy, muestra el
+    mensaje genérico y no su texto original.
+    """
+    message = _abbreviate_addresses(error_message(exc))
     return render_result(f"Error: {message}", ok=False)
 
 

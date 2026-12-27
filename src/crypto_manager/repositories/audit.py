@@ -27,7 +27,12 @@ def record_audit(
     reason: str = "",
     actor: str = "local_user",
 ) -> AuditLog:
-    """Registra before/after serializados; nunca muta ni elimina registros previos."""
+    """Registra before/after serializados; no muta ni elimina registros previos.
+
+    La única excepción es la limpieza puntual de las claves ``receipt_number`` y ``notes`` de
+    los asientos de ``cash_movement`` (RNF-18), que hace la migración ``c5a2e8d1f473`` con SQL
+    directo dentro de su transacción. Esta función no la hace ni cambia de comportamiento.
+    """
     entry = AuditLog(
         entity_type=entity_type,
         entity_id=str(entity_id),
