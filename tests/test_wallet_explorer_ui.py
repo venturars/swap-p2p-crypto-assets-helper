@@ -13,7 +13,7 @@ import json
 import re
 import webbrowser
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -24,6 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_blockchain_sync import EXTERNAL, WALLET_A, WALLET_B, _cfg
 
+from crypto_manager.accounting.fx import FrankfurterFxClient
 from crypto_manager.blockchain import rpc as rpc_module
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
@@ -47,6 +48,26 @@ from crypto_manager.ui.wallet_explorer import (
 
 CHAIN_BASE = 8453
 CHAIN_POLYGON = 137
+
+
+@pytest.fixture(autouse=True)
+def _fx_rate_fijo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tipo EUR/USD fijo 1:1 en las pruebas de la UI, sin salir a la red."""
+    monkeypatch.setattr(
+        FrankfurterFxClient,
+        "get_rate",
+        lambda self, *args, **kwargs: {
+            "date": date(2026, 6, 10),
+            "base": "EUR",
+            "quote": "USD",
+            "rate": Decimal("1"),
+            "source": "frankfurter",
+            "provider": "ecb",
+            "cached": True,
+        },
+    )
+
+
 CHAIN_ETH = 1
 CORTA_A = "0x1111…1111"
 
@@ -489,11 +510,11 @@ def test_detalle_muestra_transaccion_completa(session: Session, settings: Settin
     assert "USDC_BASE" in detalle
     assert "enviada" in detalle
     assert "interna entre carteras propias" in detalle
-    assert "2 USD" in detalle
+    assert "Valor en USD" not in detalle and " EUR" not in detalle
 
 
-def test_detalle_sin_valor_para_moneda_no_aceptada(session: Session, settings: Settings) -> None:
-    """RF-03: una moneda sin tasa muestra «sin valor» y ningún importe USD."""
+def test_detalle_no_muestra_valoracion(session: Session, settings: Settings) -> None:
+    """El detalle de la transacción no repite valoración: solo la cabecera de saldos."""
     ids = _datos(session)
     session.close()
     widget = _abrir(settings)
@@ -501,8 +522,7 @@ def test_detalle_sin_valor_para_moneda_no_aceptada(session: Session, settings: S
     _ctl(widget, widgets.Dropdown, "Transacción").value = ids["eth"]
 
     detalle = _texto_detalle(widget)
-    assert "sin valor" in detalle
-    assert " USD" not in detalle.replace("Valor en USD", "")
+    assert "sin valor" not in detalle and "Valor en USD" not in detalle
 
 
 def test_lista_muestra_direcciones_abreviadas_y_filtra_por_moneda(
@@ -655,15 +675,15 @@ def test_saldo_negativo_se_muestra_en_cero_con_aviso(session: Session, settings:
     resumen = WalletService(session, _cfg(settings)).wallet_summary(a)
     activo = resumen["by_network"][0]["assets"][0]
     activo["saldo"] = Decimal("-0.000020")
-    activo["usd_value"] = Decimal("-0.000020")
-    resumen["usd_total"] = Decimal("-0.000020")
+    activo["eur_value"] = Decimal("-0.000020")
+    resumen["eur_total"] = Decimal("-0.000020")
 
     texto = render_wallet_summary(resumen)
 
     assert "Historial incompleto" in texto
     assert "-0.000020" not in texto
     assert "<td>0</td>" in texto
-    assert "<td>0 USD</td>" in texto
+    assert "<td>0 EUR</td>" in texto
 
 
 def test_build_wallet_explorer_sin_carteras(settings: Settings) -> None:
@@ -709,7 +729,7 @@ def test_build_wallet_explorer_cambia_de_cartera(session: Session, settings: Set
 
     texto = _textos(widget)
     assert "Beta" in texto
-    assert "Valor total en USD: 8 USD" in texto
+    assert "Valor total en EUR: 8 EUR" in texto
 
 
 def test_ui_no_importa_modelos_ni_web3() -> None:
@@ -949,6 +969,7 @@ def test_cabecera_sin_subtitulo_de_saldos_ni_de_red(session: Session, settings: 
     todo = _textos(widget)
     for retirado in (
         "Saldos, valores USD, transacciones y actividad de una cartera propia",
+        "Valor USD",
         "Solo la sincronización consulta la red",
     ):
         assert retirado not in todo
@@ -1014,7 +1035,7 @@ def test_lista_sin_columnas_de_tipo_ni_sentido(session: Session, settings: Setti
 
     cabeceras = re.findall(r'<div class="cm-cell">(.*?)</div>', _cabecera_lista(widget))
 
-    assert cabeceras == ["Fecha", "Red", "Moneda", "Importe", "Valor USD", "Contraparte", "Hash"]
+    assert cabeceras == ["Fecha", "Red", "Moneda", "Importe", "Contraparte", "Hash"]
     assert "Tipo" not in cabeceras and "Sentido" not in cabeceras
 
 
@@ -1081,7 +1102,6 @@ def test_render_transactions_escapa_url_y_hash_sin_scanner() -> None:
         "network": "base",
         "asset": "USDC_BASE",
         "amount": Decimal("1"),
-        "usd_value": None,
         "direction": "recibida",
         "from_address": WALLET_B,
         "to_address": WALLET_A,

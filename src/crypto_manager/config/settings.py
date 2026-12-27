@@ -41,9 +41,12 @@ class Settings(BaseSettings):
     display_timezone: str = DISPLAY_TZ
     allowed_document_extensions: str = ".pdf,.jpg,.jpeg,.png,.csv,.xlsx,.txt"
     max_document_size_bytes: int = 10485760
+    # "frankfurter" consulta fx_api_base_url y cachea en exchange_rates; "manual" solo lee
+    # la caché (o una fila introducida a mano) sin llamadas de red.
     fx_rate_source: str = "frankfurter"
     fx_rate_provider: str = "ecb"
     fx_api_base_url: str = "https://api.frankfurter.dev/v2"
+    usd_stablecoin_symbols: str = "USDC,USDT,DAI"
     default_commission_pct: Decimal = Decimal("0.025")
     # "allow_loss" computa la pérdida en la venta y la recompra abre lote nuevo;
     # "defer_loss" difiere la pérdida si hay recompra del mismo activo.
@@ -158,6 +161,14 @@ class Settings(BaseSettings):
     def to_display(self, dt: datetime) -> datetime:
         """Alias explícito de display_dt para USER-facing timestamps."""
         return self.display_dt(dt)
+
+    def stablecoin_symbols(self) -> frozenset[str]:
+        """Símbolos configurados con paridad 1:1 frente al USD."""
+        return frozenset(
+            symbol.strip().upper()
+            for symbol in self.usd_stablecoin_symbols.split(",")
+            if symbol.strip()
+        )
 
 
 @lru_cache(maxsize=1)

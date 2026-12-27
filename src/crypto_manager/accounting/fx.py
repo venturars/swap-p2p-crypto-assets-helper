@@ -66,6 +66,41 @@ class FrankfurterFxClient:
         self.session = session
         self.http = http or requests.Session()
 
+    def _cached_rate(
+        self, rate_date: date | None, base: str, quote: str, source: str
+    ) -> dict[str, Any] | None:
+        """Devuelve la fila más reciente de ``exchange_rates`` para esa fuente y par."""
+        if self.session is None:
+            return None
+        cached = self.session.scalars(
+            select(ExchangeRate).where(
+                ExchangeRate.rate_date == rate_date,
+                ExchangeRate.base_currency == base,
+                ExchangeRate.quote_currency == quote,
+                ExchangeRate.source == source,
+            )
+            if rate_date is not None
+            else select(ExchangeRate)
+            .where(
+                ExchangeRate.base_currency == base,
+                ExchangeRate.quote_currency == quote,
+                ExchangeRate.source == source,
+            )
+            .order_by(ExchangeRate.rate_date.desc())
+            .limit(1)
+        ).first()
+        if cached is None:
+            return None
+        return {
+            "date": cached.rate_date,
+            "base": cached.base_currency,
+            "quote": cached.quote_currency,
+            "rate": cached.rate,
+            "source": cached.source,
+            "provider": cached.provider,
+            "cached": True,
+        }
+
     def get_rate(
         self,
         rate_date: date | None = None,
@@ -76,34 +111,14 @@ class FrankfurterFxClient:
         """Devuelve tipo de referencia con fecha, fuente y proveedor, sin inventar valores."""
         source = self.settings.fx_rate_source
         provider = self.settings.fx_rate_provider
-        if self.session is not None:
-            cached = self.session.scalars(
-                select(ExchangeRate).where(
-                    ExchangeRate.rate_date == rate_date,
-                    ExchangeRate.base_currency == base,
-                    ExchangeRate.quote_currency == quote,
-                    ExchangeRate.source == source,
-                )
-                if rate_date is not None
-                else select(ExchangeRate)
-                .where(
-                    ExchangeRate.base_currency == base,
-                    ExchangeRate.quote_currency == quote,
-                    ExchangeRate.source == source,
-                )
-                .order_by(ExchangeRate.rate_date.desc())
-                .limit(1)
-            ).first()
-            if cached is not None:
-                return {
-                    "date": cached.rate_date,
-                    "base": cached.base_currency,
-                    "quote": cached.quote_currency,
-                    "rate": cached.rate,
-                    "source": cached.source,
-                    "provider": cached.provider,
-                    "cached": True,
-                }
+        cached = self._cached_rate(rate_date, base, quote, source)
+        if cached is not None:
+            return cached
+        if source == "manual":
+            raise ExternalError(
+                "Sin tipo de cambio manual en exchange_rates: introduce un tipo con su fecha "
+                "y fuente, o configura FX_RATE_SOURCE=frankfurter"
+            )
 
         params: dict[str, str] = {"providers": provider}
         if rate_date is not None:

@@ -1,4 +1,4 @@
-"""Explorador de carteras propias: saldos, valores USD, transacciones, detalle y actividad.
+"""Explorador de carteras propias: saldos, valor en EUR, transacciones, detalle y actividad.
 
 Solo presenta los diccionarios que devuelve ``WalletService`` y ``WalletRegistryService``. No
 importa modelos ni Web3. Solo el botón «Sincronizar cartera» consulta el RPC, a través de
@@ -50,7 +50,7 @@ _STATUS_LABELS = {
     "not_run": "no ejecutada",
 }
 _KIND_LABELS = {"externa": "externa", "interna": "interna entre carteras propias"}
-_SORT_OPTIONS = [("Tiempo", "time"), ("Moneda", "asset"), ("Red", "network"), ("Valor USD", "usd")]
+_SORT_OPTIONS = [("Tiempo", "time"), ("Moneda", "asset"), ("Red", "network")]
 _PERIOD_OPTIONS = [("Día", "day"), ("Semana", "week"), ("Mes", "month"), ("Año", "year")]
 PAGE_SIZE = 10
 # Números de página visibles a la vez en la paginación; el resto se alcanza con «« y »».
@@ -81,9 +81,9 @@ def _num(value: Decimal | int) -> str:
     return format(Decimal(value), "f")
 
 
-def _usd(value: Decimal | None) -> str:
-    """Valor USD con su unidad, o «sin valor» si la moneda no tiene tasa."""
-    return "sin valor" if value is None else f"{_num(value)} USD"
+def _eur(value: Decimal | None) -> str:
+    """Valor en EUR con su unidad, o «sin valor» si no hay tipo o la moneda no se valora."""
+    return "sin valor" if value is None else f"{_num(value.normalize())} EUR"
 
 
 def _when(value: datetime | None) -> str:
@@ -117,7 +117,7 @@ def _error_text(exc_or_text: Any) -> str:
 
 
 def render_wallet_summary(summary: dict[str, Any]) -> str:
-    """Cabecera, saldos por red y moneda, valor USD, actividad y sincronización de una cartera.
+    """Cabecera, saldos por red y moneda, valor en EUR, actividad y sincronización de una cartera.
 
     Sin movimientos confirmados muestra un aviso, el número de transacciones (cero) y ninguna
     cifra de saldo ni de valor.
@@ -147,20 +147,20 @@ def render_wallet_summary(summary: dict[str, Any]) -> str:
                     "warning",
                 )
             )
-        usd_total = summary["usd_total"]
-        if usd_total is not None and usd_total < 0:
-            usd_total = Decimal(0)
+        eur_total = summary["eur_total"]
+        if eur_total is not None and eur_total < 0:
+            eur_total = Decimal(0)
         parts.append(
             f"<p>Transacciones confirmadas: {_esc(summary['transaction_count'])} · "
-            f"Valor total en USD: {_esc(_usd(usd_total))}</p>"
+            f"Valor total en EUR: {_esc(_eur(eur_total))}</p>"
         )
         balance_rows = []
         for net in summary["by_network"]:
             for a in net["assets"]:
                 saldo = max(a["saldo"], Decimal(0))
-                usd_value = a["usd_value"]
-                if usd_value is not None and usd_value < 0:
-                    usd_value = Decimal(0)
+                eur_value = a["eur_value"]
+                if eur_value is not None and eur_value < 0:
+                    eur_value = Decimal(0)
                 balance_rows.append(
                     _row(
                         [
@@ -169,19 +169,32 @@ def render_wallet_summary(summary: dict[str, Any]) -> str:
                             _num(a["entradas"]),
                             _num(a["salidas"]),
                             _num(saldo),
-                            _usd(usd_value),
+                            _eur(eur_value),
                         ]
                     )
                 )
+        fx_rate = summary["eur_rate"]
+        if fx_rate is not None:
+            origen = (
+                f"Tipo EUR/USD {_esc(_num(fx_rate['rate']))} · {_esc(fx_rate['date'])} · "
+                f"fuente {_esc(fx_rate['source'])}/{_esc(fx_rate['provider'])}"
+            )
+        else:
+            origen = "Sin tipo EUR/USD de la fuente configurada: los saldos no se valoran en EUR."
         parts.append(
             section_card(
                 "Saldos por red y moneda",
-                table_html(
-                    ["Red", "Moneda", "Entradas", "Salidas", "Saldo", "Valor USD"],
-                    balance_rows,
-                )
-                if balance_rows
-                else "<p>Sin saldos por red.</p>",
+                (
+                    f"<p>{origen}</p>"
+                    + (
+                        table_html(
+                            ["Red", "Moneda", "Entradas", "Salidas", "Saldo", "Valor EUR"],
+                            balance_rows,
+                        )
+                        if balance_rows
+                        else "<p>Sin saldos por red.</p>"
+                    )
+                ),
             )
         )
 
@@ -218,7 +231,7 @@ def _sync_block(sync: dict[str, Any]) -> str:
     return line
 
 
-_LIST_HEADERS = ["Fecha", "Red", "Moneda", "Importe", "Valor USD", "Contraparte", "Hash"]
+_LIST_HEADERS = ["Fecha", "Red", "Moneda", "Importe", "Contraparte", "Hash"]
 
 
 def _counterparty(row: dict[str, Any]) -> str | None:
@@ -233,7 +246,6 @@ def _transaction_cells(row: dict[str, Any]) -> list[str]:
         _esc(row["network"]),
         _esc(row["asset"]),
         _esc(_num(row["amount"])),
-        _esc(_usd(row["usd_value"])),
         _esc(_abbrev(_counterparty(row))),
         _hash_html(row["tx_hash"], row.get("explorer_tx_url"), True),
     ]
@@ -297,8 +309,8 @@ def _transaction_widgets(
             on_click=lambda r=row: copy_counterparty(r),
         )
         cells = [_cell_html(c) for c in _transaction_cells(row)]
-        # Posición 5 de _LIST_HEADERS: la celda de Contraparte se sustituye por el valor clicable.
-        cells[5] = _cell_widget(contraparte)
+        # La celda de Contraparte se sustituye por el valor clicable.
+        cells[_LIST_HEADERS.index("Contraparte")] = _cell_widget(contraparte)
         fila = widgets.HBox(cells, layout=fila_layout)
         fila.add_class("cm-row")
         children.append(fila)
@@ -353,7 +365,6 @@ def _transaction_detail(
         _detail_line("Destino", _direccion("to_address", "destino")),
         _detail_line("Sentido desde la cartera", widgets.HTML(value=_esc(row["direction"]))),
         _detail_line("Tipo", widgets.HTML(value=_esc(_KIND_LABELS.get(row["kind"], row["kind"])))),
-        _detail_line("Valor en USD", widgets.HTML(value=_esc(_usd(row["usd_value"])))),
     ]
     titulo = widgets.HTML(
         value=f'<div class="cm-card-title">{_esc("Detalle de la transacción")}</div>'
@@ -469,6 +480,7 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     def _service() -> Iterator[WalletService]:
         with Session(engine) as session:
             yield WalletService(session, settings)
+            session.commit()
 
     with _service() as service:
         wallets = service.own_wallets()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -12,7 +12,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from crypto_manager.config.constants import DISPLAY_TZ, USD_RATES_ACCEPTED, USD_STABLECOIN_SYMBOLS
+from crypto_manager.accounting.fx import FrankfurterFxClient
+from crypto_manager.config.constants import DISPLAY_TZ
 from crypto_manager.models import (
     Asset,
     BankTransaction,
@@ -25,7 +26,7 @@ from crypto_manager.models import (
     WalletNetwork,
 )
 from crypto_manager.models.types import as_utc
-from crypto_manager.operations.errors import DomainError, NotFoundError
+from crypto_manager.operations.errors import DomainError, ExternalError, NotFoundError
 from crypto_manager.operations.schemas import (
     CashMovementCreate,
     CashMovementUpdate,
@@ -746,7 +747,6 @@ class WalletService:
             .order_by(BlockchainTransaction.id)
         ).all()
 
-        rates = self._usd_rates()
         movements: list[dict[str, Any]] = []
         for tx, code in rows:
             own_row = tx.wallet_id == wallet.id
@@ -770,7 +770,6 @@ class WalletService:
                     "network": network_name(self.session, tx.chain_id),
                     "asset": code,
                     "amount": amount,
-                    "usd_value": _usd_value(code, amount, rates),
                     "occurred_at": occurred_at,
                     "tx_hash": tx.tx_hash,
                     "explorer_tx_url": explorer_tx_url(self.session, tx.chain_id, tx.tx_hash),
@@ -785,12 +784,12 @@ class WalletService:
         return movements
 
     def wallet_summary(self, wallet_id: int) -> dict[str, Any]:
-        """Cabecera de una cartera: saldos por red y moneda, valor USD, número de transacciones,
-        actividad y última sincronización por red.
+        """Cabecera de una cartera: saldos por red y moneda, valor en EUR, actividad y sincronización.
 
-        Saldo = entradas menos salidas, con filas confirmadas y no revertidas. El valor USD
-        existe para las monedas de ``USD_RATES_ACCEPTED`` y para los códigos del catálogo con
-        símbolo en ``USD_STABLECOIN_SYMBOLS``; el resto tiene ``None``.
+        Saldo = entradas menos salidas, con filas confirmadas y no revertidas. El valor en EUR
+        se calcula solo en los saldos de stablecoins USD del catálogo, usando el tipo EUR/USD
+        de la fuente configurada (``FX_RATE_SOURCE``, ``FX_RATE_PROVIDER``, ``FX_API_BASE_URL``
+        y caché ``exchange_rates``); sin tipo disponible, los valores quedan en ``None``.
         Lanza ``NotFoundError`` si la cartera no existe o está dada de baja. No llama al RPC.
         """
         from crypto_manager.config.settings import get_settings
@@ -799,7 +798,14 @@ class WalletService:
         wallet = self._active_wallet(wallet_id)
         movements = self._movements(wallet)
 
-        rates = self._usd_rates()
+        fx_rate = self._eur_rate_info(settings)
+        codigos_usd = {
+            code
+            for code, symbol in self.session.execute(
+                select(CatalogToken.asset_code, CatalogToken.symbol)
+            ).all()
+            if symbol.strip().upper() in settings.stablecoin_symbols()
+        }
         chains = sorted({n.chain_id for n in wallet.networks} | {m["chain_id"] for m in movements})
         by_network: list[dict[str, Any]] = []
         for chain_id in chains:
@@ -818,7 +824,9 @@ class WalletService:
                     "entradas": item["entradas"],
                     "salidas": item["salidas"],
                     "saldo": item["entradas"] - item["salidas"],
-                    "usd_value": _usd_value(code, item["entradas"] - item["salidas"], rates),
+                    "eur_value": _eur_value(
+                        code, item["entradas"] - item["salidas"], codigos_usd, fx_rate
+                    ),
                 }
                 for code, item in sorted(acc.items())
             ]
@@ -827,7 +835,7 @@ class WalletService:
                     "chain_id": chain_id,
                     "network": network_name(self.session, chain_id),
                     "assets": assets,
-                    "usd_total": _usd_total(assets),
+                    "eur_total": _eur_total(assets),
                 }
             )
 
@@ -862,9 +870,10 @@ class WalletService:
             },
             "has_movements": bool(movements),
             "transaction_count": len(movements),
-            "usd_total": _usd_total(
+            "eur_total": _eur_total(
                 [asset for network in by_network for asset in network["assets"]]
             ),
+            "eur_rate": fx_rate,
             "activity": {
                 "first": settings.display_dt(min(stamps)) if stamps else None,
                 "last": settings.display_dt(max(stamps)) if stamps else None,
@@ -877,18 +886,17 @@ class WalletService:
         self,
         wallet_id: int,
         filters: WalletTransactionFilter | None = None,
-        sort_by: Literal["asset", "network", "usd", "time"] = "time",
+        sort_by: Literal["asset", "network", "time"] = "time",
         descending: bool = True,
     ) -> list[dict[str, Any]]:
         """Lista de transacciones de una cartera, con filtros y orden.
 
         Los filtros se combinan (Y). ``date_from`` y ``date_to`` son inclusivos en la zona de
         visualización; ``counterparty`` busca en origen o destino sin distinguir mayúsculas.
-        El orden ``usd`` deja las filas sin valor USD al final en ambos sentidos. Lanza
-        ``DomainError`` ``FILTRO_NO_VALIDO`` si el rango de fechas está invertido y
+        Lanza ``DomainError`` ``FILTRO_NO_VALIDO`` si el rango de fechas está invertido y
         ``FILTRO_INCOMPATIBLE`` si la moneda elegida pertenece a otra red.
         """
-        if sort_by not in {"asset", "network", "usd", "time"}:
+        if sort_by not in {"asset", "network", "time"}:
             raise DomainError("Orden no válido", code="FILTRO_NO_VALIDO")
         wallet = self._active_wallet(wallet_id)
         flt = filters or WalletTransactionFilter()
@@ -919,7 +927,7 @@ class WalletService:
     ) -> list[dict[str, Any]]:
         """Entradas, salidas y neto por moneda y periodo (día, semana ISO, mes o año).
 
-        Reglas de entradas y salidas iguales a ``wallet_summary``. Sin valor USD ni ganancia.
+        Reglas de entradas y salidas iguales a ``wallet_summary``. Sin valoración ni ganancia.
         """
         if period not in {"day", "week", "month", "year"}:
             raise DomainError("Periodo no válido", code="FILTRO_NO_VALIDO")
@@ -943,25 +951,35 @@ class WalletService:
             for (start, asset), item in sorted(acc.items())
         ]
 
-    def _usd_rates(self) -> dict[str, Decimal]:
-        """Tasas fijas 1:1: códigos declarados y stablecoins USD del catálogo."""
-        rates = dict(USD_RATES_ACCEPTED)
-        filas = self.session.execute(select(CatalogToken.asset_code, CatalogToken.symbol)).all()
-        for code, symbol in filas:
-            if symbol.strip().upper() in USD_STABLECOIN_SYMBOLS:
-                rates.setdefault(code, Decimal("1"))
-        return rates
+    def _eur_rate_info(self, settings: Any) -> dict[str, Any] | None:
+        """Tipo EUR/USD de la fuente configurada, o None si no hay red ni caché."""
+        try:
+            return FrankfurterFxClient(settings, self.session).get_rate(base="EUR", quote="USD")
+        except ExternalError:
+            return None
 
 
-def _usd_value(asset: str, amount: Decimal, rates: dict[str, Decimal]) -> Decimal | None:
-    """Valor USD con las tasas fijas disponibles; ``None`` si el activo no tiene tasa."""
-    rate = rates.get(asset)
-    return None if rate is None else amount * rate
+_EUR_QUANT = Decimal("0.000001")
 
 
-def _usd_total(assets: list[dict[str, Any]]) -> Decimal | None:
-    """Suma de los valores USD presentes; ``None`` si ninguna moneda tiene valor."""
-    values = [a["usd_value"] for a in assets if a["usd_value"] is not None]
+def _eur_value(
+    asset: str,
+    amount: Decimal,
+    codigos_usd: set[str],
+    fx_rate: dict[str, Any] | None,
+) -> Decimal | None:
+    """Valor en EUR de un saldo de stablecoin USD con el tipo EUR/USD configurado."""
+    if fx_rate is None or asset not in codigos_usd:
+        return None
+    rate = fx_rate["rate"]
+    if rate is None or rate <= 0:
+        return None
+    return (amount / rate).quantize(_EUR_QUANT, rounding=ROUND_HALF_UP)
+
+
+def _eur_total(assets: list[dict[str, Any]]) -> Decimal | None:
+    """Suma de los valores EUR presentes; ``None`` si ninguna moneda tiene valor."""
+    values = [a["eur_value"] for a in assets if a["eur_value"] is not None]
     return sum(values, Decimal(0)) if values else None
 
 
@@ -990,13 +1008,7 @@ def _matches(m: dict[str, Any], flt: WalletTransactionFilter) -> bool:
 
 
 def _ordenar(items: list[dict[str, Any]], sort_by: str, descending: bool) -> list[dict[str, Any]]:
-    """Ordena movimientos; las filas sin valor USD van al final en ambos sentidos."""
-    if sort_by == "usd":
-        con_valor = [m for m in items if m["usd_value"] is not None]
-        sin_valor = [m for m in items if m["usd_value"] is None]
-        con_valor.sort(key=lambda m: (m["usd_value"], m["id"]), reverse=descending)
-        sin_valor.sort(key=lambda m: (m["_ts"], m["id"]), reverse=True)
-        return con_valor + sin_valor
+    """Ordena movimientos por fecha, moneda o red."""
     claves = {
         "asset": lambda m: m["asset"],
         "network": lambda m: m["network"],
