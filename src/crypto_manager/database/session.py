@@ -17,7 +17,7 @@ SessionLocal: sessionmaker[Session]
 
 # Cabeza de las migraciones de Alembic: la revisión con la que se sella una base nueva.
 # Debe coincidir con la última revisión de src/crypto_manager/migrations/versions/.
-SCHEMA_REVISION = "f3a8c1d5e902"
+SCHEMA_REVISION = "a9d3e6f1c825"
 VERSION_TABLE = "alembic_version"
 CODE_NO_VERSION = "BASE_SIN_VERSION"
 CODE_NOT_MIGRATED = "BASE_SIN_MIGRAR"
@@ -25,13 +25,18 @@ PREVIOUS_STEP_HINT = (
     "Siga la sección «Migración de una base anterior a las migraciones» de docs/status.md: "
     "copia de seguridad, «alembic stamp d4e7b91c3a20» y después «alembic upgrade head»."
 )
+UPGRADE_HINT = (
+    "Haz una copia de seguridad y aplica las migraciones pendientes con "
+    "«uv run alembic upgrade head»."
+)
 
 
 class SchemaError(RuntimeError):
     """La base no tiene el esquema que esta versión espera; no se ha escrito nada."""
 
     def __init__(self, code: str, message: str) -> None:
-        super().__init__(f"{message} {PREVIOUS_STEP_HINT}")
+        hint = PREVIOUS_STEP_HINT if code == CODE_NO_VERSION else UPGRADE_HINT
+        super().__init__(f"{message} {hint}")
         self.code = code
 
 

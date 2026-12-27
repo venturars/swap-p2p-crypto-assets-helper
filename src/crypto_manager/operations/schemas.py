@@ -7,7 +7,14 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StrictStr,
+    field_validator,
+)
 
 from crypto_manager.models.types import as_utc
 
@@ -294,3 +301,36 @@ class WalletEdit(BaseModel):
     alias: StrictStr
     chain_ids: list[StrictInt]
     tokens: list[WalletToken] = Field(default_factory=list)
+
+
+class NetworkCreate(BaseModel):
+    """Alta de red del catálogo: solo tipos; las reglas las valida ``CatalogService``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    chain_id: StrictInt
+    name: StrictStr
+    explorer_url: StrictStr
+    rpc_url: StrictStr
+    sync_start_date: date | None = None
+
+    @field_validator("sync_start_date", mode="before")
+    @classmethod
+    def strict_start_date(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if type(value) is date:
+            return value
+        raise ValueError("sync_start_date debe ser una fecha AAAA-MM-DD o vacía")
+
+
+class TokenCreate(BaseModel):
+    """Alta de token del catálogo: solo tipos; las reglas las valida ``CatalogService``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    chain_id: StrictInt
+    contract_address: StrictStr
+    symbol: StrictStr
+    decimals: StrictInt
+    asset_code: StrictStr

@@ -14,7 +14,7 @@ from sqlalchemy import inspect
 from web3.exceptions import ExtraDataLengthError
 
 from crypto_manager.blockchain import rpc as rpc_module
-from crypto_manager.blockchain.networks import get_network
+from crypto_manager.blockchain.networks import NetworkConfig
 from crypto_manager.blockchain.rpc import RateLimiter, RetryPolicy, RpcClient
 from crypto_manager.config import get_settings
 from crypto_manager.config.logging import RedactingFilter, configure_logging
@@ -26,6 +26,20 @@ from crypto_manager.config.plan_lifecycle import (
 from crypto_manager.config.settings import Settings, reload_settings
 from crypto_manager.database import session as session_module
 from crypto_manager.database.session import _sqlite_file_path, init_db, session_scope
+
+RPC_URL = "https://rpc.test"
+NET_BASE = NetworkConfig(
+    chain_id=8453,
+    name="base",
+    rpc_url="https://mainnet.base.org",
+    explorer="https://basescan.org",
+)
+NET_POLYGON = NetworkConfig(
+    chain_id=137,
+    name="polygon",
+    rpc_url="https://polygon.drpc.org",
+    explorer="https://polygonscan.com",
+)
 
 
 def test_retry_policy_calcula_retardo_con_tope_y_jitter(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -74,10 +88,9 @@ def test_rate_limiter_valida_parametros_y_espera_cuando_agota_tokens(
 
 
 def test_rpc_client_url_y_creacion_diferida_de_w3(monkeypatch: pytest.MonkeyPatch) -> None:
-    """La URL usa la red por defecto y Web3 se construye una sola vez con timeout."""
-    network = get_network(8453)
-    client = RpcClient(network=network, request_timeout=12)
-    assert client.url == network.default_rpc_url
+    """La URL es la que recibe el cliente y Web3 se construye una sola vez con timeout."""
+    client = RpcClient(network=NET_BASE, rpc_url="https://rpc.local", request_timeout=12)
+    assert client.url == "https://rpc.local"
 
     web3_cls = MagicMock(name="Web3")
     provider = MagicMock(name="HTTPProvider")
@@ -88,36 +101,47 @@ def test_rpc_client_url_y_creacion_diferida_de_w3(monkeypatch: pytest.MonkeyPatc
     assert first is web3_cls.return_value
     assert client.w3 is first
     web3_cls.HTTPProvider.assert_called_once_with(
-        network.default_rpc_url, request_kwargs={"timeout": 12}
+        "https://rpc.local", request_kwargs={"timeout": 12}
     )
-    assert RpcClient(network=network, rpc_url="https://rpc.local").url == "https://rpc.local"
 
 
-def test_rpc_client_inyecta_middleware_poa_en_polygon(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Polygon PoS necesita ExtraDataToPOAMiddleware en la capa 0 del onion."""
+def test_rpc_client_sin_url_falla_de_forma_explicita() -> None:
+    """Sin URL no hay valor por defecto: el cliente se niega a crearse."""
+    with pytest.raises(ValueError, match="RPC no configurado para la red"):
+        RpcClient(network=NET_BASE, rpc_url="")
+    with pytest.raises(ValueError, match="RPC no configurado para la red"):
+        RpcClient(network=NET_BASE, rpc_url="   ")
+
+
+def test_rpc_client_inyecta_middleware_poa_sin_configuracion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El middleware PoA se inyecta siempre, sin campo PoA en el catálogo."""
     from web3.middleware import ExtraDataToPOAMiddleware
 
     web3_cls = MagicMock(name="Web3")
     monkeypatch.setattr("web3.Web3", web3_cls)
-    client = RpcClient(network=get_network(137))
-    _ = client.w3
-    web3_cls.return_value.middleware_onion.inject.assert_called_once_with(
-        ExtraDataToPOAMiddleware, layer=0
-    )
+    for network in (NET_BASE, NET_POLYGON):
+        web3_cls.return_value.middleware_onion.inject.reset_mock()
+        client = RpcClient(rpc_url=RPC_URL, network=network)
+        _ = client.w3
+        web3_cls.return_value.middleware_onion.inject.assert_called_once_with(
+            ExtraDataToPOAMiddleware, layer=0
+        )
 
 
 def test_rpc_client_no_reintenta_errores_deterministas(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Un error PoA o HTTP 4xx no se reintenta; 429 y 5xx sí."""
+    """Un error de extraData o HTTP 4xx no se reintenta; 429 y 5xx sí."""
     monkeypatch.setattr(rpc_module.time, "sleep", lambda _seconds: None)
-    client = RpcClient(network=get_network(8453), rate_limiter=MagicMock())
+    client = RpcClient(rpc_url=RPC_URL, network=NET_BASE, rate_limiter=MagicMock())
     attempts = {"count": 0}
 
-    def poa_error() -> None:
+    def extra_data_error() -> None:
         attempts["count"] += 1
         raise ExtraDataLengthError("extraData demasiado largo")
 
     with pytest.raises(ExtraDataLengthError):
-        client._read(poa_error)
+        client._read(extra_data_error)
     assert attempts["count"] == 1
 
     def http_error(status: int) -> None:
@@ -160,11 +184,11 @@ def test_rpc_client_no_reintenta_errores_deterministas(monkeypatch: pytest.Monke
 
 def test_rpc_client_verifica_chain_id_una_sola_vez() -> None:
     """La verificación de chain_id se cachea por cliente para no duplicar llamadas."""
-    network = get_network(8453)
+    network = NET_BASE
     w3 = MagicMock()
     w3.eth.chain_id = network.chain_id
     w3.eth.block_number = 42
-    client = RpcClient(network=network, rate_limiter=MagicMock())
+    client = RpcClient(rpc_url=RPC_URL, network=network, rate_limiter=MagicMock())
     client._w3 = w3
 
     original_read = client._read
@@ -186,7 +210,8 @@ def test_rpc_client_read_reintenta_y_agota_intentos(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(rpc_module.time, "sleep", lambda _seconds: None)
     limiter = MagicMock()
     client = RpcClient(
-        network=get_network(8453),
+        rpc_url=RPC_URL,
+        network=NET_BASE,
         rate_limiter=limiter,
         retry_policy=RetryPolicy(max_attempts=3, base_delay=0.01, jitter_ratio=0.0),
     )
@@ -213,11 +238,12 @@ def test_rpc_client_read_reintenta_y_agota_intentos(monkeypatch: pytest.MonkeyPa
 
 def test_rpc_client_chain_id_y_block_number() -> None:
     """chain_id verifica la red salvo petición explícita y block_number la comprueba."""
-    network = get_network(8453)
+    network = NET_BASE
     w3 = MagicMock()
     w3.eth.chain_id = 999
     w3.eth.block_number = 12345
     client = RpcClient(
+        rpc_url=RPC_URL,
         network=network,
         rate_limiter=MagicMock(),
         retry_policy=RetryPolicy(max_attempts=1),
@@ -235,11 +261,12 @@ def test_rpc_client_chain_id_y_block_number() -> None:
 
 def test_rpc_client_get_logs_valida_rango_y_normaliza_registros() -> None:
     """get_logs valida límites de bloques y convierte registros no nativos a dict."""
-    network = get_network(8453)
+    network = NET_BASE
     w3 = MagicMock()
     w3.eth.chain_id = network.chain_id
     w3.eth.get_logs.return_value = [{"address": "0xabc"}, UserDict({"blockNumber": 7})]
     client = RpcClient(
+        rpc_url=RPC_URL,
         network=network,
         rate_limiter=MagicMock(),
         retry_policy=RetryPolicy(max_attempts=1),

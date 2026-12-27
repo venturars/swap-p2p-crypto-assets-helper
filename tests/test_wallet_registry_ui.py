@@ -17,11 +17,11 @@ from typing import Any
 
 import ipywidgets as widgets
 import pytest
+from catalog_seed import seed_catalog
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from crypto_manager.blockchain import rpc as rpc_module
-from crypto_manager.blockchain.networks import contracts_for_chain
 from crypto_manager.config.settings import Settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.models import AuditLog, Wallet
@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CUADERNO = ROOT / "src/crypto_manager/ui/wallet_registry.ipynb"
 BASE = 8453
 WALLET_A = "0x1111111111111111111111111111111111111111"
-CONTRACT_BASE = next(iter(contracts_for_chain(BASE)))
+CONTRACT_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 PROHIBIDOS = ("crypto_manager.models", "crypto_manager.blockchain", "crypto_manager.banking")
 
 
@@ -78,9 +78,24 @@ def _engine(settings: Settings) -> Any:
     return create_engine(settings.database_url)
 
 
+@pytest.fixture(autouse=True)
+def _catalogo_sembrado(settings: Settings) -> None:
+    """Cada prueba del cuaderno arranca con el catálogo sembrado, como la base real."""
+    _base_con_catalogo(settings).dispose()
+
+
+def _base_con_catalogo(settings: Settings) -> Any:
+    """Base lista para el cuaderno: ``ensure_schema`` no siembra, así que se siembra el catálogo."""
+    engine = ensure_schema(settings.database_url)
+    with Session(engine) as seed:
+        seed_catalog(seed)
+        seed.commit()
+    return engine
+
+
 def _cartera_en_base(settings: Settings, direccion: str = WALLET_A, alias: str = "Base") -> int:
     """Da de alta una cartera directamente con el servicio, para preparar el cuaderno."""
-    engine = ensure_schema(settings.database_url)
+    engine = _base_con_catalogo(settings)
     with Session(engine) as session:
         creada = WalletRegistryService(session).register_wallet(
             WalletCreate(
@@ -346,7 +361,7 @@ def test_los_widgets_son_del_tipo_esperado(settings: Settings) -> None:
 def _cartera_con_nombres_largos(settings: Settings) -> int:
     """Cartera con alias y redes del catálogo, para comprobar el ancho y los distintivos."""
     alias = "Cartera con un nombre bastante largo para la tabla y el selector"
-    engine = ensure_schema(settings.database_url)
+    engine = _base_con_catalogo(settings)
     with Session(engine) as session:
         creada = WalletRegistryService(session).register_wallet(
             WalletCreate(

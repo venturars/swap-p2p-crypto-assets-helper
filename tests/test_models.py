@@ -34,6 +34,8 @@ EXPECTED_TABLES = {
     "tokens",
     "wallet_networks",
     "wallet_tokens",
+    "catalog_networks",
+    "catalog_tokens",
     "bank_accounts",
     "counterparties",
     "operations",
@@ -62,10 +64,10 @@ ABSTRACT_METHODS = {
 }
 
 
-def test_metadatos_tienen_19_tablas_con_fk_indices_y_unicidades() -> None:
+def test_metadatos_tienen_21_tablas_con_fk_indices_y_unicidades() -> None:
     tables = Base.metadata.tables
     assert set(tables) == EXPECTED_TABLES
-    assert len(tables) == 19
+    assert len(tables) == 21
 
     foreign_keys = [
         fk for table in tables.values() for col in table.columns for fk in col.foreign_keys
@@ -87,9 +89,18 @@ def test_metadatos_tienen_19_tablas_con_fk_indices_y_unicidades() -> None:
         for uc in table.constraints
         if isinstance(uc, UniqueConstraint)
     ]
-    assert {"uq_wallets_address", "uq_bctx_chain_hash_log"} <= {
-        uc.name for uc in unique_constraints if uc.name
+    assert {
+        "uq_wallets_address",
+        "uq_bctx_chain_hash_log",
+        "uq_catalog_networks_chain_id",
+        "uq_catalog_networks_name",
+        "uq_catalog_tokens_chain_contract",
+        "uq_catalog_tokens_asset_code",
+    } <= {uc.name for uc in unique_constraints if uc.name}
+    fk_catalogo = {
+        fk.column.table.name for fk in tables["catalog_tokens"].columns["chain_id"].foreign_keys
     }
+    assert fk_catalogo == {"catalog_networks"}
     assert sa_inspect(tables["operations"]).indexes
 
 

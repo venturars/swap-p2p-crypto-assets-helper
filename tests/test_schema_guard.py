@@ -27,6 +27,9 @@ from crypto_manager.database.session import (
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIA = "d4e7b91c3a20"
+WALLET_A = "0x1111111111111111111111111111111111111111"
+CONTRACT_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+CONTRACT_POLYGON = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
 
 
 def _config() -> Config:
@@ -122,6 +125,7 @@ def test_base_con_tablas_sin_version_falla_sin_escribir(settings: Settings) -> N
 
     assert error.value.code == CODE_NO_VERSION == "BASE_SIN_VERSION"
     assert "docs/status.md" in str(error.value)
+    assert "alembic stamp d4e7b91c3a20" in str(error.value)
     assert _snapshot(url) == antes
     assert "alembic_version" not in _tablas(url)
     assert _tablas(url) == {"legado"}
@@ -136,7 +140,8 @@ def test_base_en_version_antigua_falla_sin_modificar_nada(settings: Settings) ->
         ensure_schema(url)
 
     assert error.value.code == CODE_NOT_MIGRATED == "BASE_SIN_MIGRAR"
-    assert "alembic stamp d4e7b91c3a20" in str(error.value)
+    assert "uv run alembic upgrade head" in str(error.value)
+    assert "alembic stamp" not in str(error.value)
     assert _snapshot(url) == antes
     assert _versiones(url) == [PREVIA]
     assert "wallet_networks" not in _tablas(url)
@@ -175,7 +180,7 @@ def test_error_no_deja_la_base_en_estado_intermedio(settings: Settings) -> None:
 def test_constante_coincide_con_la_cabeza_de_alembic() -> None:
     script = ScriptDirectory.from_config(_config())
 
-    assert script.get_current_head() == SCHEMA_REVISION == "f3a8c1d5e902"
+    assert script.get_current_head() == SCHEMA_REVISION == "a9d3e6f1c825"
 
 
 def test_paso_previo_sobre_base_temporal_deja_la_base_migrada(settings: Settings) -> None:
@@ -216,3 +221,49 @@ def test_ensure_schema_usa_la_base_pasada(settings: Settings, tmp_path: Path) ->
 
     assert otra.exists()
     assert _versiones(url) == [SCHEMA_REVISION]
+
+
+def test_migracion_a9d3_siembra_catalogo_y_revision_coincide(settings: Settings) -> None:
+    """Escenario 8 y RF-11: la migración del catálogo siembra redes y USDC sin tocar carteras."""
+    cfg = _config()
+    command.upgrade(cfg, PREVIA)
+    eng = sa.create_engine(settings.database_url)
+    try:
+        with eng.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO wallets (id, address, display_address, chain_id, network, label,"
+                    " is_own_wallet, updated_at, created_at) VALUES (1, :a, :a, 8453, 'base',"
+                    " 'Mi cartera', 1, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')"
+                ),
+                {"a": WALLET_A},
+            )
+        command.upgrade(cfg, "head")
+        with eng.connect() as conn:
+            carteras = conn.execute(sa.text("SELECT address FROM wallets")).fetchall()
+            redes = conn.execute(
+                sa.text(
+                    "SELECT chain_id, name, explorer_url, rpc_url, activo"
+                    " FROM catalog_networks ORDER BY chain_id"
+                )
+            ).fetchall()
+            tokens = conn.execute(
+                sa.text(
+                    "SELECT chain_id, contract_address, symbol, decimals, asset_code, activo"
+                    " FROM catalog_tokens ORDER BY chain_id"
+                )
+            ).fetchall()
+            version = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
+    finally:
+        eng.dispose()
+
+    assert [tuple(c) for c in carteras] == [(WALLET_A,)]
+    assert [tuple(r) for r in redes] == [
+        (137, "polygon", "https://polygonscan.com", "https://polygon.drpc.org", 1),
+        (8453, "base", "https://basescan.org", "https://mainnet.base.org", 1),
+    ]
+    assert [tuple(t) for t in tokens] == [
+        (137, CONTRACT_POLYGON, "USDC", 6, "USDC_POLYGON", 1),
+        (8453, CONTRACT_BASE, "USDC", 6, "USDC_BASE", 1),
+    ]
+    assert version == SCHEMA_REVISION

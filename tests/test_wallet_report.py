@@ -18,18 +18,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_blockchain_sync import FakeRpc, _cfg
 
+from crypto_manager.accounting.fx import FrankfurterFxClient
 from crypto_manager.blockchain import rpc as rpc_module
 from crypto_manager.blockchain.sync import wallet_sync_target
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
     Asset,
     BlockchainTransaction,
+    CatalogToken,
     SyncHistory,
     Token,
     Wallet,
     WalletNetwork,
 )
-from crypto_manager.operations.errors import DomainError, NotFoundError
+from crypto_manager.operations.errors import DomainError, ExternalError, NotFoundError
 from crypto_manager.operations.schemas import WalletTransactionFilter
 from crypto_manager.operations.service import WalletService, explorer_tx_url
 from crypto_manager.ui.wallet_explorer import render_wallet_summary
@@ -37,6 +39,24 @@ from crypto_manager.ui.wallet_explorer import render_wallet_summary
 CHAIN_BASE = 8453
 CHAIN_POLYGON = 137
 CHAIN_ETH = 1
+
+
+@pytest.fixture(autouse=True)
+def _fx_rate_fijo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tipo EUR/USD fijo 1:1 en las pruebas del explorador, sin salir a la red."""
+    monkeypatch.setattr(
+        FrankfurterFxClient,
+        "get_rate",
+        lambda self, *args, **kwargs: {
+            "date": date(2026, 6, 10),
+            "base": "EUR",
+            "quote": "USD",
+            "rate": Decimal("1"),
+            "source": "frankfurter",
+            "provider": "ecb",
+            "cached": True,
+        },
+    )
 
 
 def _addr(char: str) -> str:
@@ -212,18 +232,18 @@ def test_resumen_valora_usdc_y_omite_otras_monedas(session: Session, settings: S
     assert usdc["entradas"] == Decimal("10")
     assert usdc["salidas"] == Decimal("4")
     assert usdc["saldo"] == Decimal("6")
-    assert isinstance(usdc["usd_value"], Decimal)
-    assert usdc["usd_value"] == Decimal("6")
+    assert isinstance(usdc["eur_value"], Decimal)
+    assert usdc["eur_value"] == Decimal("6")
     assert base["ETH_BASE"]["saldo"] == Decimal("2")
-    assert base["ETH_BASE"]["usd_value"] is None
-    assert _por_red(summary)[CHAIN_BASE]["usd_total"] == Decimal("6")
-    assert _por_moneda(_por_red(summary)[CHAIN_POLYGON])["USDC_POLYGON"]["usd_value"] == Decimal(
+    assert base["ETH_BASE"]["eur_value"] is None
+    assert _por_red(summary)[CHAIN_BASE]["eur_total"] == Decimal("6")
+    assert _por_moneda(_por_red(summary)[CHAIN_POLYGON])["USDC_POLYGON"]["eur_value"] == Decimal(
         "5"
     )
-    assert summary["usd_total"] == Decimal("11")
+    assert summary["eur_total"] == Decimal("11")
 
 
-def test_sin_monedas_aceptadas_el_total_no_tiene_valor(
+def test_sin_monedas_valorables_el_total_no_tiene_valor(
     session: Session, settings: Settings
 ) -> None:
     b = _wallet(session, _addr("b"), label="Solo ETH")
@@ -234,9 +254,9 @@ def test_sin_monedas_aceptadas_el_total_no_tiene_valor(
 
     summary = _service(session, settings).wallet_summary(b.id)
 
-    assert summary["usd_total"] is None
-    assert _por_red(summary)[CHAIN_BASE]["usd_total"] is None
-    assert _por_moneda(_por_red(summary)[CHAIN_BASE])["ETH_BASE"]["usd_value"] is None
+    assert summary["eur_total"] is None
+    assert _por_red(summary)[CHAIN_BASE]["eur_total"] is None
+    assert _por_moneda(_por_red(summary)[CHAIN_BASE])["ETH_BASE"]["eur_value"] is None
 
 
 def test_resumen_cuenta_transacciones_confirmadas(session: Session, settings: Settings) -> None:
@@ -313,19 +333,6 @@ def test_lista_filtra_por_moneda_y_red_y_ordena(session: Session, settings: Sett
         t3.id,
         t4.id,
     ]
-    # Valor USD: sin valor siempre al final, en ambos sentidos.
-    assert _ids(service.wallet_transactions(a.id, sort_by="usd", descending=True)) == [
-        t3.id,
-        t1.id,
-        t2.id,
-        t4.id,
-    ]
-    assert _ids(service.wallet_transactions(a.id, sort_by="usd", descending=False)) == [
-        t2.id,
-        t1.id,
-        t3.id,
-        t4.id,
-    ]
     # Moneda y red en orden alfabético; empates por id.
     assert _ids(service.wallet_transactions(a.id, sort_by="asset", descending=False)) == [
         t4.id,
@@ -383,6 +390,101 @@ def test_filtro_de_fechas_invertido_lanza_dominio(session: Session, settings: Se
         _service(session, settings).wallet_transactions(a.id, flt)
 
     assert excinfo.value.code == "FILTRO_NO_VALIDO"
+
+
+def test_filtro_de_moneda_y_otra_red_se_rechaza(session: Session, settings: Settings) -> None:
+    """Una moneda del catálogo no puede filtrarse junto a una red a la que no pertenece."""
+    session.add(
+        CatalogToken(
+            chain_id=CHAIN_BASE,
+            contract_address=_contrato("USDT_BASE"),
+            symbol="USDT",
+            decimals=6,
+            asset_code="USDT_BASE",
+            activo=True,
+        )
+    )
+    a = _wallet(session, _addr("a"), label="A")
+    session.commit()
+    flt = WalletTransactionFilter(asset="USDT_BASE", chain_id=CHAIN_POLYGON)
+
+    with pytest.raises(DomainError) as excinfo:
+        _service(session, settings).wallet_transactions(a.id, flt)
+
+    assert excinfo.value.code == "FILTRO_INCOMPATIBLE"
+
+
+def test_valor_eur_de_stablecoin_con_tipo_configurable(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """USDT_BASE se valora en EUR con el tipo EUR/USD de la fuente configurada."""
+    session.add(
+        CatalogToken(
+            chain_id=CHAIN_BASE,
+            contract_address=_contrato("USDT_BASE"),
+            symbol="USDT",
+            decimals=6,
+            asset_code="USDT_BASE",
+            activo=True,
+        )
+    )
+    a = _wallet(session, _addr("a"), label="A")
+    _tx(
+        session,
+        a,
+        code="USDT_BASE",
+        direction="incoming",
+        amount="12.5",
+        frm=_addr("x"),
+        to=_addr("a"),
+    )
+    session.commit()
+
+    monkeypatch.setattr(
+        FrankfurterFxClient,
+        "get_rate",
+        lambda self, *args, **kwargs: {
+            "date": date(2026, 6, 10),
+            "base": "EUR",
+            "quote": "USD",
+            "rate": Decimal("1.25"),
+            "source": "manual",
+            "provider": "manual",
+            "cached": True,
+        },
+    )
+    resumen = _service(session, settings).wallet_summary(a.id)
+    movimientos = _service(session, settings).wallet_transactions(a.id)
+
+    assert "usd_value" not in movimientos[0]
+    assert resumen["eur_rate"]["source"] == "manual"
+    assert resumen["eur_total"] == Decimal("10.000000")
+    activo = next(
+        x for n in resumen["by_network"] for x in n["assets"] if x["asset"] == "USDT_BASE"
+    )
+    assert activo["eur_value"] == Decimal("10.000000")
+
+
+def test_sin_tipo_de_cambio_los_saldos_no_se_valoran(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sin fuente de tipos disponible, no se inventa ningún valor en EUR."""
+    a = _wallet(session, _addr("a"), label="A")
+    _tx(session, a, direction="incoming", amount="6", frm=_addr("x"), to=_addr("a"))
+    session.commit()
+
+    def sin_tipo(self: Any, *args: Any, **kwargs: Any) -> Any:
+        raise ExternalError("sin red")
+
+    monkeypatch.setattr(FrankfurterFxClient, "get_rate", sin_tipo)
+    resumen = _service(session, settings).wallet_summary(a.id)
+
+    assert resumen["eur_rate"] is None
+    assert resumen["eur_total"] is None
+    activo = next(
+        x for n in resumen["by_network"] for x in n["assets"] if x["asset"] == "USDC_BASE"
+    )
+    assert activo["eur_value"] is None
 
 
 def test_volumen_por_periodo_sin_ganancia(session: Session, settings: Settings) -> None:
@@ -528,7 +630,8 @@ def test_resumen_no_incluye_estadisticas_retiradas(session: Session, settings: S
         "wallet",
         "has_movements",
         "transaction_count",
-        "usd_total",
+        "eur_total",
+        "eur_rate",
         "activity",
         "by_network",
         "last_syncs",
@@ -557,7 +660,7 @@ def test_cartera_sin_movimientos_devuelve_aviso_sin_cifras(
 
     assert summary["has_movements"] is False
     assert summary["transaction_count"] == 0
-    assert summary["usd_total"] is None
+    assert summary["eur_total"] is None
     assert summary["activity"] == {"first": None, "last": None}
     assert all(red["assets"] == [] for red in summary["by_network"])
     assert service.wallet_transactions(vacia.id) == []
@@ -709,15 +812,17 @@ _HASH_BASE = "0x" + "ab" * 32
 _HASH_POLYGON = "0x" + "cd" * 32
 
 
-def test_explorer_tx_url_solo_para_redes_y_hash_validos() -> None:
-    """RF-03: la URL sale de NETWORKS y solo para hash hexadecimal de 32 bytes."""
-    assert explorer_tx_url(CHAIN_BASE, _HASH_BASE) == f"https://basescan.org/tx/{_HASH_BASE}"
-    assert explorer_tx_url(CHAIN_POLYGON, _HASH_POLYGON) == (
+def test_explorer_tx_url_solo_para_redes_y_hash_validos(session: Session) -> None:
+    """RF-03: la URL sale del catálogo y solo para hash hexadecimal de 32 bytes."""
+    assert (
+        explorer_tx_url(session, CHAIN_BASE, _HASH_BASE) == f"https://basescan.org/tx/{_HASH_BASE}"
+    )
+    assert explorer_tx_url(session, CHAIN_POLYGON, _HASH_POLYGON) == (
         f"https://polygonscan.com/tx/{_HASH_POLYGON}"
     )
-    assert explorer_tx_url(CHAIN_ETH, _HASH_BASE) is None
-    assert explorer_tx_url(CHAIN_BASE, None) is None
-    assert explorer_tx_url(CHAIN_BASE, '0x"><script>alert(1)</script>') is None
+    assert explorer_tx_url(session, CHAIN_ETH, _HASH_BASE) is None
+    assert explorer_tx_url(session, CHAIN_BASE, None) is None
+    assert explorer_tx_url(session, CHAIN_BASE, '0x"><script>alert(1)</script>') is None
 
 
 def test_lista_entrega_url_del_scanner_por_red(session: Session, settings: Settings) -> None:

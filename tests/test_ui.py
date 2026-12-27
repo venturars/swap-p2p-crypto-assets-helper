@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from crypto_manager.blockchain.networks import contracts_for_chain
+from crypto_manager.blockchain.networks import NetworkConfig
 from crypto_manager.blockchain.sync import ensure_chain_token
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import AuditLog, Document, Operation, Wallet, WalletNetwork, WalletToken
@@ -31,6 +31,26 @@ EXPECTED_TITLES = [
     "Fiscalidad",
     "Documentos",
 ]
+
+
+CONTRACT_BY_CHAIN = {
+    8453: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    137: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+}
+NETWORK_BY_CHAIN = {
+    8453: NetworkConfig(
+        chain_id=8453,
+        name="base",
+        rpc_url="https://mainnet.base.org",
+        explorer="https://basescan.org",
+    ),
+    137: NetworkConfig(
+        chain_id=137,
+        name="polygon",
+        rpc_url="https://polygon.drpc.org",
+        explorer="https://polygonscan.com",
+    ),
+}
 
 
 def _walk(widget: widgets.Widget) -> Iterator[widgets.Widget]:
@@ -94,7 +114,7 @@ def _carteras_activas(
         session.add(wallet)
         session.flush()
         for chain in chains:
-            token = ensure_chain_token(session, chain, next(iter(contracts_for_chain(chain))))
+            token = ensure_chain_token(session, chain, CONTRACT_BY_CHAIN[chain])
             session.add(WalletToken(wallet_id=wallet.id, token_id=token.id))
     session.commit()
 
@@ -114,11 +134,10 @@ def test_build_dashboard_no_crea_carteras(settings: Settings, session: Session) 
 def test_build_dashboard_con_activos_sincronizados_no_falla(
     settings: Settings, session: Session
 ) -> None:
-    from crypto_manager.blockchain.networks import contracts_for_chain
     from crypto_manager.blockchain.sync import ensure_chain_token
 
-    ensure_chain_token(session, 8453, next(iter(contracts_for_chain(8453))))
-    ensure_chain_token(session, 137, next(iter(contracts_for_chain(137))))
+    ensure_chain_token(session, 8453, CONTRACT_BY_CHAIN[8453])
+    ensure_chain_token(session, 137, CONTRACT_BY_CHAIN[137])
     session.commit()
 
     tab = build_dashboard(settings)
@@ -235,19 +254,16 @@ def test_pestana_wallets_muestra_movimientos_sincronizados(
     settings: Settings, session: Session
 ) -> None:
     """Sin movimientos, la pestaña Wallets muestra su estado vacío; con ellos, los lista."""
-    from datetime import date
-
     from crypto_manager.blockchain.sync import sync_chain
 
-    cfg = settings.model_copy(update={"chain_sync_start_date": date(2026, 1, 2)})
     _carteras_activas(session, addresses=(WALLET_A,), chains=(8453,))
-    tab = build_dashboard(cfg)
+    tab = build_dashboard(settings)
     tab.refresh()
     html_vacio = " ".join(w.value for w in _walk(tab) if isinstance(w, widgets.HTML))
     assert "Sin movimientos sincronizados" in html_vacio
     assert WALLET_A in html_vacio.lower()
 
-    sync_chain(session, cfg, _FakeRpc(), 8453)  # type: ignore[arg-type]
+    sync_chain(session, settings, _FakeRpc(), NETWORK_BY_CHAIN[8453])  # type: ignore[arg-type]
     session.commit()
 
     tab.refresh()
@@ -278,7 +294,7 @@ def test_sincronizar_continua_con_la_red_siguiente_tras_un_error(
         def sync_chain(self, chain_id: int) -> dict[str, Any]:
             sincronizadas.append(chain_id)
             if chain_id == primera:
-                raise errors.DomainError("CHAIN_SYNC_START_DATE no es válida")
+                raise errors.DomainError("fecha de inicio no válida")
             return {
                 "chain_id": chain_id,
                 "network": "red-b",
@@ -293,7 +309,7 @@ def test_sincronizar_continua_con_la_red_siguiente_tras_un_error(
 
     assert sincronizadas == [primera, segunda]
     salida = capsys.readouterr().out
-    assert "CHAIN_SYNC_START_DATE no es válida" in salida
+    assert "fecha de inicio no válida" in salida
     assert "red-b: completed (insertados 3, omitidos 1)" in salida
 
 

@@ -1,10 +1,12 @@
-"""Redes EVM soportadas y validación estricta de contratos verificados."""
+"""Configuración de red EVM de solo lectura y validación de contratos frente al catálogo."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
-from crypto_manager.config.constants import CHAIN_BASE, CHAIN_POLYGON, VERIFIED_CONTRACTS
+from crypto_manager.config.constants import CHAIN_BASE, CHAIN_POLYGON
+from crypto_manager.models import CatalogToken
 
 # Direcciones puenteadas conocidas que no deben confundirse con emisiones nativas.
 EXCLUDED_CONTRACTS: dict[int, dict[str, str]] = {
@@ -19,64 +21,50 @@ EXCLUDED_CONTRACTS: dict[int, dict[str, str]] = {
 
 @dataclass(frozen=True)
 class NetworkConfig:
-    """Parámetros de una red EVM soportada."""
+    """Parámetros de una red EVM del catálogo, incluida la URL del RPC."""
 
     chain_id: int
     name: str
-    rpc_env_var: str
-    default_rpc_url: str
+    rpc_url: str
     explorer: str
-    poa: bool = False
+    sync_start_date: date | None = None
 
 
-NETWORKS: dict[int, NetworkConfig] = {
-    CHAIN_BASE: NetworkConfig(
-        chain_id=CHAIN_BASE,
-        name="base",
-        rpc_env_var="BASE_RPC_URL",
-        default_rpc_url="https://mainnet.base.org",
-        explorer="https://basescan.org",
-    ),
-    CHAIN_POLYGON: NetworkConfig(
-        chain_id=CHAIN_POLYGON,
-        name="polygon",
-        rpc_env_var="POLYGON_RPC_URL",
-        default_rpc_url="https://polygon.drpc.org",
-        explorer="https://polygonscan.com",
-        poa=True,
-    ),
-}
+def network_config_from_row(
+    *,
+    chain_id: int,
+    name: str,
+    rpc_url: str,
+    explorer_url: str,
+    sync_start_date: date | None = None,
+) -> NetworkConfig:
+    """Construye la configuración a partir de valores planos de la fila del catálogo."""
+    return NetworkConfig(
+        chain_id=chain_id,
+        name=name,
+        rpc_url=rpc_url,
+        explorer=explorer_url,
+        sync_start_date=sync_start_date,
+    )
 
 
-def get_network(chain_id: int) -> NetworkConfig:
-    """Devuelve la configuración de una red soportada."""
-    try:
-        return NETWORKS[chain_id]
-    except KeyError as exc:
-        raise ValueError(f"Red no soportada: chain_id={chain_id}") from exc
+def validate_contract(
+    token: CatalogToken | None, chain_id: int, contract_address: str
+) -> tuple[str, str]:
+    """Valida un contrato frente a la fila del catálogo y devuelve (código de activo, checksum).
 
-
-def contracts_for_chain(chain_id: int) -> dict[str, str]:
-    """Devuelve {dirección checksum: código de activo} para la red indicada."""
-    get_network(chain_id)
-    return {
-        address: asset_code
-        for (cid, address), asset_code in VERIFIED_CONTRACTS.items()
-        if cid == chain_id
-    }
-
-
-def validate_contract(chain_id: int, contract_address: str) -> tuple[str, str]:
-    """Valida un contrato registrado y devuelve (código de activo, dirección checksum).
-
-    La comparación ignora mayúsculas/minúsculas. Los contratos puenteados y
-    cualquier dirección no registrada se rechazan explícitamente.
+    ``token`` es la fila de ``catalog_tokens`` de esa red y dirección, o None si no existe.
+    Solo cuenta una fila activa; la comparación ignora mayúsculas. Los contratos puenteados
+    (``EXCLUDED_CONTRACTS``) y cualquier dirección no registrada o dada de baja se rechazan.
     """
-    get_network(chain_id)
     normalized = contract_address.strip().lower()
-    for (cid, checksum), asset_code in VERIFIED_CONTRACTS.items():
-        if cid == chain_id and checksum.lower() == normalized:
-            return asset_code, checksum
+    if (
+        token is not None
+        and token.activo
+        and token.chain_id == chain_id
+        and token.contract_address.lower() == normalized
+    ):
+        return token.asset_code, token.contract_address
 
     excluded = EXCLUDED_CONTRACTS.get(chain_id, {}).get(normalized)
     if excluded:

@@ -12,7 +12,8 @@ import ast
 import json
 import re
 import webbrowser
-from datetime import UTC, datetime
+from collections.abc import Iterator
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_blockchain_sync import EXTERNAL, WALLET_A, WALLET_B, _cfg
 
+from crypto_manager.accounting.fx import FrankfurterFxClient
 from crypto_manager.blockchain import rpc as rpc_module
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
@@ -46,6 +48,26 @@ from crypto_manager.ui.wallet_explorer import (
 
 CHAIN_BASE = 8453
 CHAIN_POLYGON = 137
+
+
+@pytest.fixture(autouse=True)
+def _fx_rate_fijo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tipo EUR/USD fijo 1:1 en las pruebas de la UI, sin salir a la red."""
+    monkeypatch.setattr(
+        FrankfurterFxClient,
+        "get_rate",
+        lambda self, *args, **kwargs: {
+            "date": date(2026, 6, 10),
+            "base": "EUR",
+            "quote": "USD",
+            "rate": Decimal("1"),
+            "source": "frankfurter",
+            "provider": "ecb",
+            "cached": True,
+        },
+    )
+
+
 CHAIN_ETH = 1
 CORTA_A = "0x1111…1111"
 
@@ -205,6 +227,10 @@ def _textos(widget: widgets.Widget) -> str:
     return " ".join(w.value for w in _descendientes(widget) if isinstance(w, widgets.HTML))
 
 
+def _textos_de(raices: Any) -> str:
+    return " ".join(w.value for w in _descendientes_de(raices) if isinstance(w, widgets.HTML))
+
+
 def _html_con(widget: widgets.Widget, marca: str) -> str:
     """Texto del primer HTML del árbol que contiene la marca."""
     return next(
@@ -240,20 +266,38 @@ def _filas(widget: widgets.VBox) -> list[widgets.HBox]:
     ]
 
 
-def _pagina(widget: widgets.VBox, nombre: str) -> widgets.Button:
-    """Botón de paginación: «« » o «»» por su texto, «Anterior» o «Siguiente» por su tooltip."""
+def _desde_seccion(widget: widgets.VBox, titulo: str) -> list[widgets.Widget]:
+    """Hijos de la raíz posteriores al encabezado de la sección indicada."""
+    hijos = list(widget.children)
+    idx = next(
+        i
+        for i, c in enumerate(hijos)
+        if isinstance(c, widgets.HTML) and f"<h4>{titulo}</h4>" in c.value
+    )
+    return hijos[idx + 1 :]
+
+
+def _descendientes_de(raices: Any) -> Iterator[widgets.Widget]:
+    """Recorre los widgets de una lista de raíces y sus descendientes."""
+    for raiz in raices:
+        yield raiz
+        yield from _descendientes_de(getattr(raiz, "children", ()) or ())
+
+
+def _pagina(widget: widgets.VBox, nombre: str, seccion: str = "Transacciones") -> widgets.Button:
+    """Botón de paginación de una sección, por texto ««/»» o por tooltip."""
     return next(
         w
-        for w in _descendientes(widget)
+        for w in _descendientes_de(_desde_seccion(widget, seccion))
         if isinstance(w, widgets.Button) and nombre in (w.description, w.tooltip)
     )
 
 
-def _grupo_paginacion(widget: widgets.VBox) -> widgets.HBox:
-    """Grupo unido de paginación: la caja con la clase de grupo del tema."""
+def _grupo_paginacion(widget: widgets.VBox, seccion: str = "Transacciones") -> widgets.HBox:
+    """Grupo unido de paginación de una sección: la caja con la clase de grupo del tema."""
     return next(
         w
-        for w in _descendientes(widget)
+        for w in _descendientes_de(_desde_seccion(widget, seccion))
         if isinstance(w, widgets.HBox) and "cm-join" in w._dom_classes
     )
 
@@ -466,11 +510,11 @@ def test_detalle_muestra_transaccion_completa(session: Session, settings: Settin
     assert "USDC_BASE" in detalle
     assert "enviada" in detalle
     assert "interna entre carteras propias" in detalle
-    assert "2 USD" in detalle
+    assert "Valor en USD" not in detalle and " EUR" not in detalle
 
 
-def test_detalle_sin_valor_para_moneda_no_aceptada(session: Session, settings: Settings) -> None:
-    """RF-03: una moneda sin tasa muestra «sin valor» y ningún importe USD."""
+def test_detalle_no_muestra_valoracion(session: Session, settings: Settings) -> None:
+    """El detalle de la transacción no repite valoración: solo la cabecera de saldos."""
     ids = _datos(session)
     session.close()
     widget = _abrir(settings)
@@ -478,8 +522,7 @@ def test_detalle_sin_valor_para_moneda_no_aceptada(session: Session, settings: S
     _ctl(widget, widgets.Dropdown, "Transacción").value = ids["eth"]
 
     detalle = _texto_detalle(widget)
-    assert "sin valor" in detalle
-    assert " USD" not in detalle.replace("Valor en USD", "")
+    assert "sin valor" not in detalle and "Valor en USD" not in detalle
 
 
 def test_lista_muestra_direcciones_abreviadas_y_filtra_por_moneda(
@@ -632,15 +675,15 @@ def test_saldo_negativo_se_muestra_en_cero_con_aviso(session: Session, settings:
     resumen = WalletService(session, _cfg(settings)).wallet_summary(a)
     activo = resumen["by_network"][0]["assets"][0]
     activo["saldo"] = Decimal("-0.000020")
-    activo["usd_value"] = Decimal("-0.000020")
-    resumen["usd_total"] = Decimal("-0.000020")
+    activo["eur_value"] = Decimal("-0.000020")
+    resumen["eur_total"] = Decimal("-0.000020")
 
     texto = render_wallet_summary(resumen)
 
     assert "Historial incompleto" in texto
     assert "-0.000020" not in texto
     assert "<td>0</td>" in texto
-    assert "<td>0 USD</td>" in texto
+    assert "<td>0 EUR</td>" in texto
 
 
 def test_build_wallet_explorer_sin_carteras(settings: Settings) -> None:
@@ -686,7 +729,7 @@ def test_build_wallet_explorer_cambia_de_cartera(session: Session, settings: Set
 
     texto = _textos(widget)
     assert "Beta" in texto
-    assert "Valor total en USD: 8 USD" in texto
+    assert "Valor total en EUR: 8 EUR" in texto
 
 
 def test_ui_no_importa_modelos_ni_web3() -> None:
@@ -926,6 +969,7 @@ def test_cabecera_sin_subtitulo_de_saldos_ni_de_red(session: Session, settings: 
     todo = _textos(widget)
     for retirado in (
         "Saldos, valores USD, transacciones y actividad de una cartera propia",
+        "Valor USD",
         "Solo la sincronización consulta la red",
     ):
         assert retirado not in todo
@@ -991,7 +1035,7 @@ def test_lista_sin_columnas_de_tipo_ni_sentido(session: Session, settings: Setti
 
     cabeceras = re.findall(r'<div class="cm-cell">(.*?)</div>', _cabecera_lista(widget))
 
-    assert cabeceras == ["Fecha", "Red", "Moneda", "Importe", "Valor USD", "Contraparte", "Hash"]
+    assert cabeceras == ["Fecha", "Red", "Moneda", "Importe", "Contraparte", "Hash"]
     assert "Tipo" not in cabeceras and "Sentido" not in cabeceras
 
 
@@ -1058,7 +1102,6 @@ def test_render_transactions_escapa_url_y_hash_sin_scanner() -> None:
         "network": "base",
         "asset": "USDC_BASE",
         "amount": Decimal("1"),
-        "usd_value": None,
         "direction": "recibida",
         "from_address": WALLET_B,
         "to_address": WALLET_A,
@@ -1147,12 +1190,11 @@ def test_lista_vacia_no_muestra_detalle(session: Session, settings: Settings) ->
     assert "No hay transacciones" in _texto_lista(widget)
     assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 0
     assert "Sin transacción" in _html_con(_detalle(widget), "Sin transacción")
+    transacciones = _descendientes_de(_desde_seccion(widget, "Transacciones"))
     assert not any(
-        isinstance(w, widgets.Button) and w.tooltip == "Siguiente" for w in _descendientes(widget)
+        isinstance(w, widgets.Button) and w.tooltip == "Siguiente" for w in transacciones
     )
-    assert not any(
-        isinstance(w, widgets.Button) and w.tooltip == "Anterior" for w in _descendientes(widget)
-    )
+    assert not any(isinstance(w, widgets.Button) and w.tooltip == "Anterior" for w in transacciones)
 
 
 # Revisión 3 de la PR #13: «Copiar dirección» vuelve a ser un botón y «Sincronizar cartera» no se corta.
@@ -1206,11 +1248,13 @@ def test_paginacion_va_debajo_de_las_filas(session: Session, settings: Settings)
     lista = hijos.index(_lista(widget))
     paginacion = next(
         i
-        for i, c in enumerate(hijos)
+        for i, c in enumerate(hijos[lista + 1 :], lista + 1)
         if isinstance(c, widgets.HBox) and JOIN_CLASS in c._dom_classes
     )
     pagina = next(
-        i for i, c in enumerate(hijos) if isinstance(c, widgets.HTML) and "Página 1 de 2" in c.value
+        i
+        for i, c in enumerate(hijos[lista + 1 :], lista + 1)
+        if isinstance(c, widgets.HTML) and "Página 1 de 2" in c.value
     )
     selector = hijos.index(_ctl(widget, widgets.Dropdown, "Transacción"))
     assert lista < paginacion < pagina < selector, "Orden: lista, paginación, página y selector"
@@ -1288,3 +1332,53 @@ def test_hash_del_detalle_va_acotado_con_enlace_completo(
     assert f'href="https://basescan.org/tx/{hash_salida}"' in texto
     assert f">{_abrev_de(hash_salida)}</a>" in texto
     assert hash_salida not in re.sub(r'href="[^"]*"', "", texto)
+
+
+def test_volumen_pagina_de_10_con_navegacion_independiente(
+    session: Session, settings: Settings
+) -> None:
+    """El volumen se pagina igual que la lista, sin mover la página de transacciones."""
+    _dieciseis_transacciones(session)
+    session.close()
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Dropdown, "Periodo").value = "day"
+
+    def _texto_volumen() -> str:
+        return " ".join(
+            w.value
+            for w in _descendientes_de(_desde_seccion(widget, "Volumen"))
+            if isinstance(w, widgets.HTML)
+        )
+
+    assert "Página 1 de 2" in _texto_volumen()
+    assert "Página 1 de 2" in _textos_de(_desde_seccion(widget, "Transacciones"))
+
+    _pagina(widget, "Siguiente", seccion="Volumen").click()
+
+    assert "Página 2 de 2" in _texto_volumen()
+    assert "Página 1 de 2" in _textos_de(_desde_seccion(widget, "Transacciones"))
+
+
+def test_filtros_de_moneda_y_red_estan_acoplados(session: Session, settings: Settings) -> None:
+    """Elegir red limita las monedas a esa cadena y elegir moneda limita las redes."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    moneda = _ctl(widget, widgets.Dropdown, "Moneda")
+    # Dos desplegables «Red»: primero el de sincronización, segundo el de filtro.
+    red = [
+        w
+        for w in _descendientes(widget)
+        if isinstance(w, widgets.Dropdown) and w.description == "Red"
+    ][1]
+
+    red.value = 137
+    opciones_moneda = {o[1] for o in moneda.options}
+    assert None in opciones_moneda and "USDC_POLYGON" in opciones_moneda
+    assert "USDC_BASE" not in opciones_moneda and "ETH_BASE" not in opciones_moneda
+
+    red.value = None
+    moneda.value = "USDC_BASE"
+    opciones_red = {o[1] for o in red.options}
+    assert None in opciones_red and 8453 in opciones_red
+    assert 137 not in opciones_red

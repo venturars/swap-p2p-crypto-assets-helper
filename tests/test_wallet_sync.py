@@ -18,7 +18,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_blockchain_sync import (
     BASE,
+    CONTRACT_BY_CHAIN,
     EXTERNAL,
+    NETWORK_BY_CHAIN,
     SECRET_URL,
     START,
     WALLET_A,
@@ -30,7 +32,6 @@ from test_blockchain_sync import (
 from web3.exceptions import Web3RPCError
 
 from crypto_manager.blockchain import rpc as rpc_module
-from crypto_manager.blockchain.networks import NETWORKS, contracts_for_chain, get_network
 from crypto_manager.blockchain.rpc import RetryPolicy, RpcClient, _is_retryable
 from crypto_manager.blockchain.sync import (
     _resume_block,
@@ -40,6 +41,7 @@ from crypto_manager.blockchain.sync import (
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
     BlockchainTransaction,
+    CatalogNetwork,
     SyncHistory,
     Wallet,
     WalletNetwork,
@@ -68,8 +70,8 @@ def _wallet(session: Session, address: str, *, chain_id: int = BASE, own: bool =
     session.add(wallet)
     session.flush()
     session.add(WalletNetwork(wallet_id=wallet.id, chain_id=chain_id))
-    if chain_id in NETWORKS:
-        contract = next(iter(contracts_for_chain(chain_id)))
+    if chain_id in NETWORK_BY_CHAIN:
+        contract = CONTRACT_BY_CHAIN[chain_id]
         token = ensure_chain_token(session, chain_id, contract)
         session.add(WalletToken(wallet_id=wallet.id, token_id=token.id))
     session.flush()
@@ -265,9 +267,13 @@ def test_wallet_service_red_sin_soporte_queda_failed_sin_url(
 
 
 def test_sync_wallet_sin_url_rpc_no_muestra_valor(settings: Settings, session: Session) -> None:
-    """CB-10: URL RPC vacía para la red: DomainError con el mensaje acordado, sin valor."""
+    """CB-10: URL RPC vacía en el catálogo: DomainError con el mensaje acordado, sin valor."""
     a, _ = _setup_wallets(session)
-    cfg = _cfg(settings, base_rpc_url="")
+    red = session.scalar(select(CatalogNetwork).where(CatalogNetwork.chain_id == BASE))
+    assert red is not None
+    red.rpc_url = ""
+    session.commit()
+    cfg = _cfg(settings)
 
     (data,) = WalletService(session, cfg).sync_wallet(a.id)
 
@@ -331,7 +337,7 @@ def test_rpc_client_conserva_la_causa_al_agotar_reintentos() -> None:
         eth = FallingEth()
 
     rpc = RpcClient(
-        network=get_network(BASE),
+        network=NETWORK_BY_CHAIN[BASE],
         rpc_url=SECRET_URL,
         retry_policy=RetryPolicy(max_attempts=1),
     )
@@ -588,7 +594,7 @@ def test_sync_wallet_con_red_consulta_solo_su_rpc(
     (data,) = WalletService(session, cfg).sync_wallet(a.id, chain_id=CHAIN_POLYGON)
 
     assert data["chain_id"] == CHAIN_POLYGON
-    assert consultadas == [(CHAIN_POLYGON, cfg.polygon_rpc_url)]
+    assert consultadas == [(CHAIN_POLYGON, "https://polygon.drpc.org")]
 
 
 def test_sync_wallet_todas_las_redes_consulta_cada_rpc(

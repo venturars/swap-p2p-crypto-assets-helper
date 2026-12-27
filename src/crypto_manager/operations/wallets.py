@@ -13,9 +13,9 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
-from crypto_manager.blockchain.networks import NETWORKS, validate_contract
+from crypto_manager.blockchain.networks import validate_contract
 from crypto_manager.blockchain.wallets import ensure_chain_token, normalize_evm_address
-from crypto_manager.config.constants import DISPLAY_TZ, VERIFIED_CONTRACTS
+from crypto_manager.config.constants import DISPLAY_TZ
 from crypto_manager.models import (
     AuditLog,
     BlockchainTransaction,
@@ -30,6 +30,7 @@ from crypto_manager.models import (
 from crypto_manager.models.types import utcnow
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import WalletCreate, WalletEdit
+from crypto_manager.repositories import catalog
 from crypto_manager.repositories.audit import record_audit
 
 # Plazo de bloqueo en años naturales tras el evento. Orientativo: la norma concreta
@@ -61,8 +62,10 @@ def _abbrev(address: str) -> str:
     return f"{address[:ADDRESS_ABBREV_HEAD]}…{address[-ADDRESS_ABBREV_TAIL:]}"
 
 
-def _network_name(chain_id: int) -> str:
-    return NETWORKS[chain_id].name if chain_id in NETWORKS else str(chain_id)
+def _network_name(session: Session, chain_id: int) -> str:
+    """Nombre de la red en el catálogo, incluidas las dadas de baja; el chain_id si no existe."""
+    row = catalog.get_network(session, chain_id)
+    return row.name if row is not None else str(chain_id)
 
 
 def _wallet_snapshot(wallet: Wallet) -> dict[str, Any]:
@@ -87,12 +90,14 @@ def _validate_alias(alias: str) -> str:
     return cleaned
 
 
-def _validate_networks(chain_ids: list[int]) -> list[int]:
+def _validate_networks(session: Session, chain_ids: list[int]) -> list[int]:
+    """Comprueba que cada red exista y esté activa en el catálogo."""
     if not chain_ids:
         raise DomainError("La cartera necesita al menos una red", code="RED_OBLIGATORIA")
     unique = sorted(set(chain_ids))
     for chain_id in unique:
-        if chain_id not in NETWORKS:
+        row = catalog.get_network(session, chain_id)
+        if row is None or not row.activo:
             raise DomainError(f"Red no soportada: chain_id={chain_id}", code="RED_NO_SOPORTADA")
     return unique
 
@@ -106,20 +111,19 @@ class WalletRegistryService:
     # Lecturas --------------------------------------------------------------
 
     def list_catalog(self) -> dict[str, Any]:
-        """Redes y tokens verificados que se pueden elegir. No crea filas."""
-        networks = [
-            {"chain_id": cfg.chain_id, "name": cfg.name}
-            for cfg in sorted(NETWORKS.values(), key=lambda cfg: cfg.chain_id)
-        ]
+        """Redes y tokens activos del catálogo que se pueden elegir. No crea filas."""
+        active = catalog.list_networks(self.session)
+        networks = [{"chain_id": row.chain_id, "name": row.name} for row in active]
+        network_ids = {row.chain_id for row in active}
         tokens = [
             {
-                "chain_id": chain_id,
-                "network": _network_name(chain_id),
-                "contract_address": checksum,
-                "asset_code": asset_code,
+                "chain_id": row.chain_id,
+                "network": _network_name(self.session, row.chain_id),
+                "contract_address": row.contract_address,
+                "asset_code": row.asset_code,
             }
-            for (chain_id, checksum), asset_code in sorted(VERIFIED_CONTRACTS.items())
-            if chain_id in NETWORKS
+            for row in catalog.list_tokens(self.session)
+            if row.chain_id in network_ids
         ]
         return {"networks": networks, "tokens": tokens}
 
@@ -146,7 +150,7 @@ class WalletRegistryService:
                 f"La dirección {_abbrev(normalized)} ya está registrada",
                 code="DIRECCION_DUPLICADA",
             )
-        networks = _validate_networks(data.chain_ids)
+        networks = _validate_networks(self.session, data.chain_ids)
         tokens = self._resolve_tokens(data.tokens, networks)
 
         wallet = Wallet(alias=alias, address=normalized, display_address=checksum, is_active=True)
@@ -169,7 +173,7 @@ class WalletRegistryService:
         """Cambia alias, redes y tokens de una cartera activa y bloquea el valor anterior."""
         wallet = self._active_wallet(wallet_id)
         alias = _validate_alias(data.alias)
-        networks = _validate_networks(data.chain_ids)
+        networks = _validate_networks(self.session, data.chain_ids)
         current_chains = {n.chain_id for n in wallet.networks}
         removed = current_chains - set(networks)
         followed = {t.token.chain_id for t in wallet.tokens}
@@ -374,7 +378,7 @@ class WalletRegistryService:
             raise DomainError(str(exc), code="DIRECCION_NO_VALIDA") from exc
 
     def _resolve_tokens(self, tokens: list[Any], networks: list[int]) -> list[Token]:
-        """Valida cada token contra VERIFIED_CONTRACTS y su red, y devuelve las filas."""
+        """Valida cada token contra el catálogo activo y su red, y devuelve las filas."""
         resolved: dict[int, Token] = {}
         for item in tokens:
             if item.chain_id not in networks:
@@ -383,7 +387,9 @@ class WalletRegistryService:
                     code="TOKEN_FUERA_DE_RED",
                 )
             try:
-                validate_contract(item.chain_id, item.contract_address)
+                _, checksum = normalize_evm_address(item.contract_address)
+                row = catalog.get_token(self.session, item.chain_id, checksum)
+                validate_contract(row, item.chain_id, item.contract_address)
             except ValueError as exc:
                 raise DomainError(
                     f"Token no registrado para chain_id={item.chain_id}",
@@ -438,13 +444,13 @@ class WalletRegistryService:
             "address": wallet.address,
             "display_address": wallet.display_address,
             "networks": [
-                {"chain_id": n.chain_id, "name": _network_name(n.chain_id)}
+                {"chain_id": n.chain_id, "name": _network_name(self.session, n.chain_id)}
                 for n in sorted(wallet.networks, key=lambda n: n.chain_id)
             ],
             "tokens": [
                 {
                     "chain_id": t.token.chain_id,
-                    "network": _network_name(t.token.chain_id),
+                    "network": _network_name(self.session, t.token.chain_id),
                     "contract_address": t.token.contract_address,
                     "asset_code": t.token.asset.code if t.token.asset else None,
                 }

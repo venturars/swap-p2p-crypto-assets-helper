@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from catalog_seed import seed_catalog
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -35,8 +36,6 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settin
         "DATABASE_URL": f"sqlite:///{db_path}",
         "DOCUMENTS_DIR": str(tmp_path / "private_documents"),
         "BACKUP_DIR": str(tmp_path / "backups"),
-        "BASE_RPC_URL": "https://mainnet.base.org",
-        "POLYGON_RPC_URL": "https://polygon.drpc.org",
         "SYNC_ON_STARTUP": "false",
         "LOG_LEVEL": "INFO",
         "DISPLAY_TIMEZONE": "Europe/Madrid",
@@ -69,6 +68,9 @@ def engine(settings: Settings) -> Iterator[Engine]:
     Base.metadata.create_all(eng)
     # Sella la base como lo haría ensure_schema con una base vacía: la UI exige versión.
     session_module._stamp_head(eng)
+    with sessionmaker(bind=eng, expire_on_commit=False)() as seed:
+        seed_catalog(seed)
+        seed.commit()
     session_module._ENGINES[settings.database_url] = eng
     session_module.SessionLocal = sessionmaker(bind=eng, autoflush=False, expire_on_commit=False)
     try:

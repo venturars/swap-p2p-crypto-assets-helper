@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -74,6 +74,32 @@ def test_sin_red_no_inventa_tipo_y_permite_manual(settings: Settings, session: S
     assert (
         quote_commission(Decimal("100.00"), Decimal("1.1539"), settings=settings)["net_asset"] > 0
     )
+
+
+def test_fuente_manual_solo_lee_exchange_rates_sin_red(
+    settings: Settings, session: Session
+) -> None:
+    """FX_RATE_SOURCE=manual usa la fila de exchange_rates y no hace llamadas HTTP."""
+    cfg = settings.model_copy(update={"fx_rate_source": "manual"})
+    session.add(
+        ExchangeRate(
+            rate_date=date(2026, 6, 10),
+            base_currency="EUR",
+            quote_currency="USD",
+            rate=Decimal("1.1539"),
+            source="manual",
+            provider="manual",
+            fetched_at=datetime(2026, 6, 10, tzinfo=UTC),
+        )
+    )
+    session.commit()
+    http = FakeHttp(error=True)
+
+    resultado = FrankfurterFxClient(cfg, session, http=http).get_rate(date(2026, 6, 10))
+
+    assert resultado["rate"] == Decimal("1.1539")
+    assert resultado["source"] == "manual" and resultado["cached"] is True
+    assert http.calls == 0
 
 
 def test_comision_global_25_por_ciento_y_sustitucion_individual(settings: Settings) -> None:

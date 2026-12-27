@@ -112,7 +112,7 @@ class RpcClient:
     """
 
     network: NetworkConfig
-    rpc_url: str | None = None
+    rpc_url: str
     rate_limiter: RateLimiter = field(default_factory=RateLimiter)
     retry_policy: RetryPolicy = field(default_factory=RetryPolicy)
     request_timeout: int = 30
@@ -120,9 +120,13 @@ class RpcClient:
     _w3: Any = field(default=None, init=False, repr=False)
     _verified_chain_id: int | None = field(default=None, init=False, repr=False)
 
+    def __post_init__(self) -> None:
+        if not self.rpc_url or not self.rpc_url.strip():
+            raise ValueError("RPC no configurado para la red")
+
     @property
     def url(self) -> str:
-        return self.rpc_url or self.network.default_rpc_url
+        return self.rpc_url
 
     @property
     def w3(self) -> Any:
@@ -132,10 +136,11 @@ class RpcClient:
             self._w3 = Web3(
                 Web3.HTTPProvider(self.url, request_kwargs={"timeout": self.request_timeout})
             )
-            if self.network.poa:
-                from web3.middleware import ExtraDataToPOAMiddleware
+            # Sin dato PoA en el catálogo: el middleware remapea extraData en cadenas PoA
+            # (Polygon, BNB, ...) y no altera los campos que lee la aplicación.
+            from web3.middleware import ExtraDataToPOAMiddleware
 
-                self._w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
+            self._w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
         return self._w3
 
     def _read(self, method: str, *args: Any, **kwargs: Any) -> Any:
@@ -221,3 +226,38 @@ class RpcClient:
             filter_params["topics"] = topics
         logs = self._read(lambda: self.w3.eth.get_logs(filter_params))
         return [dict(log) if not isinstance(log, dict) else log for log in logs]
+
+
+PROBE_MESSAGE_LIMIT = 300
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    """Resultado de la prueba de solo lectura de un endpoint: conectividad y chain_id."""
+
+    ok: bool
+    remote_chain_id: int | None
+    matches: bool
+    message: str
+
+
+def probe_endpoint(network: NetworkConfig, url: str, timeout: float = 5.0) -> ProbeResult:
+    """Llama una sola vez a ``eth_chainId`` del endpoint, sin reintentos ni escrituras.
+
+    ``ok`` indica que el endpoint respondió; ``matches``, que su chain_id es el de la red.
+    El mensaje sustituye la URL por ``<endpoint>`` y pasa por ``redact_text``.
+    """
+    from web3 import Web3
+
+    try:
+        w3 = Web3(Web3.HTTPProvider(url, request_kwargs={"timeout": timeout}))
+        remote = int(w3.eth.chain_id)
+    except Exception as exc:  # cualquier fallo de red o de protocolo se informa sin detalle
+        cause = redact_text(str(exc)).replace(url, "<endpoint>")
+        message = f"Sin respuesta válida del endpoint ({type(exc).__name__}): {cause}"
+        return ProbeResult(False, None, False, message[:PROBE_MESSAGE_LIMIT])
+    if remote == network.chain_id:
+        message = "Conectividad correcta y chain_id coincide."
+    else:
+        message = f"El chain_id remoto {remote} no coincide con el de la red {network.chain_id}."
+    return ProbeResult(True, remote, remote == network.chain_id, message)

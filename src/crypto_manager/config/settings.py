@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import re
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
 from zoneinfo import ZoneInfo
 
 from pydantic import field_validator
@@ -31,17 +29,18 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/app.db"
     documents_dir: Path = Path("./private_documents")
     backup_dir: Path = Path("./backups")
-    base_rpc_url: str = "https://mainnet.base.org"
-    polygon_rpc_url: str = "https://polygon.drpc.org"
     rpc_max_block_range: int = 10000
     sync_on_startup: bool = True
     log_level: str = "INFO"
     display_timezone: str = DISPLAY_TZ
     allowed_document_extensions: str = ".pdf,.jpg,.jpeg,.png,.csv,.xlsx,.txt"
     max_document_size_bytes: int = 10485760
+    # "frankfurter" consulta fx_api_base_url y cachea en exchange_rates; "manual" solo lee
+    # la caché (o una fila introducida a mano) sin llamadas de red.
     fx_rate_source: str = "frankfurter"
     fx_rate_provider: str = "ecb"
     fx_api_base_url: str = "https://api.frankfurter.dev/v2"
+    usd_stablecoin_symbols: str = "USDC,USDT,DAI"
     default_commission_pct: Decimal = Decimal("0.025")
     # "allow_loss" computa la pérdida en la venta y la recompra abre lote nuevo;
     # "defer_loss" difiere la pérdida si hay recompra del mismo activo.
@@ -56,20 +55,6 @@ class Settings(BaseSettings):
     enable_banking_aspsp_name: str = "Revolut"
     enable_banking_aspsp_country: str = "ES"
     enable_banking_redirect_url: str = "http://127.0.0.1:8888/"
-
-    # Fecha de inicio de la sincronización on-chain (AAAA-MM-DD, 00:00 UTC). Texto tal cual:
-    # se valida con sync_start_date() al sincronizar, para que el arranque no dependa de ella.
-    chain_sync_start_date: str | None = None
-
-    @field_validator("chain_sync_start_date", mode="before")
-    @classmethod
-    def _start_date_as_text(cls, value: Any) -> Any:
-        """Acepta un date de Python, guarda texto AAAA-MM-DD y trata la cadena vacía como ausente."""
-        if isinstance(value, date):
-            return value.isoformat()
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
 
     @field_validator("database_url", mode="after")
     @classmethod
@@ -88,23 +73,6 @@ class Settings(BaseSettings):
     def _anchor_local_dir(cls, value: Path) -> Path:
         """Ancla los directorios relativos a la raíz del proyecto."""
         return value if value.is_absolute() else project_root() / value
-
-    def sync_start_date(self) -> date:
-        """Devuelve la fecha de inicio validada. Lanza ValueError si falta o no es válida."""
-        raw = self.chain_sync_start_date
-        if isinstance(raw, date):
-            return raw
-        text = (raw or "").strip()
-        if not text:
-            raise ValueError(
-                "CHAIN_SYNC_START_DATE no está definida; la sincronización no se ejecuta"
-            )
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-            raise ValueError("CHAIN_SYNC_START_DATE debe tener el formato AAAA-MM-DD")
-        try:
-            return date.fromisoformat(text)
-        except ValueError as exc:
-            raise ValueError("CHAIN_SYNC_START_DATE no es una fecha válida") from exc
 
     def allowed_extensions(self) -> frozenset[str]:
         """Extensiones permitidas normalizadas en minúsculas con punto inicial."""
@@ -156,6 +124,14 @@ class Settings(BaseSettings):
     def to_display(self, dt: datetime) -> datetime:
         """Alias explícito de display_dt para USER-facing timestamps."""
         return self.display_dt(dt)
+
+    def stablecoin_symbols(self) -> frozenset[str]:
+        """Símbolos configurados con paridad 1:1 frente al USD."""
+        return frozenset(
+            symbol.strip().upper()
+            for symbol in self.usd_stablecoin_symbols.split(",")
+            if symbol.strip()
+        )
 
 
 @lru_cache(maxsize=1)
