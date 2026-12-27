@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -26,7 +27,7 @@ from crypto_manager.repositories.audit import record_audit
 
 ENTITY_NETWORK = "catalog_network"
 ENTITY_TOKEN = "catalog_token"
-NETWORK_EDITABLE = frozenset({"name", "explorer_url", "rpc_url"})
+NETWORK_EDITABLE = frozenset({"name", "explorer_url", "rpc_url", "sync_start_date"})
 TOKEN_EDITABLE = frozenset({"symbol", "decimals", "asset_code"})
 NAME_MAX = 32
 URL_MAX = 255
@@ -74,6 +75,16 @@ def _rpc_url(value: object) -> str:
     return _url(value, "rpc_url", RPC_URL_MAX, "RPC_URL_NO_VALIDA")
 
 
+def _sync_start_date(value: object) -> date | None:
+    if value is None or value == "":
+        return None
+    if type(value) is date:
+        return value
+    raise DomainError(
+        "sync_start_date debe ser una fecha AAAA-MM-DD o vacía", code="FECHA_NO_VALIDA"
+    )
+
+
 def _decimals(value: object) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         raise DomainError(
@@ -106,6 +117,7 @@ def _network_view(row: CatalogNetwork) -> dict[str, Any]:
         "name": row.name,
         "explorer_url": row.explorer_url,
         "rpc_url": row.rpc_url,
+        "sync_start_date": row.sync_start_date,
         "activo": row.activo,
     }
 
@@ -154,6 +166,7 @@ class CatalogService:
             name=name,
             explorer_url=explorer_url,
             rpc_url=rpc_url,
+            sync_start_date=_sync_start_date(data.sync_start_date),
             activo=True,
         )
         self.session.add(row)
@@ -346,6 +359,8 @@ class CatalogService:
             row.explorer_url = _explorer_url(changes["explorer_url"])
         if "rpc_url" in changes:
             row.rpc_url = _rpc_url(changes["rpc_url"])
+        if "sync_start_date" in changes:
+            row.sync_start_date = _sync_start_date(changes["sync_start_date"])
 
     def _apply_token_changes(self, row: CatalogToken, changes: Mapping[str, object]) -> None:
         """Valida y aplica los campos editables de un token, sin escribir la sesión."""
@@ -375,6 +390,7 @@ class CatalogService:
             name=row.name,
             rpc_url=row.rpc_url,
             explorer_url=row.explorer_url,
+            sync_start_date=row.sync_start_date,
         )
 
     def probe_network(self, chain_id: int, *, timeout: float = PROBE_TIMEOUT) -> dict[str, Any]:

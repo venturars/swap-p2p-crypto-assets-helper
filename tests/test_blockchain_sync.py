@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -21,6 +22,7 @@ from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
     Asset,
     BlockchainTransaction,
+    CatalogNetwork,
     SyncHistory,
     Token,
     Wallet,
@@ -34,6 +36,7 @@ from crypto_manager.operations.service import AccountingService, WalletService
 
 BASE = 8453
 POLYGON = 137
+START = date(2026, 1, 2)  # medianoche UTC: bloque 48 si ts(n) = medianoche + n * 1800
 # Espejo de la fila sembrada en el catálogo (conftest.seed_catalog).
 NETWORK_BY_CHAIN = {
     BASE: NetworkConfig(
@@ -41,12 +44,14 @@ NETWORK_BY_CHAIN = {
         name="base",
         rpc_url="https://mainnet.base.org",
         explorer="https://basescan.org",
+        sync_start_date=START,
     ),
     POLYGON: NetworkConfig(
         chain_id=POLYGON,
         name="polygon",
         rpc_url="https://polygon.drpc.org",
         explorer="https://polygonscan.com",
+        sync_start_date=START,
     ),
 }
 CONTRACT_BY_CHAIN = {
@@ -58,7 +63,6 @@ WALLET_A = "0x1111111111111111111111111111111111111111"
 WALLET_B = "0x3333333333333333333333333333333333333333"
 EXTERNAL = "0x9999999999999999999999999999999999999999"
 MIDNIGHT_2026_01_01 = int(datetime(2026, 1, 1, tzinfo=UTC).timestamp())
-START = date(2026, 1, 2)  # medianoche UTC: bloque 48 si ts(n) = medianoche + n * 1800
 SECRET_URL = "https://rpc.example.test/v1/SECRETKEY"
 
 
@@ -144,9 +148,11 @@ def _transfer(
 
 
 def _cfg(settings: Settings, **update: Any) -> Settings:
-    values: dict[str, Any] = {"chain_sync_start_date": START}
-    values.update(update)
-    return settings.model_copy(update=values)
+    return settings.model_copy(update=update)
+
+
+def _network(chain_id: int, **update: Any) -> NetworkConfig:
+    return replace(NETWORK_BY_CHAIN[chain_id], **update)
 
 
 def _seed_wallets(session: Session) -> None:
@@ -168,10 +174,18 @@ def _seed_wallets(session: Session) -> None:
     session.flush()
 
 
-def _sync(session: Session, settings: Settings, rpc: Any, chain_id: int, **kwargs: Any) -> Any:
+def _sync(
+    session: Session,
+    settings: Settings,
+    rpc: Any,
+    chain_id: int,
+    *,
+    network: NetworkConfig | None = None,
+    **kwargs: Any,
+) -> Any:
     """Declara las carteras de prueba y sincroniza la red."""
     _seed_wallets(session)
-    return sync_chain(session, settings, rpc, NETWORK_BY_CHAIN[chain_id], **kwargs)
+    return sync_chain(session, settings, rpc, network or NETWORK_BY_CHAIN[chain_id], **kwargs)
 
 
 def _rows(session: Session) -> list[BlockchainTransaction]:
@@ -431,35 +445,34 @@ def test_transferencia_interna_no_cambia_saldo(settings: Settings, session: Sess
     assert balances[ASSET_CODE][BASE] == Decimal("4")
 
 
-def test_fecha_invalida_no_escribe_historial(settings: Settings, session: Session) -> None:
-    """Sin fecha, la sincronización se rechaza y no escribe en sync_history."""
-    with pytest.raises(ValueError, match="CHAIN_SYNC_START_DATE"):
-        _sync(session, _cfg(settings, chain_sync_start_date=None), FakeRpc(), BASE)  # type: ignore[arg-type]
-    assert _history(session) == []
-
+def test_fecha_futura_no_escribe_historial(settings: Settings, session: Session) -> None:
+    """Una fecha de inicio posterior al último bloque no escribe en sync_history."""
     future = date(2030, 1, 1)
     with pytest.raises(ValueError, match="posterior al último bloque"):
-        _sync(session, _cfg(settings, chain_sync_start_date=future), FakeRpc(), BASE)  # type: ignore[arg-type]
+        _sync(
+            session,
+            _cfg(settings),
+            FakeRpc(),
+            BASE,
+            network=_network(BASE, sync_start_date=future),
+        )  # type: ignore[arg-type]
     assert _history(session) == []
 
 
-def test_fecha_en_entorno_vacia_o_mal_formada(
-    monkeypatch: pytest.MonkeyPatch, settings: Settings, session: Session
+def test_sin_fecha_de_inicio_empieza_en_el_bloque_cero(
+    settings: Settings, session: Session
 ) -> None:
-    """CB-01: Settings no impide el arranque con la fecha vacía o mal formada; la validación
-    ocurre al sincronizar y no deja filas en sync_history."""
-    monkeypatch.setenv("CHAIN_SYNC_START_DATE", "")
-    assert Settings().chain_sync_start_date is None
+    """Con sync_start_date vacía, la primera sincronización arranca en el bloque 0."""
+    resultado = _sync(
+        session,
+        _cfg(settings),
+        FakeRpc(),
+        BASE,
+        network=_network(BASE, sync_start_date=None),
+    )  # type: ignore[arg-type]
 
-    for malformed in ("2026-13-01", "2026/01/01"):
-        monkeypatch.setenv("CHAIN_SYNC_START_DATE", malformed)
-        loaded = Settings()
-        assert loaded.chain_sync_start_date == malformed
-        with pytest.raises(ValueError, match="CHAIN_SYNC_START_DATE"):
-            loaded.sync_start_date()
-        with pytest.raises(ValueError, match="CHAIN_SYNC_START_DATE"):
-            _sync(session, _cfg(settings, chain_sync_start_date=malformed), FakeRpc(), BASE)  # type: ignore[arg-type]
-        assert _history(session) == []
+    assert resultado.start_block == 0
+    assert _history(session)[-1].checkpoint["start_date"] == "genesis"
 
 
 def test_fecha_cambiada_conserva_start_block(settings: Settings, session: Session) -> None:
@@ -467,8 +480,13 @@ def test_fecha_cambiada_conserva_start_block(settings: Settings, session: Sessio
     _sync(session, _cfg(settings), FakeRpc(), BASE)  # type: ignore[arg-type]
     assert _history(session)[-1].start_block == 48
 
-    later = _cfg(settings, chain_sync_start_date=date(2026, 1, 5))
-    result = _sync(session, later, FakeRpc(), BASE)  # type: ignore[arg-type]
+    result = _sync(
+        session,
+        _cfg(settings),
+        FakeRpc(),
+        BASE,
+        network=_network(BASE, sync_start_date=date(2026, 1, 5)),
+    )  # type: ignore[arg-type]
 
     assert result.start_block == 48
     assert _history(session)[-1].start_block == 48
@@ -603,26 +621,44 @@ def test_wallet_service_overview_sin_datos_internos(settings: Settings, session:
     assert base_sync["start_block"] == 48
 
 
-def test_wallet_service_sync_chain_sin_fecha_es_error_de_validacion(
+def test_reset_chain_sync_sin_fecha_en_catalogo_es_error(
     settings: Settings, session: Session
 ) -> None:
-    """Sin fecha, WalletService.sync_chain devuelve DomainError de validación y no escribe historial."""
-    cfg = _cfg(settings, chain_sync_start_date=None)
+    """Sin fecha de inicio en el catálogo ni en el reset, se rechaza sin escribir historial."""
+    red = session.scalar(select(CatalogNetwork).where(CatalogNetwork.chain_id == BASE))
+    assert red is not None
+    red.sync_start_date = None
+    session.commit()
+
     with pytest.raises(DomainError) as info:
-        WalletService(session, cfg).sync_chain(BASE)
+        WalletService(session, _cfg(settings)).reset_chain_sync(BASE)
     assert info.value.code == "SINCRONIZACION_NO_VALIDA"
     assert _history(session) == []
 
 
 def test_wallet_service_sync_all_no_detiene_redes_con_error(
-    settings: Settings, session: Session
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """sync_all devuelve un resultado por red aunque la configuración falle."""
-    _seed_wallets(session)
-    outcomes = WalletService(session, _cfg(settings, chain_sync_start_date=None)).sync_all()
+    """sync_all devuelve un resultado por red aunque una sincronización falle."""
+    from crypto_manager.blockchain import sync as sync_module
 
-    assert {row["chain_id"] for row in outcomes} == {BASE, 137}
-    assert {row["status"] for row in outcomes} == {"failed"}
+    _seed_wallets(session)
+    redes = WalletService(session, _cfg(settings)).active_chain_ids()
+    primera = redes[0]
+
+    def falso_sync(
+        sesion: Session, cfg: Any, rpc: Any, network: NetworkConfig, *args: Any, **kwargs: Any
+    ) -> Any:
+        if network.chain_id == primera:
+            raise ValueError("fallo simulado de red")
+        return sync_module.SyncResult(status="completed", start_block=0, end_block=1)
+
+    monkeypatch.setattr(sync_module, "sync_chain", falso_sync)
+    outcomes = WalletService(session, _cfg(settings)).sync_all()
+
+    assert {row["chain_id"] for row in outcomes} == set(redes)
+    fallida = next(row for row in outcomes if row["chain_id"] == primera)
+    assert fallida["status"] == "failed"
 
 
 def test_error_de_base_de_datos_no_se_captura_en_el_lote(

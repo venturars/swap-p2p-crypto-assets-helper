@@ -9,6 +9,7 @@ Create Date: 2026-12-27
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import date
 
 import sqlalchemy as sa
 from alembic import op
@@ -28,6 +29,7 @@ SEED_NETWORKS: list[dict[str, object]] = [
         "name": "base",
         "explorer_url": "https://basescan.org",
         "rpc_url": "https://mainnet.base.org",
+        "sync_start_date": date(2026, 1, 1),
         "activo": True,
     },
     {
@@ -35,6 +37,7 @@ SEED_NETWORKS: list[dict[str, object]] = [
         "name": "polygon",
         "explorer_url": "https://polygonscan.com",
         "rpc_url": "https://polygon.drpc.org",
+        "sync_start_date": date(2026, 1, 1),
         "activo": True,
     },
 ]
@@ -66,6 +69,7 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=32), nullable=False),
         sa.Column("explorer_url", sa.String(length=255), nullable=False),
         sa.Column("rpc_url", sa.String(length=500), nullable=False),
+        sa.Column("sync_start_date", sa.Date(), nullable=True),
         sa.Column("activo", sa.Boolean(), nullable=False),
         sa.Column("updated_at", UTCDateTime(length=40), nullable=False),
         sa.Column("created_at", UTCDateTime(length=40), nullable=False),
@@ -109,6 +113,7 @@ def upgrade() -> None:
         sa.column("name", sa.String),
         sa.column("explorer_url", sa.String),
         sa.column("rpc_url", sa.String),
+        sa.column("sync_start_date", sa.Date),
         sa.column("activo", sa.Boolean),
         sa.column("updated_at", UTCDateTime(length=40)),
         sa.column("created_at", UTCDateTime(length=40)),

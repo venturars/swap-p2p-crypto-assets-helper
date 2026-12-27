@@ -254,19 +254,16 @@ def test_pestana_wallets_muestra_movimientos_sincronizados(
     settings: Settings, session: Session
 ) -> None:
     """Sin movimientos, la pestaña Wallets muestra su estado vacío; con ellos, los lista."""
-    from datetime import date
-
     from crypto_manager.blockchain.sync import sync_chain
 
-    cfg = settings.model_copy(update={"chain_sync_start_date": date(2026, 1, 2)})
     _carteras_activas(session, addresses=(WALLET_A,), chains=(8453,))
-    tab = build_dashboard(cfg)
+    tab = build_dashboard(settings)
     tab.refresh()
     html_vacio = " ".join(w.value for w in _walk(tab) if isinstance(w, widgets.HTML))
     assert "Sin movimientos sincronizados" in html_vacio
     assert WALLET_A in html_vacio.lower()
 
-    sync_chain(session, cfg, _FakeRpc(), NETWORK_BY_CHAIN[8453])  # type: ignore[arg-type]
+    sync_chain(session, settings, _FakeRpc(), NETWORK_BY_CHAIN[8453])  # type: ignore[arg-type]
     session.commit()
 
     tab.refresh()
@@ -297,7 +294,7 @@ def test_sincronizar_continua_con_la_red_siguiente_tras_un_error(
         def sync_chain(self, chain_id: int) -> dict[str, Any]:
             sincronizadas.append(chain_id)
             if chain_id == primera:
-                raise errors.DomainError("CHAIN_SYNC_START_DATE no es válida")
+                raise errors.DomainError("fecha de inicio no válida")
             return {
                 "chain_id": chain_id,
                 "network": "red-b",
@@ -312,7 +309,7 @@ def test_sincronizar_continua_con_la_red_siguiente_tras_un_error(
 
     assert sincronizadas == [primera, segunda]
     salida = capsys.readouterr().out
-    assert "CHAIN_SYNC_START_DATE no es válida" in salida
+    assert "fecha de inicio no válida" in salida
     assert "red-b: completed (insertados 3, omitidos 1)" in salida
 
 

@@ -312,6 +312,16 @@ class NetworkCreate(BaseModel):
     name: StrictStr
     explorer_url: StrictStr
     rpc_url: StrictStr
+    sync_start_date: date | None = None
+
+    @field_validator("sync_start_date", mode="before")
+    @classmethod
+    def strict_start_date(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if type(value) is date:
+            return value
+        raise ValueError("sync_start_date debe ser una fecha AAAA-MM-DD o vacía")
 
 
 class TokenCreate(BaseModel):

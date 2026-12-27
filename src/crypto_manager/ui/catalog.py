@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 import re
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -20,6 +21,7 @@ from crypto_manager.config.logging import redact_text
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.catalog import CatalogService
+from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.schemas import NetworkCreate, TokenCreate
 from crypto_manager.ui.theme import (
     ACTION_LAYOUT,
@@ -51,6 +53,19 @@ def _esc(value: Any) -> str:
     return html.escape("" if value is None else str(value))
 
 
+def _parse_start_date(texto: str) -> date | None:
+    """Fecha AAAA-MM-DD de inicio de sincronización, o None para empezar en el bloque 0."""
+    value = texto.strip()
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise DomainError(
+            "Inicio debe tener el formato AAAA-MM-DD o quedar vacío", code="FECHA_NO_VALIDA"
+        ) from exc
+
+
 def _estado(activo: bool) -> str:
     return badge("activa", "network") if activo else badge("inactiva", "inactive")
 
@@ -71,10 +86,12 @@ def render_network_table(networks: list[dict[str, Any]]) -> str:
     rows = [
         f"<td>{_esc(n['name'])}</td><td>{_esc(n['chain_id'])}</td>"
         f"<td>{_esc(n['explorer_url'])}</td>"
-        f"<td>{mono(_mask_url(n['rpc_url']))}</td><td>{_estado(n['activo'])}</td>"
+        f"<td>{mono(_mask_url(n['rpc_url']))}</td>"
+        f"<td>{_esc(n['sync_start_date'].isoformat() if n['sync_start_date'] else 'bloque 0')}</td>"
+        f"<td>{_estado(n['activo'])}</td>"
         for n in networks
     ]
-    return table_html(["Red", "chain_id", "Explorador", "RPC", "Estado"], rows)
+    return table_html(["Red", "chain_id", "Explorador", "RPC", "Inicio", "Estado"], rows)
 
 
 def render_token_table(tokens: list[dict[str, Any]]) -> str:
@@ -159,6 +176,12 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
     red_name = widgets.Text(description="Nombre", layout=FIELD_LAYOUT, style=field_style())
     red_explorer = widgets.Text(description="Explorador", layout=FIELD_LAYOUT, style=field_style())
     red_rpc = widgets.Text(description="RPC", layout=FIELD_LAYOUT, style=field_style())
+    red_inicio = widgets.Text(
+        description="Inicio",
+        placeholder="AAAA-MM-DD (vacío = bloque 0)",
+        layout=FIELD_LAYOUT,
+        style=field_style(),
+    )
     red_tabla = widgets.HTML()
     red_alta = _boton("Dar de alta", "primary")
     red_guardar = _boton("Guardar cambios")
@@ -213,8 +236,13 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
         red_name.value = "" if nueva else actual["name"]
         red_explorer.value = "" if nueva else actual["explorer_url"]
         red_rpc.value = "" if nueva else actual["rpc_url"]
+        red_inicio.value = (
+            ""
+            if nueva or actual["sync_start_date"] is None
+            else actual["sync_start_date"].isoformat()
+        )
         red_chain.disabled = not nueva
-        for campo in (red_name, red_explorer, red_rpc):
+        for campo in (red_name, red_explorer, red_rpc, red_inicio):
             campo.disabled = False
         red_guardar.disabled = nueva
         red_baja.disabled = nueva
@@ -240,6 +268,7 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
             name=red_name.value,
             explorer_url=red_explorer.value,
             rpc_url=red_rpc.value,
+            sync_start_date=_parse_start_date(red_inicio.value),
         )
 
         def accion(servicio: CatalogService) -> str:
@@ -255,6 +284,7 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
             "name": red_name.value,
             "explorer_url": red_explorer.value,
             "rpc_url": red_rpc.value,
+            "sync_start_date": _parse_start_date(red_inicio.value),
         }
 
         def accion(servicio: CatalogService) -> str:
@@ -399,6 +429,7 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
             red_name,
             red_explorer,
             red_rpc,
+            red_inicio,
             _fila(red_alta, red_guardar, red_baja, red_confirmar, red_probar),
         ],
         layout={"padding": "0", "width": "100%"},

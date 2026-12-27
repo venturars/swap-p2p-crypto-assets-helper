@@ -5,6 +5,8 @@ La usan conftest y los módulos que crean su base con ``ensure_schema``, que no 
 
 from __future__ import annotations
 
+from datetime import date
+
 from sqlalchemy.orm import Session
 
 from crypto_manager.models import CatalogNetwork, CatalogToken
@@ -16,12 +18,14 @@ SEED_NETWORKS: tuple[dict[str, object], ...] = (
         "name": "base",
         "explorer_url": "https://basescan.org",
         "rpc_url": "https://mainnet.base.org",
+        "sync_start_date": date(2026, 1, 2),
     },
     {
         "chain_id": 137,
         "name": "polygon",
         "explorer_url": "https://polygonscan.com",
         "rpc_url": "https://polygon.drpc.org",
+        "sync_start_date": date(2026, 1, 2),
     },
 )
 SEED_TOKENS: tuple[dict[str, object], ...] = (

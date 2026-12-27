@@ -59,7 +59,7 @@ def _start_timestamp(start_date: date) -> int:
     return int(datetime(start_date.year, start_date.month, start_date.day, tzinfo=UTC).timestamp())
 
 
-def _registered_start_date(session: Session, network_name: str, requested: date) -> str:
+def _registered_start_date(session: Session, network_name: str, requested: date | None) -> str:
     """Última fecha de inicio registrada para la red; si no hay, la solicitada.
 
     Un ``reset`` con una fecha nueva sustituye a la registrada anteriormente.
@@ -76,7 +76,7 @@ def _registered_start_date(session: Session, network_name: str, requested: date)
     for checkpoint in checkpoints:
         if isinstance(checkpoint, dict) and checkpoint.get("start_date"):
             return str(checkpoint["start_date"])
-    return requested.isoformat()
+    return requested.isoformat() if requested is not None else "genesis"
 
 
 def _stored_start_block(session: Session, network_name: str) -> int | None:
@@ -118,7 +118,7 @@ def resolve_start_block(
     latest = rpc.block_number()
     if rpc.block_timestamp(latest) < target:
         raise ValueError(
-            f"CHAIN_SYNC_START_DATE {start_date.isoformat()} es posterior al último bloque "
+            f"La fecha de inicio {start_date.isoformat()} es posterior al último bloque "
             f"de {network.name}"
         )
 
@@ -546,8 +546,7 @@ def sync_chain(
     """
     if not network.rpc_url.strip():
         raise ValueError("RPC no configurado para la red")
-    start_date = settings.sync_start_date()
-    date_label = _registered_start_date(session, network.name, start_date)
+    date_label = _registered_start_date(session, network.name, network.sync_start_date)
 
     followed = _followed_tokens(session, network.chain_id)
     if not followed:
@@ -571,18 +570,21 @@ def sync_chain(
             on_batch_committed,
         )
 
-    try:
-        start_block = resolve_start_block(session, rpc, network, date.fromisoformat(date_label))
-    except (RuntimeError, HTTPError, Web3RPCError) as exc:
-        return _record_failure(
-            session,
-            rpc,
-            network.name,
-            None,
-            exc,
-            {"start_date": date_label},
-            on_batch_committed,
-        )
+    if date_label == "genesis":
+        start_block = _stored_start_block(session, network.name) or 0
+    else:
+        try:
+            start_block = resolve_start_block(session, rpc, network, date.fromisoformat(date_label))
+        except (RuntimeError, HTTPError, Web3RPCError) as exc:
+            return _record_failure(
+                session,
+                rpc,
+                network.name,
+                None,
+                exc,
+                {"start_date": date_label},
+                on_batch_committed,
+            )
 
     resume = _resume_block(session, network.name)
     _close_stale_runs(session, network.name)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
 from crypto_manager.config.constants import CHAIN_BASE, CHAIN_POLYGON
 from crypto_manager.models import CatalogToken
@@ -26,6 +27,7 @@ class NetworkConfig:
     name: str
     rpc_url: str
     explorer: str
+    sync_start_date: date | None = None
 
 
 def network_config_from_row(
@@ -34,6 +36,7 @@ def network_config_from_row(
     name: str,
     rpc_url: str,
     explorer_url: str,
+    sync_start_date: date | None = None,
 ) -> NetworkConfig:
     """Construye la configuración a partir de valores planos de la fila del catálogo."""
     return NetworkConfig(
@@ -41,6 +44,7 @@ def network_config_from_row(
         name=name,
         rpc_url=rpc_url,
         explorer=explorer_url,
+        sync_start_date=sync_start_date,
     )
 
 

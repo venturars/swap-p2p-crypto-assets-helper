@@ -6,7 +6,7 @@ La prueba del RPC se simula con dobles de ``Web3``: ninguna prueba sale a la red
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -543,18 +543,19 @@ def test_cuaderno_nombre_explorador_y_rpc_son_editables(settings: Settings, engi
     tablero = catalog_ui.show_catalog(settings)
     pestanas = next(c for c in tablero.children if isinstance(c, widgets.Tab))
     red_form = next(c for c in pestanas.children[0].children if isinstance(c, widgets.VBox))
-    selector, chain, name, explorer, rpc, _botones = red_form.children
+    selector, chain, name, explorer, rpc, inicio, _botones = red_form.children
 
     assert selector.value == catalog_ui.NEW
     assert not chain.disabled and not name.disabled
-    assert not explorer.disabled and not rpc.disabled
+    assert not explorer.disabled and not rpc.disabled and not inicio.disabled
 
     selector.value = BASE
     assert name.value == "base"
     assert explorer.value == "https://basescan.org"
     assert rpc.value == "https://mainnet.base.org"
+    assert inicio.value == "2026-01-02"
     assert chain.disabled
-    assert not name.disabled and not explorer.disabled and not rpc.disabled
+    assert not name.disabled and not explorer.disabled and not rpc.disabled and not inicio.disabled
 
 
 def test_cuaderno_error_se_sanea(session: Session) -> None:
@@ -563,6 +564,27 @@ def test_cuaderno_error_se_sanea(session: Session) -> None:
     html_error = catalog_ui.render_error(error)
 
     assert SECRET not in html_error
+
+
+def test_fecha_inicio_por_red_se_edita_y_se_valida(session: Session) -> None:
+    """`sync_start_date` se edita por red; vacía significa bloque 0 y formato inválido se rechaza."""
+    service = CatalogService(session)
+    service.update_network(BASE, {"sync_start_date": date(2025, 1, 1)})
+    session.commit()
+
+    assert service.network_config(BASE).sync_start_date == date(2025, 1, 1)
+    (cambio,) = _audit(session, "catalog_network", str(BASE))
+    assert cambio.after_json is not None and cambio.after_json["sync_start_date"] == "2025-01-01"
+
+    service.update_network(BASE, {"sync_start_date": None})
+    session.commit()
+    assert service.network_config(BASE).sync_start_date is None
+
+    with pytest.raises(ValidationError):
+        _net(sync_start_date="2025-01-01")
+    with pytest.raises(DomainError) as invalida:
+        service.update_network(BASE, {"sync_start_date": "2025-01-01"})
+    assert invalida.value.code == "FECHA_NO_VALIDA"
 
 
 def test_servicio_guarda_url_en_auditoria(session: Session) -> None:

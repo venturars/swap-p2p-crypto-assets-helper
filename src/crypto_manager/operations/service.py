@@ -457,6 +457,7 @@ class WalletService:
             name=row.name,
             rpc_url=row.rpc_url,
             explorer_url=row.explorer_url,
+            sync_start_date=row.sync_start_date,
         )
         try:
             rpc = RpcClient(
@@ -527,9 +528,8 @@ class WalletService:
         Escribe una marca ``reset`` en ``sync_history`` que invalida el ``start_block`` y el
         ``last_completed_block`` anteriores; la siguiente sincronización resuelve el bloque
         inicial desde esa fecha y reanuda desde ahí sin borrar filas de ``blockchain_transactions``
-        ni historial previo. Si no se indica ``start_date``, usa ``CHAIN_SYNC_START_DATE``.
+        ni historial previo. Si no se indica ``start_date``, usa la fecha configurada en la red.
         """
-        from crypto_manager.config.settings import get_settings
         from crypto_manager.models.types import utcnow
 
         row = catalog.get_network(self.session, chain_id)
@@ -537,10 +537,12 @@ class WalletService:
             raise DomainError(
                 f"Red no soportada: chain_id={chain_id}", code="SINCRONIZACION_NO_VALIDA"
             )
-        settings = self.settings or get_settings()
-        fecha = start_date or settings.sync_start_date()
+        fecha = start_date or row.sync_start_date
         if not isinstance(fecha, date):
-            raise DomainError("Fecha de inicio no válida", code="SINCRONIZACION_NO_VALIDA")
+            raise DomainError(
+                "Fecha de inicio no configurada: indícala en la red o en reset_chain_sync",
+                code="SINCRONIZACION_NO_VALIDA",
+            )
         now = utcnow()
         self.session.add(
             SyncHistory(

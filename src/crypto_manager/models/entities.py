@@ -338,6 +338,7 @@ class CatalogNetwork(Base):
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     explorer_url: Mapped[str] = mapped_column(String(255), nullable=False)
     rpc_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    sync_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
