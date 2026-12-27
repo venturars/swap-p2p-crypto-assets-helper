@@ -117,14 +117,20 @@ class EnableBankingProvider(BankProvider):
             return
         row = self.session.execute(
             select(SyncHistory.checkpoint)
-            .where(SyncHistory.provider == "enable_banking")
+            .where(
+                SyncHistory.provider == "enable_banking",
+                SyncHistory.checkpoint.is_not(None),
+            )
             .order_by(SyncHistory.id.desc())
             .limit(1)
         ).scalar()
         if isinstance(row, dict):
             self._session_id = row.get("session_id")
 
-    def _save_checkpoint(self, extra: dict[str, Any] | None = None) -> None:
+    def _save_checkpoint(
+        self, status: str = "authorized", extra: dict[str, Any] | None = None
+    ) -> None:
+        """Guarda el estado de la sesión AIS; solo la sincronización de movimientos lleva ``success``."""
         if self.session is None:
             return
         self.session.add(
@@ -132,7 +138,7 @@ class EnableBankingProvider(BankProvider):
                 source_type="bank",
                 provider="enable_banking",
                 target=self.settings.enable_banking_aspsp_name,
-                status="success",
+                status=status,
                 checkpoint={"session_id": self._session_id, **(extra or {})},
                 finished_at=utcnow(),
             )
@@ -201,8 +207,14 @@ class EnableBankingProvider(BankProvider):
         if self._session_id:
             self._request("GET", f"/sessions/{self._session_id}")
 
-    def start_authorization(self, *, redirect_url: str | None = None) -> dict[str, Any]:
-        """Inicia el flujo SCA y devuelve la URL que el titular debe abrir en el navegador."""
+    def start_authorization(
+        self, *, redirect_url: str | None = None, state: str | None = None
+    ) -> dict[str, Any]:
+        """Inicia el flujo SCA y devuelve la URL que el titular debe abrir en el navegador.
+
+        Si se pasa ``state``, se envía ese valor a Enable Banking para que el retorno
+        local lo compruebe; sin él se genera uno, como antes.
+        """
         valid_until = (utcnow() + timedelta(days=180)).isoformat().replace("+00:00", "Z")
         body = {
             "access": {"balances": True, "transactions": True, "valid_until": valid_until},
@@ -212,7 +224,7 @@ class EnableBankingProvider(BankProvider):
             },
             "psu_type": "personal",
             "redirect_url": redirect_url or self.settings.enable_banking_redirect_url,
-            "state": uuid4().hex,
+            "state": state or uuid4().hex,
         }
         return self._request("POST", "/auth", json_body=body)
 
@@ -222,7 +234,7 @@ class EnableBankingProvider(BankProvider):
         self._session_id = data.get("session_id")
         if not self._session_id:
             raise EnableBankingError("Enable Banking no devolvió session_id")
-        self._save_checkpoint({"accounts": len(data.get("accounts", []))})
+        self._save_checkpoint("authorized", {"accounts": len(data.get("accounts", []))})
         return data
 
     def _require_session(self) -> str:
@@ -317,9 +329,12 @@ class EnableBankingProvider(BankProvider):
             while True:
                 data = self._request("GET", f"/accounts/{uid}/transactions", params=params)
                 for tx in data.get("transactions", []):
-                    amount = _decimal_amount(tx.get("transaction_amount"))
                     indicator = tx.get("credit_debit_indicator")
                     direction = "incoming" if indicator == "CRDT" else "outgoing"
+                    # El signo sigue la dirección: entradas positivas, salidas negativas.
+                    amount = _decimal_amount(tx.get("transaction_amount")).copy_abs()
+                    if direction == "outgoing":
+                        amount = -amount
                     creditor = (tx.get("creditor") or {}).get("name")
                     debtor = (tx.get("debtor") or {}).get("name")
                     remittance = tx.get("remittance_information") or []
@@ -361,12 +376,18 @@ class EnableBankingProvider(BankProvider):
             start_date, end_date, account_uid=account_uid, strategy=strategy
         )
         accounts = {a["uid"]: a for a in self.get_accounts()}
+        eur_balance: Decimal | None = None
+        for balance in self.get_balances():
+            if balance["currency"] == ASSET_EUR and balance["balance_type"] in {"CLBD", "ITAV"}:
+                eur_balance = balance["amount"]
+                break
         batch = ImportBatch(
             source_type="bank",
             provider="enable_banking",
             source_format="ais",
             row_count=len(rows),
             started_at=started,
+            summary_json={"eur_balance": str(eur_balance)} if eur_balance is not None else None,
         )
         account_by_uid = accounts
         self.session.add(batch)
@@ -394,10 +415,7 @@ class EnableBankingProvider(BankProvider):
                 continue
             tx = BankTransaction(
                 account_id=account_id,
-                provider="enable_banking",
-                provider_tx_id=row["entry_reference"],
                 import_batch_id=batch.id,
-                source_format="ais",
                 booking_date=date.fromisoformat(row["booking_date"]),
                 value_date=date.fromisoformat(row["value_date"]) if row["value_date"] else None,
                 description=row["description"],
@@ -455,4 +473,4 @@ class EnableBankingProvider(BankProvider):
                 self._request("DELETE", f"/sessions/{self._session_id}")
             finally:
                 self._session_id = None
-                self._save_checkpoint({"revoked_at": iso_utc(utcnow())})
+                self._save_checkpoint("revoked", {"revoked_at": iso_utc(utcnow())})

@@ -13,8 +13,8 @@ class BankProvider(ABC):
 
     El acceso a cuentas vía Open Banking en la UE requiere un TPP autorizado
     bajo eIDAS (PSD2) con consentimiento explícito del titular. Esta aplicación
-    no almacena credenciales bancarias ni realiza scraping: en Fase 3 se
-    soportará la importación de extractos CSV/XLSX facilitados por el usuario.
+    no almacena credenciales bancarias ni realiza scraping: la lectura es solo
+    AIS a través de Enable Banking.
     """
 
     @abstractmethod

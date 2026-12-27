@@ -187,9 +187,6 @@ class Payment(Base):
 class BankTransaction(Base):
     __tablename__ = "bank_transactions"
     __table_args__ = (
-        Index(
-            "uq_bank_transactions_account_provider_tx", "account_id", "provider_tx_id", unique=True
-        ),
         Index("uq_bank_transactions_fingerprint", "fingerprint", unique=True),
         Index("ix_bank_transactions_booking_date", "booking_date"),
         Index("ix_bank_transactions_classification", "classification"),
@@ -199,13 +196,9 @@ class BankTransaction(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("bank_accounts.id"), nullable=False)
-    provider: Mapped[str] = mapped_column(String(64), nullable=False)
-    provider_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     import_batch_id: Mapped[int | None] = mapped_column(
         ForeignKey("import_batches.id"), nullable=True
     )
-    source_file: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    source_format: Mapped[str | None] = mapped_column(String(16), nullable=True)
     booking_date: Mapped[date] = mapped_column(Date, nullable=False)
     value_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -229,6 +222,7 @@ class BankTransaction(Base):
     account: Mapped[BankAccount] = relationship(back_populates="bank_transactions")
     import_batch: Mapped[ImportBatch | None] = relationship(back_populates="bank_transactions")
     operation: Mapped[Operation | None] = relationship(back_populates="bank_transactions")
+    documents: Mapped[list[Document]] = relationship(back_populates="bank_transaction")
     payments: Mapped[list[Payment]] = relationship(back_populates="bank_transaction")
 
 
@@ -418,6 +412,9 @@ class Document(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     operation_id: Mapped[str | None] = mapped_column(ForeignKey("operations.id"), nullable=True)
+    bank_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("bank_transactions.id"), nullable=True, index=True
+    )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     internal_filename: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     file_type: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -433,6 +430,7 @@ class Document(Base):
     )
 
     operation: Mapped[Operation | None] = relationship(back_populates="documents")
+    bank_transaction: Mapped[BankTransaction | None] = relationship(back_populates="documents")
     cash_movements: Mapped[list[CashMovement]] = relationship(back_populates="document")
 
 

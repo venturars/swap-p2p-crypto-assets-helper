@@ -61,8 +61,6 @@ def _seed_bank_transaction(session: Session) -> BankTransaction:
     session.flush()
     tx = BankTransaction(
         account_id=account.id,
-        provider="revolut",
-        provider_tx_id="tx-1",
         booking_date=datetime(2026, 6, 10).date(),
         amount_eur=Decimal("250.75"),
         direction="outgoing",

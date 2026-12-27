@@ -80,6 +80,39 @@ def test_env_file_absoluto_no_depende_del_cwd_del_tablero(
     assert Settings(_env_file=custom_env).default_commission_pct == Decimal("0.03")
 
 
+def test_variables_enablebanking_aceptan_ambas_grafias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from crypto_manager.banking.enable_banking import EnableBankingProvider
+
+    for key in (
+        "ENABLEBANKING_APP_ID",
+        "ENABLEBANKING_PRIVATE_KEY_PATH",
+        "ENABLEBANKING_REDIRECT_URL",
+        "ENABLE_BANKING_APP_ID",
+        "ENABLE_BANKING_PRIVATE_KEY_PATH",
+        "ENABLE_BANKING_REDIRECT_URL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    key_file = tmp_path / "private.key"
+    key_file.write_text("clave-local", encoding="utf-8")
+    custom_env = tmp_path / ".env"
+    custom_env.write_text(
+        f"ENABLEBANKING_APP_ID=app-uuid\n"
+        f"ENABLEBANKING_PRIVATE_KEY_PATH={key_file}\n"
+        f"ENABLEBANKING_REDIRECT_URL=https://127.0.0.1:8888/\n",
+        encoding="utf-8",
+    )
+    cfg = Settings(_env_file=custom_env)
+    assert cfg.enable_banking_app_id == "app-uuid"
+    assert cfg.enable_banking_private_key_path == key_file
+    assert cfg.enable_banking_redirect_url == "https://127.0.0.1:8888/"
+    assert EnableBankingProvider(cfg).configured is True
+
+    monkeypatch.setenv("ENABLE_BANKING_APP_ID", "otro-uuid")
+    assert Settings(_env_file=custom_env).enable_banking_app_id == "otro-uuid"
+
+
 def test_allowed_extensions_normaliza(settings: Settings) -> None:
     assert isinstance(settings.allowed_extensions(), frozenset)
     assert ".pdf" in settings.allowed_extensions()

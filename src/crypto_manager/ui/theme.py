@@ -123,6 +123,23 @@ CSS = f"""
   margin-bottom: 8px;
   color: var(--cm-text);
 }}
+.cm-detail {{
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  align-items: baseline;
+}}
+.cm-detail-label {{
+  color: var(--cm-muted);
+}}
+.cm-detail-value {{
+  min-width: 0;
+  overflow-wrap: anywhere;
+}}
+.cm-detail-amount {{
+  text-align: right;
+  font-family: {_MONO_FAMILY};
+}}
 .cm-table {{
   border-collapse: collapse;
   width: 100%;

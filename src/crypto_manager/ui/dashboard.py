@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import threading
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
@@ -30,6 +31,7 @@ from crypto_manager.operations.service import (
     OperationService,
     WalletService,
 )
+from crypto_manager.ui.theme import status_banner
 
 
 def _parse_decimal(text: str, field: str, *, required: bool = False) -> Decimal | None:
@@ -163,6 +165,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     # --- Documentos ---
     doc_upload = widgets.FileUpload(accept="", multiple=False, description="Seleccionar")
     doc_op_id = widgets.Text(description="Operación ID", placeholder="UUID opcional")
+    doc_bank_tx_id = widgets.Text(description="Mov. banca ID", placeholder="ID numérico opcional")
     doc_category = widgets.Text(description="Categoría", placeholder="justificante")
     doc_desc = widgets.Text(description="Descripción")
     btn_doc_upload = widgets.Button(description="Subir", button_style="success")
@@ -183,9 +186,9 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     # --- Banca (Open Banking AIS de solo lectura) ---
     btn_bank_status = widgets.Button(description="Estado AIS")
     btn_bank_auth = widgets.Button(description="Iniciar autorización", button_style="info")
-    bank_code = widgets.Text(description="Código SCA", placeholder="code del retorno")
-    btn_bank_sync = widgets.Button(description="Completar y sincronizar", button_style="success")
+    btn_bank_sync = widgets.Button(description="Sincronizar", button_style="success")
     btn_bank_disconnect = widgets.Button(description="Revocar sesión", button_style="danger")
+    bank_sync_html = widgets.HTML(value="")
     bank_out = widgets.Output()
 
     def _render_ops(session: Any) -> None:
@@ -250,14 +253,14 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             f"<td>{_esc(d.id)}</td><td>{_esc(d.original_filename)}</td>"
             f"<td>{_esc(d.category)}</td><td>{_esc(d.file_size)}</td>"
             f"<td>{_esc(d.sha256[:12])}</td><td>{_esc(d.operation_id)}</td>"
-            f"<td>{_esc(d.description)}</td>"
+            f"<td>{_esc(d.bank_transaction_id)}</td><td>{_esc(d.description)}</td>"
             "</tr>"
             for d in docs
         )
         doc_list_html.value = (
             "<table border='1' cellpadding='4'>"
             "<tr><th>ID</th><th>Nombre</th><th>Categoría</th><th>Bytes</th>"
-            "<th>SHA-256</th><th>Operación</th><th>Descripción</th></tr>"
+            "<th>SHA-256</th><th>Operación</th><th>Mov. banca</th><th>Descripción</th></tr>"
             f"{rows}</table>"
         )
 
@@ -333,6 +336,21 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
         with session_scope() as session:
             _render_wallets(session)
 
+    def _refresh_bank_sync_info() -> None:
+        """Muestra solo la fecha de la última sincronización AIS, sin bloquear ningún botón."""
+        try:
+            with session_scope() as session:
+                info = BankSyncService(session, settings).last_sync_status()
+        except Exception as exc:
+            bank_sync_html.value = status_banner(
+                f"Error al consultar la última actualización bancaria: {redact_text(str(exc))}",
+                "error",
+            )
+            return
+        bank_sync_html.value = status_banner(
+            str(info["message"]), "ok" if info["last_sync_date"] else "warning"
+        )
+
     def refresh() -> None:
         """Recalcula todas las vistas desde los servicios de dominio."""
         with session_scope() as session:
@@ -357,8 +375,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             dash_metrics.value = (
                 "<h4>Resumen (Fase 1)</h4>"
                 "<table border='1' cellpadding='4'>"
-                f"<tr><td>Saldo Revolut EUR</td><td>{_format_decimal(summary['eur_revolut_balance'])}"
-                " (importación en Fase 3)</td></tr>"
+                f"<tr><td>Saldo Revolut EUR</td><td>{_format_decimal(summary['eur_revolut_balance'])}</td></tr>"
                 f"<tr><td>Saldo efectivo EUR</td><td>{_format_decimal(summary['eur_cash_balance'])}</td></tr>"
                 f"<tr><td>Operaciones este mes (Europe/Madrid)</td>"
                 f"<td>{_esc(summary['operations_this_month'])}</td></tr>"
@@ -374,6 +391,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             _render_cash(session)
             _render_docs(session)
             _render_wallets(session)
+        _refresh_bank_sync_info()
 
     def _run(action: Any, output: widgets.Output) -> None:
         try:
@@ -481,8 +499,8 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
         _run(action, cash_out)
 
-    def _uploaded_bytes() -> tuple[str, bytes]:
-        value = doc_upload.value
+    def _uploaded_bytes(upload: widgets.FileUpload) -> tuple[str, bytes]:
+        value = upload.value
         if isinstance(value, dict):
             name = str(value.get("name", ""))
             content = value.get("content", b"")
@@ -500,12 +518,15 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
     def on_doc_upload(_: Any) -> None:
         def action() -> None:
-            name, content = _uploaded_bytes()
+            name, content = _uploaded_bytes(doc_upload)
             with session_scope() as session:
                 doc = DocumentService(settings, session).upload(
                     content,
                     name,
                     operation_id=doc_op_id.value.strip() or None,
+                    bank_transaction_id=int(doc_bank_tx_id.value.strip())
+                    if doc_bank_tx_id.value.strip()
+                    else None,
                     category=doc_category.value.strip() or None,
                     description=doc_desc.value.strip() or None,
                 )
@@ -608,21 +629,65 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
 
         _bank_action(action)
 
+    bank_auth_state: dict[str, Any] = {"callback": None}
+
+    def _close_bank_callback() -> None:
+        """Cierra el servidor de retorno abierto, si lo hay, antes de abrir otro."""
+        previous = bank_auth_state["callback"]
+        bank_auth_state["callback"] = None
+        if previous is not None:
+            previous.close()
+
+    def _finish_bank_local(callback: Any, timeout: float) -> None:
+        """Espera el retorno en segundo plano y completa la sincronización con el ``code``.
+
+        Solo asigna la salida de ``bank_out`` y llama a ``refresh``. Un error del banco o el
+        vencimiento del plazo no crean sesión; el titular puede volver a iniciar la autorización.
+        """
+        try:
+            code = callback.wait_code(timeout)
+            with session_scope() as session:
+                result = BankSyncService(session, settings).complete_and_sync(code)
+            with bank_out:
+                bank_out.clear_output(wait=True)
+                print("Sincronización AIS:", result["sync"])
+        except Exception as exc:
+            with bank_out:
+                bank_out.clear_output(wait=True)
+                print("Error:", redact_text(str(exc)))
+        finally:
+            callback.close()
+            if bank_auth_state["callback"] is callback:
+                bank_auth_state["callback"] = None
+        refresh()
+
     def on_bank_auth(_: Any) -> None:
+        _close_bank_callback()
+
         def action() -> None:
             with session_scope() as session:
-                result = BankSyncService(session, settings).start_authorization()
-                print("Abre esta URL para autorizar Revolut:", result.get("url"))
+                result = BankSyncService(session, settings).start_local_authorization()
+            callback = result["callback"]
+            bank_auth_state["callback"] = callback
+            print(
+                "El navegador mostrará un aviso de certificado autofirmado la primera vez: "
+                "acéptelo para completar el retorno."
+            )
+            print("Abre esta URL para autorizar Revolut:", result.get("url"))
+            print("Esperando el retorno local. Si no llega, vuelva a iniciar la autorización.")
+            threading.Thread(
+                target=_finish_bank_local,
+                args=(callback, result["timeout_seconds"]),
+                name="bank-local-callback",
+                daemon=True,
+            ).start()
 
         _bank_action(action)
 
     def on_bank_sync(_: Any) -> None:
         def action() -> None:
-            code = bank_code.value.strip()
-            if not code:
-                raise ValueError("Pega el código SCA del retorno")
             with session_scope() as session:
-                result = BankSyncService(session, settings).complete_and_sync(code)
+                result = BankSyncService(session, settings).sync_now()
                 print("Sincronización AIS:", result["sync"])
             refresh()
 
@@ -669,17 +734,12 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     )
     banking_tab = widgets.VBox(
         [
+            bank_sync_html,
             _panel(
                 "Revolut vía Open Banking AIS (solo lectura, €0/mes)",
                 widgets.HBox([btn_bank_status, btn_bank_auth, btn_bank_disconnect]),
-                widgets.HBox([bank_code, btn_bank_sync]),
+                widgets.HBox([btn_bank_sync]),
                 bank_out,
-            ),
-            _info_panel(
-                "Importación de extractos CSV/XLSX",
-                "Fase 3 (respaldo)",
-                "Disponible como respaldo para historial anterior a los 90 días; "
-                "no se muestran datos simulados.",
             ),
         ],
         layout={"padding": "8px"},
@@ -712,7 +772,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
     reconciliation_tab = _info_panel(
         "Conciliación",
         "Fase 4",
-        "El emparejamiento entre extractos, efectivo y eventos blockchain "
+        "El emparejamiento entre movimientos bancarios, efectivo y eventos blockchain "
         "se implementará en Fase 4; no se sugieren coincidencias inventadas.",
     )
     taxation_tab = _info_panel(
@@ -726,7 +786,7 @@ def build_dashboard(settings: Settings | None = None) -> widgets.Tab:
             _panel(
                 "Cargar documento",
                 doc_upload,
-                widgets.HBox([doc_op_id, doc_category, doc_desc]),
+                widgets.HBox([doc_op_id, doc_bank_tx_id, doc_category, doc_desc]),
                 btn_doc_upload,
             ),
             _panel(
