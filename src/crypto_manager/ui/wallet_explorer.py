@@ -143,7 +143,7 @@ def render_wallet_summary(summary: dict[str, Any]) -> str:
             parts.append(
                 status_banner(
                     "Historial incompleto: hay saldos que darían negativo y se muestran en 0. "
-                    "Rebobina y sincroniza la red desde el inicio para corregirlos.",
+                    "Rebobina el punto de control de la red y sincronízala de nuevo desde el inicio.",
                     "warning",
                 )
             )
