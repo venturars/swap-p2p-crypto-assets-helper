@@ -33,7 +33,7 @@ from crypto_manager.accounting.valuation import (
     value_leg,
 )
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import ExchangeRate
+from crypto_manager.models import ExchangeRate, TransferLink
 from crypto_manager.operations.errors import DomainError, ExternalError
 from crypto_manager.operations.schemas import LinkLegInput
 from crypto_manager.operations.transfer_links import TransferLinkService
@@ -402,3 +402,118 @@ def _ahora() -> Any:
     from datetime import UTC, datetime
 
     return datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
+
+
+def test_precio_usd_manual_se_redondea_a_cuatro_decimales_antes_de_valorar(
+    session: Session, settings: Settings
+) -> None:
+    """RF-26: 1,23455 USD se usa como 1,2346; 1000 unidades a 1,08 valen 1143,15 EUR."""
+    valor = _valorar(
+        session,
+        settings,
+        _FuenteFija({JUNIO_10: ("1.08", JUNIO_10)}),
+        asset_code="TKN_BASE",
+        amount=Decimal("1000"),
+        local_date=JUNIO_10,
+        manual_usd_price=Decimal("1.23455"),
+    )
+
+    assert valor.usd_price == Decimal("1.2346")
+    assert valor.eur_value == Decimal("1143.15")
+
+
+def test_tipo_de_la_fuente_se_redondea_antes_de_valorar(
+    session: Session, settings: Settings
+) -> None:
+    """RF-26: el tipo 1,08559 de la fuente se valora como 1,0856: 100 USDC valen 92,11 EUR."""
+    valor = _valorar(
+        session,
+        settings,
+        _FuenteFija({JUNIO_10: ("1.08559", JUNIO_10)}),
+        asset_code="USDC_BASE",
+        amount=Decimal("100"),
+        local_date=JUNIO_10,
+    )
+
+    assert valor.fx_rate_eur_usd == Decimal("1.0856")
+    assert valor.eur_value == Decimal("92.11")
+
+
+def test_tipo_manual_se_redondea_a_cuatro_decimales(session: Session, settings: Settings) -> None:
+    """RF-26: el tipo manual 1,08559 se guarda como 1,0856 y el valor EUR sigue a céntimos."""
+    valor = _valorar(
+        session,
+        settings,
+        _FuenteFija({}),
+        asset_code="USDC_BASE",
+        amount=Decimal("100"),
+        local_date=JUNIO_10,
+        manual_fx_rate=Decimal("1.08559"),
+    )
+
+    assert valor.fx_rate_eur_usd == Decimal("1.0856")
+    assert valor.eur_value == Decimal("92.11")
+
+
+def test_pata_en_eur_redondea_su_valor_a_centimos_medio_hacia_arriba(
+    session: Session, settings: Settings
+) -> None:
+    """RF-26: el importe EUR de una pata sigue a céntimos con ROUND_HALF_UP."""
+    valor = _valorar(
+        session, settings, None, asset_code="EUR", amount=Decimal("0.125"), local_date=JUNIO_10
+    )
+
+    assert valor.eur_value == Decimal("0.13")
+
+
+@pytest.mark.parametrize(
+    "asset, kwargs",
+    [
+        ("USDC_BASE", {"manual_fx_rate": Decimal("0.00001")}),
+        ("TKN_BASE", {"manual_usd_price": Decimal("0.00004")}),
+    ],
+)
+def test_valor_que_redondea_a_cero_se_rechaza_como_no_positivo(
+    session: Session, settings: Settings, asset: str, kwargs: dict[str, Decimal]
+) -> None:
+    """RF-26: un tipo o precio que da cero tras redondear falla con VALOR_NO_POSITIVO."""
+    with pytest.raises(DomainError) as exc:
+        _valorar(
+            session,
+            settings,
+            _FuenteFija({}),
+            asset_code=asset,
+            amount=Decimal("1"),
+            local_date=JUNIO_10,
+            **kwargs,
+        )
+    assert exc.value.code == "VALOR_NO_POSITIVO"
+
+
+def test_enlace_con_tipo_que_redondea_a_cero_no_se_crea(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-26: el servicio rechaza el enlace y no deja ninguna valoración guardada."""
+    instalar_tipos({})
+    salida = cadena(
+        session,
+        cartera(session),
+        code="USDC_BASE",
+        dia=JUNIO_10,
+        importe="50",
+        direccion="outgoing",
+    )
+    entrada = banco(session, dia=JUNIO_10, importe="50.00", direccion="incoming")
+    session.commit()
+
+    with pytest.raises(DomainError) as exc:
+        TransferLinkService(session, settings).create_link(
+            enlace(
+                entrada=pata("bank", entrada.id, "50.00"),
+                salida=pata("chain", salida.id, "50", tipo="0.00001"),
+            )
+        )
+
+    assert exc.value.code == "VALOR_NO_POSITIVO"
+    session.rollback()
+    assert session.scalars(select(TransferLink)).all() == []

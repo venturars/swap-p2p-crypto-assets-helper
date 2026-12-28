@@ -65,7 +65,18 @@ _STATUS_REASON = {
     "cartera inactiva": "Cartera inactiva: una cartera de este enlace está inactiva.",
 }
 _LINKS_COLUMNS = " ".join(["auto"] * (len(_HEADERS_LINKS) + 1))
-_HEADERS_LEGS = ["Pata", "Origen", "Importe", "Valor EUR", "Tipo o precio aplicado", "Fuente"]
+_HEADERS_LEGS = [
+    "Sentido",
+    "Origen",
+    "Identificador",
+    "Importe",
+    "Activo",
+    "Valor EUR",
+    "Tipo o precio aplicado",
+    "Fuente",
+]
+_CANCEL_LABEL = "Dar de baja"
+_CANCEL_ARMED_LABEL = "Confirmar baja · pulsa de nuevo"
 _HEADERS_BALANCES = ["Cuenta", "Unidades", "Valor EUR"]
 _HEADERS_PERIODS = [
     "Periodo",
@@ -215,7 +226,7 @@ def _link_status(link: dict[str, Any]) -> str:
 
 
 def render_link_legs(link: dict[str, Any]) -> str:
-    """Patas de un enlace: origen, importe, valor EUR y tipo o precio aplicado con su origen."""
+    """Patas de un enlace: sentido, origen, identificador, importe, activo, valor EUR y tipo."""
     rows = []
     for leg in link["legs"]:
         applied, source = _leg_detail(leg)
@@ -223,8 +234,10 @@ def render_link_legs(link: dict[str, Any]) -> str:
             _row(
                 [
                     _sentido(leg["side"]),
-                    _source(leg["source_kind"], leg["source_id"]),
-                    f"{_num(leg['amount_linked'])} {leg['asset_code']}",
+                    _SOURCE_LABEL.get(leg["source_kind"], leg["source_kind"]),
+                    f"#{leg['source_id']}",
+                    _num(leg["amount_linked"]),
+                    leg["asset_code"],
                     _num(leg["eur_value"]) if leg["valuation_status"] == "ok" else "pendiente",
                     applied,
                     source,
@@ -339,9 +352,8 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     links_view = widgets.VBox()
     periods_view = widgets.HTML(value="")
     detail_view = widgets.HTML(value="")
-    confirm_cancel = widgets.Checkbox(value=False, description="Confirmo la baja")
     btn_cancel = widgets.Button(
-        description="Dar de baja", icon="ban", style=button_style("deactivate")
+        description=_CANCEL_LABEL, icon="ban", style=button_style("deactivate")
     )
     btn_edit = widgets.Button(
         description="Corregir seleccionado", icon="edit", style=button_style("neutral")
@@ -376,6 +388,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         "candidates": {"incoming": [], "outgoing": []},
         "rows": [],
         "selected": None,
+        "cancel_armed": False,
     }
 
     def _candidate_options(side: str, extra: dict[str, Any] | None = None) -> list[tuple[str, Any]]:
@@ -413,6 +426,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         selectable = [row["id"] for row in rows if row["is_active"]]
         if state["selected"] not in selectable:
             state["selected"] = selectable[0] if selectable else None
+        _disarm()
         _render_links()
         _show_detail(state["selected"])
 
@@ -420,8 +434,14 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         grid = render_links(state["rows"], state["selected"], _select)
         links_view.children = [grid]
 
+    def _disarm() -> None:
+        """Quita el armado de la baja: el segundo clic vuelve a exigir el primero."""
+        state["cancel_armed"] = False
+        btn_cancel.description = _CANCEL_LABEL
+
     def _select(link_id: int) -> None:
         """Marca la fila, la resalta y actualiza el detalle; no realiza ninguna acción."""
+        _disarm()
         state["selected"] = link_id
         _render_links()
         _show_detail(link_id)
@@ -576,19 +596,26 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         form_view.value = ""
 
     def _on_cancel(_button: widgets.Button) -> None:
+        """Primer clic arma la baja; el segundo da de baja el enlace seleccionado."""
         link_id = state["selected"]
         if link_id is None:
+            _disarm()
             action_view.value = status_banner("Seleccione un enlace para dar de baja.", "warning")
+            return
+        if not state["cancel_armed"]:
+            state["cancel_armed"] = True
+            btn_cancel.description = _CANCEL_ARMED_LABEL
             return
         try:
             with _session() as session:
                 TransferLinkService(session, settings).deactivate_link(
-                    link_id, confirm=confirm_cancel.value, reason=_DEFAULT_CANCEL_REASON
+                    link_id, confirm=True, reason=_DEFAULT_CANCEL_REASON
                 )
         except Exception as exc:
+            _disarm()
             action_view.value = render_error(exc, "dar de baja el enlace")
             return
-        confirm_cancel.value = False
+        _disarm()
         action_view.value = status_banner(
             "Enlace dado de baja; sus movimientos vuelven a ser candidatos.", "ok"
         )
@@ -615,7 +642,6 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
 
     _refresh_all()
     link_actions = widgets.HBox([btn_edit])
-    cancel_row = widgets.HBox([confirm_cancel, btn_cancel])
     return widgets.VBox(
         [
             style_tag(),
@@ -629,7 +655,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             widgets.HTML(value="<h4>Detalle del enlace</h4>"),
             link_actions,
             detail_view,
-            cancel_row,
+            btn_cancel,
             action_view,
             widgets.HTML(value="<h4>Alta y corrección</h4>"),
             form_title,

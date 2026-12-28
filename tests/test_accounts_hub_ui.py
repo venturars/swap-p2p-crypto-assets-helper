@@ -110,7 +110,7 @@ def test_build_muestra_el_cuaderno_con_su_estructura(settings: Settings) -> None
     assert "Guardar enlace" in botones
     assert "Dar de baja" in botones
     assert "Aplicar filtros" in botones
-    assert any(
+    assert not any(
         isinstance(w, widgets.Checkbox) and w.description == "Confirmo la baja"
         for w in _recorrer(raiz)
     )
@@ -544,13 +544,13 @@ def test_seleccion_por_fila_resalta_y_actualiza_el_detalle(
 
     assert _boton_de_fila(_rejilla(viewer), segundo).description == "Seleccionado"
     assert _boton_de_fila(_rejilla(viewer), primero).description == "Seleccionar"
-    assert "50 USDC_BASE" in _detalle(viewer)
-    assert "100 USDC_BASE" not in _detalle(viewer)
+    assert "<td>50</td><td>USDC_BASE</td>" in _detalle(viewer)
+    assert "<td>100</td><td>USDC_BASE</td>" not in _detalle(viewer)
 
     _boton_de_fila(_rejilla(viewer), primero).click()
 
-    assert "100 USDC_BASE" in _detalle(viewer)
-    assert "50 USDC_BASE" not in _detalle(viewer)
+    assert "<td>100</td><td>USDC_BASE</td>" in _detalle(viewer)
+    assert "<td>50</td><td>USDC_BASE</td>" not in _detalle(viewer)
 
 
 def _detalle(raiz: widgets.Widget) -> str:
@@ -606,10 +606,157 @@ def test_corregir_y_dar_de_baja_actuan_sobre_el_seleccionado(
     )
 
     _boton_de_fila(_rejilla(viewer), segundo).click()
-    _casilla(viewer, "Confirmo la baja").value = True
-    _boton(viewer, "Dar de baja").click()
+    boton_baja = _boton(viewer, "Dar de baja")
+    boton_baja.click()
+
+    session.expire_all()
+    assert TransferLinkService(session, settings).get_link(segundo)["is_active"] is True
+    assert boton_baja.description == "Confirmar baja · pulsa de nuevo"
+
+    boton_baja.click()
 
     session.expire_all()
     servicio = TransferLinkService(session, settings)
     assert servicio.get_link(segundo)["is_active"] is False
     assert servicio.get_link(primero)["is_active"] is True
+
+
+def _patas_de_ejemplo() -> dict[str, Any]:
+    """Enlace con una pata de entrada en banco y una de salida on-chain, para la tabla de patas."""
+    comun = {
+        "valuation_status": "ok",
+        "usd_price": None,
+        "fx_rate_eur_usd": None,
+        "fx_rate_date": None,
+        "fx_source": "eur",
+        "fx_provider": None,
+    }
+    return {
+        "legs": [
+            {
+                **comun,
+                "side": "incoming",
+                "source_kind": "bank",
+                "source_id": 1,
+                "asset_code": "EUR",
+                "amount_linked": Decimal("100.00"),
+                "eur_value": Decimal("100.00"),
+            },
+            {
+                **comun,
+                "side": "outgoing",
+                "source_kind": "chain",
+                "source_id": 2,
+                "asset_code": "USDC_BASE",
+                "amount_linked": Decimal("100"),
+                "eur_value": Decimal("92.59"),
+                "fx_source": "frankfurter",
+            },
+        ],
+        "status": "ok",
+        "is_active": True,
+        "wallet_inactive": False,
+    }
+
+
+def test_patas_muestran_sentido_y_columnas_separadas() -> None:
+    """RF-23 y RF-25: cabecera «Sentido», sin «Pata», y una columna por dato, en orden."""
+    patas = render_link_legs(_patas_de_ejemplo())
+
+    assert "<th>Sentido</th>" in patas and "<th>Pata</th>" not in patas
+    assert (
+        "<th>Sentido</th><th>Origen</th><th>Identificador</th><th>Importe</th>"
+        "<th>Activo</th><th>Valor EUR</th><th>Tipo o precio aplicado</th><th>Fuente</th>"
+    ) in patas
+
+
+def test_patas_separan_origen_identificador_importe_y_activo() -> None:
+    """RF-25: origen solo con el tipo, identificador con #, importe solo número, activo con código."""
+    patas = render_link_legs(_patas_de_ejemplo())
+
+    assert "<td>entrada</td><td>banco</td><td>#1</td><td>100.00</td><td>EUR</td>" in patas
+    assert "<td>salida</td><td>on-chain</td><td>#2</td><td>100</td><td>USDC_BASE</td>" in patas
+    assert "banco #1" not in patas and "on-chain #2" not in patas
+    assert "100.00 EUR" not in patas and "100 USDC_BASE" not in patas
+
+
+def test_baja_no_tiene_casilla_ni_boton_de_cancelar(settings: Settings) -> None:
+    """RF-24: no hay casilla «Confirmo la baja» ni botón para cancelar el armado."""
+    raiz = build_accounts_hub(settings)
+    descripciones = [w.description for w in _recorrer(raiz) if hasattr(w, "description")]
+
+    assert not any("cancel" in d.lower() or "Confirmo" in d for d in descripciones)
+
+
+def test_baja_primer_clic_no_da_de_baja_y_refrescar_desarma(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-24: el primer clic arma el botón sin dar de baja; refrescar lo devuelve a «Dar de baja»."""
+    _primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    _boton_de_fila(_rejilla(viewer), segundo).click()
+    boton_baja = _boton(viewer, "Dar de baja")
+
+    boton_baja.click()
+    assert boton_baja.description == "Confirmar baja · pulsa de nuevo"
+    _boton(viewer, "Aplicar filtros").click()
+
+    assert boton_baja.description == "Dar de baja"
+    session.expire_all()
+    assert TransferLinkService(session, settings).get_link(segundo)["is_active"] is True
+
+
+def test_baja_cambiar_de_enlace_desarma_el_boton(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-24: cambiar el enlace seleccionado tras el primer clic desarma y no da de baja nada."""
+    primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    _boton_de_fila(_rejilla(viewer), segundo).click()
+    boton_baja = _boton(viewer, "Dar de baja")
+    boton_baja.click()
+
+    _boton_de_fila(_rejilla(viewer), primero).click()
+
+    assert boton_baja.description == "Dar de baja"
+    session.expire_all()
+    servicio = TransferLinkService(session, settings)
+    assert servicio.get_link(segundo)["is_active"] is True
+    assert servicio.get_link(primero)["is_active"] is True
+
+
+def test_baja_con_error_devuelve_el_boton_a_dar_de_baja(
+    session: Session, settings: Settings, instalar_tipos: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RF-24: si la baja falla tras el segundo clic, el botón vuelve a «Dar de baja»."""
+    _primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    _boton_de_fila(_rejilla(viewer), segundo).click()
+    boton_baja = _boton(viewer, "Dar de baja")
+    boton_baja.click()
+
+    def fallo(*_args: object, **_kwargs: object) -> None:
+        raise DomainError("Fallo simulado", code="FALLO_SIMULADO")
+
+    monkeypatch.setattr(TransferLinkService, "deactivate_link", fallo)
+    boton_baja.click()
+
+    assert boton_baja.description == "Dar de baja"
+    assert "Error al dar de baja el enlace: Fallo simulado" in _html(viewer)
+
+
+def test_baja_con_exito_deja_el_boton_en_dar_de_baja(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-24: tras la baja con éxito, el botón vuelve a «Dar de baja»."""
+    _primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    _boton_de_fila(_rejilla(viewer), segundo).click()
+    boton_baja = _boton(viewer, "Dar de baja")
+    boton_baja.click()
+
+    boton_baja.click()
+
+    assert boton_baja.description == "Dar de baja"
+    session.expire_all()
+    assert TransferLinkService(session, settings).get_link(segundo)["is_active"] is False

@@ -16,6 +16,12 @@ from crypto_manager.models.types import utcnow
 from crypto_manager.operations.errors import DomainError, ExternalError
 
 _AMOUNT_QUANT = Decimal("0.000001")
+RATE_QUANT = Decimal("0.0001")
+
+
+def round_rate(value: Decimal) -> Decimal:
+    """Redondea un tipo o precio a cuatro decimales con ROUND_HALF_UP."""
+    return value.quantize(RATE_QUANT, rounding=ROUND_HALF_UP)
 
 
 def resolve_commission_pct(override: Decimal | None, settings: Settings) -> Decimal:
@@ -91,11 +97,14 @@ class FrankfurterFxClient:
         ).first()
         if cached is None:
             return None
+        rate = round_rate(cached.rate)
+        if rate <= 0:
+            return None
         return {
             "date": cached.rate_date,
             "base": cached.base_currency,
             "quote": cached.quote_currency,
-            "rate": cached.rate,
+            "rate": rate,
             "source": cached.source,
             "provider": cached.provider,
             "cached": True,
@@ -133,7 +142,7 @@ class FrankfurterFxClient:
             response = self.http.get(url, params=params, timeout=15)
             response.raise_for_status()
             payload = response.json()
-            rate = Decimal(str(payload["rate"]))
+            rate = round_rate(Decimal(str(payload["rate"])))
             resolved_date = date.fromisoformat(payload["date"])
         except (requests.RequestException, KeyError, ValueError) as exc:
             if rate_date is None:

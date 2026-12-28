@@ -139,3 +139,55 @@ def test_operacion_guarda_comision_individual_y_rechaza_rango(
             occurred_at="2026-06-10T10:00:00Z",
             commission_pct=Decimal("1.5"),
         )
+
+
+@pytest.mark.parametrize(
+    "tipo, esperado", [(1.08559, Decimal("1.0856")), (1.08555, Decimal("1.0856"))]
+)
+def test_tipo_de_la_fuente_se_redondea_a_cuatro_decimales_antes_de_guardar(
+    settings: Settings, session: Session, tipo: float, esperado: Decimal
+) -> None:
+    """RF-26: el tipo se redondea con ROUND_HALF_UP y se guarda y devuelve con cuatro decimales."""
+    http = FakeHttp({"date": "2026-06-10", "rate": tipo})
+
+    resultado = FrankfurterFxClient(settings, session, http=http).get_rate(date(2026, 6, 10))
+
+    assert resultado["rate"] == esperado
+    assert session.scalars(select(ExchangeRate)).one().rate == esperado
+
+
+def test_fila_cacheada_con_diez_decimales_se_devuelve_con_cuatro(
+    settings: Settings, session: Session
+) -> None:
+    """RF-26: una fila guardada antes del cambio sale con cuatro decimales al leerla."""
+    cfg = settings.model_copy(update={"fx_rate_source": "manual"})
+    session.add(
+        ExchangeRate(
+            rate_date=date(2026, 6, 10),
+            base_currency="EUR",
+            quote_currency="USD",
+            rate=Decimal("1.0855912345"),
+            source="manual",
+            provider="manual",
+            fetched_at=datetime(2026, 6, 10, tzinfo=UTC),
+        )
+    )
+    session.commit()
+    http = FakeHttp(error=True)
+
+    resultado = FrankfurterFxClient(cfg, session, http=http).get_rate(date(2026, 6, 10))
+
+    assert resultado["rate"] == Decimal("1.0856")
+    assert http.calls == 0
+
+
+def test_tipo_de_la_fuente_que_redondea_a_cero_se_rechaza_sin_guardar(
+    settings: Settings, session: Session
+) -> None:
+    """RF-26: un tipo que da cero tras redondear se rechaza y no se guarda ningún valor cero."""
+    http = FakeHttp({"date": "2026-06-10", "rate": 0.00004})
+
+    with pytest.raises(ExternalError):
+        FrankfurterFxClient(settings, session, http=http).get_rate(date(2026, 6, 10))
+
+    assert session.scalars(select(ExchangeRate)).all() == []

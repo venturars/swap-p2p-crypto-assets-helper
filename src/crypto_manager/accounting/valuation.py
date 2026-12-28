@@ -16,13 +16,24 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from crypto_manager.accounting.fx import FrankfurterFxClient
+from crypto_manager.accounting.fx import FrankfurterFxClient, round_rate
 from crypto_manager.config.constants import ASSET_EUR
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import CatalogToken
 from crypto_manager.operations.errors import DomainError, ExternalError
 
 _CENT = Decimal("0.01")
+
+
+def _positive_rate(value: Decimal) -> Decimal:
+    """Tipo o precio a cuatro decimales; rechaza el valor que da cero o menos."""
+    rounded = round_rate(value)
+    if rounded <= 0:
+        raise DomainError(
+            "El tipo o el precio debe ser positivo con cuatro decimales",
+            code="VALOR_NO_POSITIVO",
+        )
+    return rounded
 
 
 @dataclass(frozen=True)
@@ -117,20 +128,22 @@ def value_leg(
                     "La fuente ofrece tipo EUR/USD para esta fecha; no se admite tipo manual",
                     code="TIPO_MANUAL_NO_NECESARIO",
                 )
+            source_rate = _positive_rate(rate["rate"])
             return LegValuation(
-                eur_value=usd_amount_to_eur(amount, rate["rate"]),
+                eur_value=usd_amount_to_eur(amount, source_rate),
                 usd_price=None,
-                fx_rate_eur_usd=rate["rate"],
+                fx_rate_eur_usd=source_rate,
                 fx_rate_date=rate["date"],
                 fx_source=rate["source"],
                 fx_provider=rate["provider"],
                 valuation_status="ok",
             )
         if manual_fx_rate is not None:
+            manual_rate = _positive_rate(manual_fx_rate)
             return LegValuation(
-                eur_value=usd_amount_to_eur(amount, manual_fx_rate),
+                eur_value=usd_amount_to_eur(amount, manual_rate),
                 usd_price=None,
-                fx_rate_eur_usd=manual_fx_rate,
+                fx_rate_eur_usd=manual_rate,
                 fx_rate_date=local_date,
                 fx_source="manual",
                 fx_provider=None,
@@ -146,14 +159,16 @@ def value_leg(
         )
     if manual_usd_price is None:
         return _pending()
+    usd_price = _positive_rate(manual_usd_price)
     rate = eur_usd_for_date(session, settings, local_date, fx_client)
     if rate is None:
-        return _pending(usd_price=manual_usd_price)
-    usd_value = amount * manual_usd_price
+        return _pending(usd_price=usd_price)
+    source_rate = _positive_rate(rate["rate"])
+    usd_value = amount * usd_price
     return LegValuation(
-        eur_value=usd_amount_to_eur(usd_value, rate["rate"]),
-        usd_price=manual_usd_price,
-        fx_rate_eur_usd=rate["rate"],
+        eur_value=usd_amount_to_eur(usd_value, source_rate),
+        usd_price=usd_price,
+        fx_rate_eur_usd=source_rate,
         fx_rate_date=rate["date"],
         fx_source="manual",
         fx_provider=rate["provider"],
