@@ -110,12 +110,15 @@ def test_render_balances_avisa_sin_tipo_y_sin_valor() -> None:
     resumen = {
         "eur_bank": Decimal("1200.00"),
         "eur_cash": Decimal("300.00"),
-        "crypto": [
+        "wallets": [
             {
-                "asset_code": "USDC_BASE",
-                "network": "base",
-                "amount": Decimal("100"),
-                "eur_value": None,
+                "id": 1,
+                "label": "Cartera 1",
+                "alias": "Cartera 1",
+                "display_address": "0x0001…",
+                "eur_total": Decimal("0.00"),
+                "pending_tokens": 1,
+                "complete": False,
             },
         ],
         "fx": None,
@@ -126,16 +129,105 @@ def test_render_balances_avisa_sin_tipo_y_sin_valor() -> None:
     html = render_balances(resumen)
 
     assert "1200.00" in html and "300.00" in html
+    assert "Wallet · Cartera 1" in html
+    assert "incompleta: 1 token sin valor EUR" in html
     assert "Sin tipo EUR/USD vigente" in html
     assert "sin valor" in html
-    assert "Hay criptoactivos sin valorar" in html
+    assert "Hay wallets con tokens sin valor EUR" in html
+
+
+def _fila_cartera(
+    label: str, *, pending: int = 0, total: str = "0.00", alias: str = "x"
+) -> dict[str, Any]:
+    return {
+        "id": 1,
+        "label": label,
+        "alias": alias,
+        "display_address": "0x1234567890abcdef",
+        "eur_total": Decimal(total),
+        "pending_tokens": pending,
+        "complete": pending == 0,
+    }
+
+
+def _resumen_saldos(wallets: list[dict[str, Any]], *, completo: bool = True) -> dict[str, Any]:
+    return {
+        "eur_bank": Decimal("100.00"),
+        "eur_cash": Decimal("20.00"),
+        "wallets": wallets,
+        "fx": {
+            "rate": Decimal("1.08"),
+            "date": date(2026, 6, 10),
+            "source": "frankfurter",
+            "provider": "ecb",
+        },
+        "eur_total": Decimal("212.59"),
+        "eur_total_complete": completo,
+    }
+
+
+def test_render_balances_una_fila_por_cartera_sin_red_ni_token() -> None:
+    """RF-14 y RF-17: banco, efectivo, una fila por cartera y el total; sin desglose."""
+    resumen = _resumen_saldos(
+        [
+            _fila_cartera("Ana", total="92.59"),
+            _fila_cartera("0x1234…cdef", total="46.30"),
+        ]
+    )
+
+    html = render_balances(resumen)
+
+    assert html.count("Wallet · ") == 2
+    assert html.count("Banco EUR") == 1
+    assert html.count("Efectivo EUR") == 1
+    assert html.count("Total EUR:") == 1
+    assert "212.59" in html and "92.59" in html and "46.30" in html
+    texto = html.lower()
+    assert "usdc" not in texto and "polygon" not in texto and "base" not in texto
+
+
+def test_render_balances_etiqueta_alias_o_direccion_abreviada() -> None:
+    """RF-15: la fila muestra el alias, o la dirección abreviada si no hay alias."""
+    html = render_balances(_resumen_saldos([_fila_cartera("Ana"), _fila_cartera("0x1234…cdef")]))
+
+    assert "Wallet · Ana" in html
+    assert "Wallet · 0x1234…cdef" in html
+    assert "0x1234567890abcdef" not in html
+
+
+def test_render_balances_escapa_el_alias() -> None:
+    html = render_balances(_resumen_saldos([_fila_cartera("<i>Ana</i>")]))
+
+    assert "&lt;i&gt;Ana&lt;/i&gt;" in html
+    assert "<i>Ana</i>" not in html
+
+
+def test_render_balances_cuenta_tokens_pendientes_en_singular_y_plural() -> None:
+    """RF-16: la cartera incompleta indica el número de tokens sin valor; sin importe inventado."""
+    una = render_balances(_resumen_saldos([_fila_cartera("Ana", pending=1)], completo=False))
+    dos = render_balances(_resumen_saldos([_fila_cartera("Ana", pending=2)], completo=False))
+    completa = render_balances(_resumen_saldos([_fila_cartera("Ana")]))
+
+    assert "incompleta: 1 token sin valor EUR" in una
+    assert "incompleta: 2 tokens sin valor EUR" in dos
+    assert "incompleta" not in completa
+
+
+def test_render_balances_avisa_solo_si_el_total_no_esta_completo() -> None:
+    """RF-17: el aviso de total incompleto aparece solo si alguna cartera lo es."""
+    incompleto = render_balances(_resumen_saldos([_fila_cartera("Ana", pending=1)], completo=False))
+    completo = render_balances(_resumen_saldos([_fila_cartera("Ana")], completo=True))
+
+    assert "Hay wallets con tokens sin valor EUR" in incompleto
+    assert "Hay wallets con tokens sin valor EUR" not in completo
+    assert "Total EUR:</strong> 212.59" in completo
 
 
 def test_render_balances_muestra_tipo_y_fecha_aplicados() -> None:
     resumen = {
         "eur_bank": Decimal("0.00"),
         "eur_cash": Decimal("0.00"),
-        "crypto": [],
+        "wallets": [],
         "fx": {
             "rate": Decimal("1.08"),
             "date": date(2026, 6, 10),

@@ -126,22 +126,24 @@ def _parse_decimal(text: str, field: str) -> Decimal | None:
     return amount
 
 
+def _wallet_cell(wallet: dict[str, Any]) -> str:
+    """Etiqueta de cartera; si está incompleta, indica cuántos tokens no tienen valor EUR."""
+    label = f"Wallet · {wallet['label']}"
+    pending = wallet["pending_tokens"]
+    if wallet["complete"]:
+        return label
+    noun = "token" if pending == 1 else "tokens"
+    return f"{label} · incompleta: {pending} {noun} sin valor EUR"
+
+
 def render_balances(summary: dict[str, Any]) -> str:
-    """Saldos de banco, efectivo y cripto, con el tipo vigente y el aviso de partidas sin valor."""
+    """Saldos de banco, efectivo y una fila por cartera, con el tipo vigente y el aviso de incompletas."""
     rows = [
         _row(["Banco EUR (último saldo AIS)", "", _num(summary["eur_bank"])]),
         _row(["Efectivo EUR", "", _num(summary["eur_cash"])]),
     ]
-    for crypto in summary["crypto"]:
-        rows.append(
-            _row(
-                [
-                    f"{crypto['asset_code']} · {crypto['network']}",
-                    _num(crypto["amount"]),
-                    _num(crypto["eur_value"]),
-                ]
-            )
-        )
+    for wallet in summary["wallets"]:
+        rows.append(_row([_wallet_cell(wallet), "", _num(wallet["eur_total"])]))
     table = table_html(_HEADERS_BALANCES, rows)
     fx = summary["fx"]
     if fx is None:
@@ -159,7 +161,7 @@ def render_balances(summary: dict[str, Any]) -> str:
     incomplete = ""
     if not summary["eur_total_complete"]:
         incomplete = status_banner(
-            "Hay criptoactivos sin valorar en EUR: el total no los incluye.", "warning"
+            "Hay wallets con tokens sin valor EUR: el total no los incluye.", "warning"
         )
     return f"{table}{fx_line}{total}{incomplete}"
 
