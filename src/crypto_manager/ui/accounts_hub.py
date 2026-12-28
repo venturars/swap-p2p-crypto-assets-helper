@@ -10,10 +10,10 @@ cálculo fiscal FIFO de la Fase 5.
 from __future__ import annotations
 
 import html
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 import ipywidgets as widgets
@@ -32,6 +32,7 @@ from crypto_manager.operations.schemas import (
 from crypto_manager.operations.transfer_links import TransferLinkService
 from crypto_manager.ui.errors import error_message
 from crypto_manager.ui.theme import (
+    PALETTE,
     button_style,
     empty_state,
     header,
@@ -55,11 +56,15 @@ _HEADERS_LINKS = [
     "Contraparte",
     "Entrada EUR",
     "Salida EUR",
-    "Comisión EUR",
+    "Comisión %",
     "Beneficio EUR",
     "Estado",
-    "Aviso",
 ]
+_STATUS_REASON = {
+    "dado de baja": "Dado de baja: no suma en los periodos.",
+    "cartera inactiva": "Cartera inactiva: una cartera de este enlace está inactiva.",
+}
+_LINKS_COLUMNS = " ".join(["auto"] * (len(_HEADERS_LINKS) + 1))
 _HEADERS_LEGS = ["Pata", "Origen", "Importe", "Valor EUR", "Tipo o precio aplicado", "Fuente"]
 _HEADERS_BALANCES = ["Cuenta", "Unidades", "Valor EUR"]
 _HEADERS_PERIODS = [
@@ -190,6 +195,25 @@ def _leg_detail(leg: dict[str, Any]) -> tuple[str, str]:
     return applied, source
 
 
+def _fee_pct(profit: Decimal | None, eur_out: Decimal | None) -> str:
+    """Tanto efectivo del enlace: beneficio ÷ salida EUR × 100, dos decimales, negativo en pérdida."""
+    if profit is None or eur_out is None:
+        return "pendiente"
+    if eur_out == 0:
+        return "sin valor"
+    pct = (Decimal(profit) / Decimal(eur_out) * 100).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    return _num(pct)
+
+
+def _link_status(link: dict[str, Any]) -> str:
+    """Estado de una celda: el primero que aplique entre dado de baja, cartera inactiva, pendiente u ok."""
+    if not link["is_active"]:
+        return "dado de baja"
+    if link["wallet_inactive"]:
+        return "cartera inactiva"
+    return "pendiente" if link["status"] == "pendiente" else "ok"
+
+
 def render_link_legs(link: dict[str, Any]) -> str:
     """Patas de un enlace: origen, importe, valor EUR y tipo o precio aplicado con su origen."""
     rows = []
@@ -207,35 +231,55 @@ def render_link_legs(link: dict[str, Any]) -> str:
                 ]
             )
         )
-    return table_html(_HEADERS_LEGS, rows)
+    reason = _STATUS_REASON.get(_link_status(link))
+    banner = status_banner(reason, "warning") if reason else ""
+    return f"{banner}{table_html(_HEADERS_LEGS, rows)}"
 
 
-def render_links(rows: list[dict[str, Any]]) -> str:
-    """Listado de enlaces con comisión, beneficio, estado y aviso de cartera inactiva."""
+def render_links(
+    rows: list[dict[str, Any]],
+    selected: int | None = None,
+    on_select: Callable[[int], None] | None = None,
+) -> widgets.GridBox:
+    """Rejilla de enlaces: un botón de selección por fila activa y el estado unificado.
+
+    La fila elegida se resalta. Los enlaces dados de baja muestran el botón deshabilitado.
+    """
     if not rows:
-        return empty_state("No hay enlaces que cumplan los criterios.")
-    body = []
+        empty = widgets.HTML(value=empty_state("No hay enlaces que cumplan los criterios."))
+        return widgets.GridBox([empty], layout=widgets.Layout(grid_template_columns="auto"))
+    children: list[widgets.Widget] = [widgets.HTML(value="")]
+    children += [widgets.HTML(value=f"<strong>{_esc(h)}</strong>") for h in _HEADERS_LINKS]
     for link in rows:
-        aviso = "cartera inactiva" if link["wallet_inactive"] else "—"
-        if not link["is_active"]:
-            aviso = "dado de baja"
-        body.append(
-            _row(
-                [
-                    link["id"],
-                    link["link_date"].isoformat(),
-                    "P2P" if link["link_kind"] == "p2p" else "propia",
-                    link["counterparty_alias"] or "—",
-                    _num(link["eur_in"]),
-                    _num(link["eur_out"]),
-                    _num(link["fee_eur"]),
-                    _num(link["profit_eur"]),
-                    link["status"],
-                    aviso,
-                ]
-            )
+        is_selected = link["id"] == selected
+        style = f"background: {PALETTE['selected_bg']};" if is_selected else ""
+        button = widgets.Button(
+            description="Seleccionado" if is_selected else "Seleccionar",
+            disabled=not link["is_active"],
+            style=button_style("selected" if is_selected else "neutral"),
         )
-    return table_html(_HEADERS_LINKS, body)
+        if on_select is not None and link["is_active"]:
+            button.on_click(lambda _b, lid=link["id"]: on_select(lid))
+        children.append(button)
+        values = [
+            link["id"],
+            link["link_date"].isoformat(),
+            "P2P" if link["link_kind"] == "p2p" else "propia",
+            link["counterparty_alias"] or "—",
+            _num(link["eur_in"]),
+            _num(link["eur_out"]),
+            _fee_pct(link["profit_eur"], link["eur_out"]),
+            _num(link["profit_eur"]),
+            _link_status(link),
+        ]
+        children += [
+            widgets.HTML(value=f'<div style="padding: 6px 8px; {style}">{_esc(v)}</div>')
+            for v in values
+        ]
+    return widgets.GridBox(
+        children,
+        layout=widgets.Layout(grid_template_columns=_LINKS_COLUMNS, grid_gap="0 8px"),
+    )
 
 
 def render_periods(period: str, result: dict[str, Any]) -> str:
@@ -292,10 +336,9 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     btn_apply = widgets.Button(
         description="Aplicar filtros", icon="filter", style=button_style("primary")
     )
-    links_view = widgets.HTML(value="")
+    links_view = widgets.VBox()
     periods_view = widgets.HTML(value="")
     detail_view = widgets.HTML(value="")
-    link_select = widgets.Dropdown(options=[], description="Enlace")
     confirm_cancel = widgets.Checkbox(value=False, description="Confirmo la baja")
     btn_cancel = widgets.Button(
         description="Dar de baja", icon="ban", style=button_style("deactivate")
@@ -328,7 +371,12 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     btn_new = widgets.Button(description="Nuevo", style=button_style("neutral"))
     form_view = widgets.HTML(value="")
 
-    state: dict[str, Any] = {"editing": None, "candidates": {"incoming": [], "outgoing": []}}
+    state: dict[str, Any] = {
+        "editing": None,
+        "candidates": {"incoming": [], "outgoing": []},
+        "rows": [],
+        "selected": None,
+    }
 
     def _candidate_options(side: str, extra: dict[str, Any] | None = None) -> list[tuple[str, Any]]:
         options = [
@@ -361,18 +409,22 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         )
         with _session() as session:
             rows = TransferLinkService(session, settings).list_links(flt)
-        links_view.value = render_links(rows)
-        selectable = [row for row in rows if row["is_active"]]
-        link_select.options = [
-            (
-                f"{row['id']} · {row['link_date'].isoformat()} · "
-                f"{row['counterparty_alias'] or 'propia'} · {row['status']}",
-                row["id"],
-            )
-            for row in selectable
-        ]
-        link_select.value = selectable[0]["id"] if selectable else None
-        _show_detail(link_select.value)
+        state["rows"] = rows
+        selectable = [row["id"] for row in rows if row["is_active"]]
+        if state["selected"] not in selectable:
+            state["selected"] = selectable[0] if selectable else None
+        _render_links()
+        _show_detail(state["selected"])
+
+    def _render_links() -> None:
+        grid = render_links(state["rows"], state["selected"], _select)
+        links_view.children = [grid]
+
+    def _select(link_id: int) -> None:
+        """Marca la fila, la resalta y actualiza el detalle; no realiza ninguna acción."""
+        state["selected"] = link_id
+        _render_links()
+        _show_detail(link_id)
 
     def _show_detail(link_id: int | None) -> None:
         if link_id is None:
@@ -491,7 +543,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         _refresh_all()
 
     def _on_edit(_button: widgets.Button) -> None:
-        link_id = link_select.value
+        link_id = state["selected"]
         if link_id is None:
             action_view.value = status_banner("Seleccione un enlace para corregir.", "warning")
             return
@@ -524,7 +576,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         form_view.value = ""
 
     def _on_cancel(_button: widgets.Button) -> None:
-        link_id = link_select.value
+        link_id = state["selected"]
         if link_id is None:
             action_view.value = status_banner("Seleccione un enlace para dar de baja.", "warning")
             return
@@ -551,13 +603,10 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             _refresh_links()
             _refresh_periods()
         except Exception as exc:
-            links_view.value = render_error(exc, "aplicar los filtros")
+            links_view.children = [widgets.HTML(value=render_error(exc, "aplicar los filtros"))]
 
     in_select.observe(_on_pick("incoming", in_amount), names="value")
     out_select.observe(_on_pick("outgoing", out_amount), names="value")
-    link_select.observe(
-        lambda c: _show_detail(c["new"]) if c["name"] == "value" else None, names="value"
-    )
     btn_apply.on_click(_on_apply)
     btn_edit.on_click(_on_edit)
     btn_cancel.on_click(_on_cancel)
@@ -565,7 +614,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     btn_new.on_click(_on_new)
 
     _refresh_all()
-    link_actions = widgets.HBox([link_select, btn_edit])
+    link_actions = widgets.HBox([btn_edit])
     cancel_row = widgets.HBox([confirm_cancel, btn_cancel])
     return widgets.VBox(
         [

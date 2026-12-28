@@ -16,10 +16,20 @@ from typing import Any
 
 import ipywidgets as widgets
 import pytest
-from link_helpers import bloquear_red  # noqa: F401 - fixture autouse
+from link_helpers import (  # noqa: F401 - fixtures autouse y tipos de prueba
+    banco,
+    bloquear_red,
+    cadena,
+    cartera,
+    enlace,
+    fijar_tipos,
+    pata,
+)
+from sqlalchemy.orm import Session
 
 from crypto_manager.config.settings import Settings
 from crypto_manager.operations.errors import DomainError
+from crypto_manager.operations.transfer_links import TransferLinkService
 from crypto_manager.ui import accounts_hub, show_accounts_hub
 from crypto_manager.ui.accounts_hub import (
     build_accounts_hub,
@@ -243,6 +253,18 @@ def test_render_balances_muestra_tipo_y_fecha_aplicados() -> None:
     assert "1.08" in html and "2026-06-10" in html and "frankfurter" in html
 
 
+def _textos_html(widget: widgets.Widget) -> str:
+    """Une el ``value`` de todos los ``widgets.HTML`` del árbol de una rejilla."""
+    partes: list[str] = []
+    pendientes: list[widgets.Widget] = [widget]
+    while pendientes:
+        actual = pendientes.pop(0)
+        if isinstance(actual, widgets.HTML):
+            partes.append(actual.value)
+        pendientes.extend(getattr(actual, "children", ()))
+    return "\n".join(partes)
+
+
 def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
     enlace = {
         "id": 7,
@@ -288,7 +310,7 @@ def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
         ],
     }
 
-    tabla = render_links([enlace])
+    tabla = _textos_html(render_links([enlace]))
     patas = render_link_legs(enlace)
 
     assert "7.41" in tabla and "ok" in tabla
@@ -298,7 +320,7 @@ def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
 
 
 def test_render_listado_vacio_y_periodos() -> None:
-    assert "No hay enlaces" in render_links([])
+    assert "No hay enlaces" in _textos_html(render_links([]))
     assert "Sin enlaces activos" in render_periods("day", {"buckets": [], "totals": {}})
 
     resultado = {
@@ -346,3 +368,248 @@ def test_importe_del_formulario_no_numerico_se_rechaza() -> None:
         accounts_hub._parse_decimal("NaN", "Importe")
     with pytest.raises(DomainError):
         accounts_hub._parse_date("2026-13-01", "Fecha")
+
+
+# ----- RF-19 a RF-21: comisión en porcentaje, estado unificado y selección por fila ----------
+
+JUNIO_10 = date(2026, 6, 10)
+
+
+def _enlace_listado(**cambios: Any) -> dict[str, Any]:
+    """Fila de ``TransferLinkService.list_links`` con los campos que lee el listado."""
+    fila: dict[str, Any] = {
+        "id": 1,
+        "link_date": JUNIO_10,
+        "link_kind": "p2p",
+        "counterparty_alias": "Ana",
+        "eur_in": Decimal("596.48"),
+        "eur_out": Decimal("600.00"),
+        "fee_eur": Decimal("0.00"),
+        "profit_eur": Decimal("-3.52"),
+        "status": "ok",
+        "is_active": True,
+        "wallet_inactive": False,
+        "legs": [],
+    }
+    fila.update(cambios)
+    return fila
+
+
+def test_fee_pct_es_tanto_efectivo_con_signo_y_redondeo_half_up() -> None:
+    """RF-19: beneficio ÷ salida × 100, dos decimales ROUND_HALF_UP; negativo en pérdida."""
+    assert accounts_hub._fee_pct(Decimal("-3.52"), Decimal("600.00")) == "-0.59"
+    assert accounts_hub._fee_pct(Decimal("7.41"), Decimal("92.59")) == "8.00"
+    assert accounts_hub._fee_pct(Decimal("2.345"), Decimal("100")) == "2.35"
+    assert accounts_hub._fee_pct(Decimal("0"), Decimal("100")) == "0.00"
+
+
+def test_fee_pct_pendiente_sin_beneficio_y_sin_valor_con_salida_cero() -> None:
+    """RF-19: beneficio o salida ausentes dan «pendiente»; salida cero, «sin valor»."""
+    assert accounts_hub._fee_pct(None, Decimal("100")) == "pendiente"
+    assert accounts_hub._fee_pct(Decimal("5"), None) == "pendiente"
+    assert accounts_hub._fee_pct(Decimal("5"), Decimal("0")) == "sin valor"
+
+
+def test_link_status_aplica_el_primero_que_corresponda() -> None:
+    """RF-20: dado de baja gana a cartera inactiva; luego pendiente u ok según el enlace."""
+    assert accounts_hub._link_status(
+        {"is_active": False, "wallet_inactive": True, "status": "ok"}
+    ) == ("dado de baja")
+    assert accounts_hub._link_status(
+        {"is_active": True, "wallet_inactive": True, "status": "pendiente"}
+    ) == ("cartera inactiva")
+    assert accounts_hub._link_status(
+        {"is_active": True, "wallet_inactive": False, "status": "pendiente"}
+    ) == ("pendiente")
+    assert accounts_hub._link_status(
+        {"is_active": True, "wallet_inactive": False, "status": "ok"}
+    ) == ("ok")
+
+
+def test_listado_muestra_comision_porcentaje_y_no_aviso_ni_comision_eur() -> None:
+    """RF-19 y RF-20: cabecera «Comisión %», sin «Aviso» ni «Comisión EUR»; el enlace 2 da -0.59."""
+    texto = _textos_html(render_links([_enlace_listado()]))
+
+    assert "Comisión %" in texto
+    assert "Comisión EUR" not in texto
+    assert "Aviso" not in texto
+    assert ">-0.59</div>" in texto
+    assert ">-3.52</div>" in texto
+
+
+def test_listado_estado_unificado_en_una_sola_celda() -> None:
+    """RF-20: la celda Estado muestra un solo valor: dado de baja, cartera inactiva, pendiente u ok."""
+    filas = [
+        _enlace_listado(id=1, is_active=False, wallet_inactive=True),
+        _enlace_listado(id=2, wallet_inactive=True),
+        _enlace_listado(id=3, status="pendiente", profit_eur=None),
+        _enlace_listado(id=4),
+    ]
+    texto = _textos_html(render_links(filas))
+
+    for estado in ("dado de baja", "cartera inactiva", "pendiente", "ok"):
+        assert f">{estado}</div>" in texto
+    assert texto.count(">dado de baja</div>") == 1
+    assert texto.count(">cartera inactiva</div>") == 1
+    assert ">pendiente</div>" in texto
+
+
+def test_detalle_explica_el_motivo_de_baja_y_de_cartera_inactiva() -> None:
+    """RF-20: el detalle da el motivo cuando el estado es «dado de baja» o «cartera inactiva»."""
+    baja = render_link_legs(_enlace_listado(is_active=False, wallet_inactive=True))
+    cartera_inactiva = render_link_legs(_enlace_listado(wallet_inactive=True))
+    activo = render_link_legs(_enlace_listado())
+
+    assert "no suma en los periodos" in baja
+    assert "una cartera de este enlace está inactiva" in cartera_inactiva
+    assert "no suma en los periodos" not in cartera_inactiva
+    assert "inactiva" not in activo
+
+
+def _boton_de_fila(grid: widgets.Widget, link_id: int) -> widgets.Button:
+    """Botón de la fila cuyo Id es ``link_id``: el hijo que sigue al botón es la celda Id."""
+    hijos = list(grid.children)
+    for i, widget in enumerate(hijos[:-1]):
+        if isinstance(widget, widgets.Button):
+            celda = hijos[i + 1]
+            if isinstance(celda, widgets.HTML) and celda.value.endswith(f">{link_id}</div>"):
+                return widget
+    raise AssertionError(f"No hay botón para el enlace {link_id}")
+
+
+def _rejilla(raiz: widgets.Widget) -> widgets.GridBox:
+    """Rejilla del listado: la primera ``GridBox`` del cuaderno con botones de selección."""
+    for widget in _recorrer(raiz):
+        if isinstance(widget, widgets.GridBox) and any(
+            isinstance(h, widgets.Button) for h in widget.children
+        ):
+            return widget
+    raise AssertionError("No hay rejilla de enlaces")
+
+
+def _boton(raiz: widgets.Widget, descripcion: str) -> widgets.Button:
+    for widget in _recorrer(raiz):
+        if isinstance(widget, widgets.Button) and widget.description == descripcion:
+            return widget
+    raise AssertionError(f"No se encontró botón {descripcion!r}")
+
+
+def _casilla(raiz: widgets.Widget, descripcion: str) -> widgets.Checkbox:
+    for widget in _recorrer(raiz):
+        if isinstance(widget, widgets.Checkbox) and widget.description == descripcion:
+            return widget
+    raise AssertionError(f"No se encontró casilla {descripcion!r}")
+
+
+def _dos_enlaces(session: Session, settings: Settings, instalar_tipos: Any) -> tuple[int, int]:
+    """Dos enlaces p2p de USDC en USDC_BASE, de 100 y 50 unidades, con tipo 1.08 el 10 de junio."""
+    instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
+    servicio = TransferLinkService(session, settings)
+    ids: list[int] = []
+    for importe in ("100.00", "50.00"):
+        entrada = banco(session, dia=JUNIO_10, importe=importe, direccion="incoming")
+        salida = cadena(
+            session,
+            cartera(session),
+            code="USDC_BASE",
+            dia=JUNIO_10,
+            importe=importe.removesuffix(".00"),
+            direccion="outgoing",
+        )
+        session.commit()
+        creado = servicio.create_link(
+            enlace(
+                entrada=pata("bank", entrada.id, importe),
+                salida=pata("chain", salida.id, importe.removesuffix(".00")),
+                alias=f"Contraparte {importe}",
+            )
+        )
+        ids.append(creado["id"])
+    session.commit()
+    return ids[0], ids[1]
+
+
+def test_seleccion_por_fila_resalta_y_actualiza_el_detalle(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-21: el botón de la fila la marca como seleccionada y el detalle cambia sin más acciones."""
+    primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+
+    assert not any(
+        isinstance(w, widgets.Dropdown) and w.description == "Detalle del enlace"
+        for w in _recorrer(viewer)
+    )
+    _boton_de_fila(_rejilla(viewer), segundo).click()
+
+    assert _boton_de_fila(_rejilla(viewer), segundo).description == "Seleccionado"
+    assert _boton_de_fila(_rejilla(viewer), primero).description == "Seleccionar"
+    assert "50 USDC_BASE" in _detalle(viewer)
+    assert "100 USDC_BASE" not in _detalle(viewer)
+
+    _boton_de_fila(_rejilla(viewer), primero).click()
+
+    assert "100 USDC_BASE" in _detalle(viewer)
+    assert "50 USDC_BASE" not in _detalle(viewer)
+
+
+def _detalle(raiz: widgets.Widget) -> str:
+    """Texto del panel de detalle: el ``widgets.HTML`` con la tabla de patas del enlace."""
+    for widget in _recorrer(raiz):
+        if isinstance(widget, widgets.HTML) and "Tipo o precio aplicado" in widget.value:
+            return widget.value
+    raise AssertionError("No hay detalle de patas")
+
+
+def test_boton_de_fila_dada_de_baja_esta_deshabilitado(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-21: un enlace dado de baja no tiene botón de selección activo."""
+    primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    TransferLinkService(session, settings).deactivate_link(
+        segundo, confirm=True, reason="Prueba de baja"
+    )
+    session.commit()
+    viewer = build_accounts_hub(settings)
+    _casilla(viewer, "Incluir dados de baja").value = True
+    _boton(viewer, "Aplicar filtros").click()
+
+    assert _boton_de_fila(_rejilla(viewer), segundo).disabled is True
+    assert _boton_de_fila(_rejilla(viewer), primero).disabled is False
+
+
+def test_seleccion_se_conserva_al_refrescar_si_sigue_activa(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-21: al refrescar, el enlace seleccionado que sigue activo se conserva."""
+    _primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    _boton_de_fila(_rejilla(viewer), segundo).click()
+
+    _boton(viewer, "Aplicar filtros").click()
+
+    assert _boton_de_fila(_rejilla(viewer), segundo).description == "Seleccionado"
+
+
+def test_corregir_y_dar_de_baja_actuan_sobre_el_seleccionado(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-21: «Corregir seleccionado» y «Dar de baja» usan el enlace marcado por fila."""
+    primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+
+    _boton_de_fila(_rejilla(viewer), primero).click()
+    _boton(viewer, "Corregir seleccionado").click()
+    assert any(
+        isinstance(w, widgets.HTML) and f"Corregir enlace {primero}" in w.value
+        for w in _recorrer(viewer)
+    )
+
+    _boton_de_fila(_rejilla(viewer), segundo).click()
+    _casilla(viewer, "Confirmo la baja").value = True
+    _boton(viewer, "Dar de baja").click()
+
+    session.expire_all()
+    servicio = TransferLinkService(session, settings)
+    assert servicio.get_link(segundo)["is_active"] is False
+    assert servicio.get_link(primero)["is_active"] is True
