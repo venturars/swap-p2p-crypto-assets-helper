@@ -53,7 +53,6 @@ _HEADERS_LINKS = [
     "Id",
     "Fecha",
     "Tipo",
-    "Contraparte",
     "Entrada EUR",
     "Salida EUR",
     "Comisión %",
@@ -77,6 +76,16 @@ _HEADERS_LEGS = [
 ]
 _CANCEL_LABEL = "Dar de baja"
 _CANCEL_ARMED_LABEL = "Confirmar baja · pulsa de nuevo"
+_ABORT_LABEL = "Cancelar"
+_HEADERS_SUMMARY = [
+    "Id",
+    "Fecha",
+    "Tipo",
+    "Contraparte",
+    "Comisión %",
+    "Beneficio EUR",
+    "Estado",
+]
 _HEADERS_BALANCES = ["Cuenta", "Unidades", "Valor EUR"]
 _HEADERS_PERIODS = [
     "Periodo",
@@ -249,6 +258,26 @@ def render_link_legs(link: dict[str, Any]) -> str:
     return f"{banner}{table_html(_HEADERS_LEGS, rows)}"
 
 
+def render_link_summary(link: dict[str, Any]) -> str:
+    """Resumen del enlace elegido: id, fecha, tipo, contraparte (solo P2P), comisión, beneficio y estado."""
+    is_p2p = link["link_kind"] == "p2p"
+    status = _link_status(link)
+    row = _row(
+        [
+            link["id"],
+            link["link_date"].isoformat(),
+            "P2P" if is_p2p else "propia",
+            (link["counterparty_alias"] or "—") if is_p2p else "—",
+            _fee_pct(link["profit_eur"], link["eur_out"]),
+            _num(link["profit_eur"]),
+            status,
+        ]
+    )
+    reason = _STATUS_REASON.get(status)
+    banner = status_banner(reason, "warning") if reason else ""
+    return f"{banner}{table_html(_HEADERS_SUMMARY, [row])}"
+
+
 def render_links(
     rows: list[dict[str, Any]],
     selected: int | None = None,
@@ -278,7 +307,6 @@ def render_links(
             link["id"],
             link["link_date"].isoformat(),
             "P2P" if link["link_kind"] == "p2p" else "propia",
-            link["counterparty_alias"] or "—",
             _num(link["eur_in"]),
             _num(link["eur_out"]),
             _fee_pct(link["profit_eur"], link["eur_out"]),
@@ -351,12 +379,22 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     )
     links_view = widgets.VBox()
     periods_view = widgets.HTML(value="")
+    link_summary_view = widgets.HTML(value="")
     detail_view = widgets.HTML(value="")
     btn_cancel = widgets.Button(
         description=_CANCEL_LABEL, icon="ban", style=button_style("deactivate")
     )
+    btn_abort = widgets.Button(
+        description=_ABORT_LABEL,
+        icon="times",
+        style=button_style("neutral"),
+        layout=widgets.Layout(display="none"),
+    )
     btn_edit = widgets.Button(
-        description="Corregir seleccionado", icon="edit", style=button_style("neutral")
+        description="Corregir seleccionado",
+        icon="edit",
+        style=button_style("neutral"),
+        layout=widgets.Layout(width="max-content"),
     )
     action_view = widgets.HTML(value="")
 
@@ -438,6 +476,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         """Quita el armado de la baja: el segundo clic vuelve a exigir el primero."""
         state["cancel_armed"] = False
         btn_cancel.description = _CANCEL_LABEL
+        btn_abort.layout.display = "none"
 
     def _select(link_id: int) -> None:
         """Marca la fila, la resalta y actualiza el detalle; no realiza ninguna acción."""
@@ -448,10 +487,12 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
 
     def _show_detail(link_id: int | None) -> None:
         if link_id is None:
-            detail_view.value = empty_state("Sin enlace seleccionado.")
+            link_summary_view.value = empty_state("Sin enlace seleccionado.")
+            detail_view.value = ""
             return
         with _session() as session:
             link = TransferLinkService(session, settings).get_link(link_id)
+        link_summary_view.value = render_link_summary(link)
         detail_view.value = render_link_legs(link)
 
     def _refresh_periods() -> None:
@@ -605,6 +646,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         if not state["cancel_armed"]:
             state["cancel_armed"] = True
             btn_cancel.description = _CANCEL_ARMED_LABEL
+            btn_abort.layout.display = ""
             return
         try:
             with _session() as session:
@@ -620,6 +662,10 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             "Enlace dado de baja; sus movimientos vuelven a ser candidatos.", "ok"
         )
         _refresh_all()
+
+    def _on_abort(_button: widgets.Button) -> None:
+        """Desarma la baja armada; no toca el enlace ni llama al servicio."""
+        _disarm()
 
     def _on_new(_button: widgets.Button) -> None:
         _clear_form()
@@ -637,11 +683,12 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     btn_apply.on_click(_on_apply)
     btn_edit.on_click(_on_edit)
     btn_cancel.on_click(_on_cancel)
+    btn_abort.on_click(_on_abort)
     btn_save.on_click(_on_save)
     btn_new.on_click(_on_new)
 
     _refresh_all()
-    link_actions = widgets.HBox([btn_edit])
+    link_actions = widgets.HBox([btn_cancel, btn_abort, btn_edit])
     return widgets.VBox(
         [
             style_tag(),
@@ -654,8 +701,8 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             links_view,
             widgets.HTML(value="<h4>Detalle del enlace</h4>"),
             link_actions,
+            link_summary_view,
             detail_view,
-            btn_cancel,
             action_view,
             widgets.HTML(value="<h4>Alta y corrección</h4>"),
             form_title,

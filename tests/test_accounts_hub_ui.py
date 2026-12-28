@@ -36,6 +36,7 @@ from crypto_manager.ui.accounts_hub import (
     render_balances,
     render_error,
     render_link_legs,
+    render_link_summary,
     render_links,
     render_periods,
 )
@@ -310,11 +311,17 @@ def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
         ],
     }
 
-    tabla = _textos_html(render_links([enlace]))
+    listado = _textos_html(render_links([enlace]))
+    resumen = render_link_summary(enlace)
     patas = render_link_legs(enlace)
 
-    assert "7.41" in tabla and "ok" in tabla
-    assert "&lt;script&gt;" in tabla and "<script>" not in tabla
+    # RF-30: el listado no muestra la contraparte.
+    assert "Contraparte" not in listado and "script" not in listado
+    assert "7.41" in listado and "ok" in listado
+    # RF-29: el resumen del enlace seleccionado muestra la contraparte escapada y el beneficio.
+    assert "Contraparte" in resumen
+    assert "&lt;script&gt;" in resumen and "<script>" not in resumen
+    assert "8.00" in resumen and "7.41" in resumen and "ok" in resumen
     assert "EUR/USD 1.08" in patas and "fecha efectiva 2026-06-10" in patas
     assert "frankfurter (ecb)" in patas
 
@@ -680,12 +687,33 @@ def test_patas_separan_origen_identificador_importe_y_activo() -> None:
     assert "100.00 EUR" not in patas and "100 USDC_BASE" not in patas
 
 
-def test_baja_no_tiene_casilla_ni_boton_de_cancelar(settings: Settings) -> None:
-    """RF-24: no hay casilla «Confirmo la baja» ni botón para cancelar el armado."""
-    raiz = build_accounts_hub(settings)
-    descripciones = [w.description for w in _recorrer(raiz) if hasattr(w, "description")]
+def test_baja_no_tiene_casilla_ni_boton_de_cancelar(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-24 y RF-27: no hay casilla «Confirmo la baja»; «Cancelar» aparece solo con la baja
+    armada, desarma sin dar de baja y vuelve a ocultarse."""
+    _primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    descripciones = [w.description for w in _recorrer(viewer) if hasattr(w, "description")]
 
-    assert not any("cancel" in d.lower() or "Confirmo" in d for d in descripciones)
+    assert not any("Confirmo" in d for d in descripciones)
+    assert not any(
+        isinstance(w, widgets.Checkbox) and "Confirmo" in w.description for w in _recorrer(viewer)
+    )
+    assert _boton(viewer, "Cancelar").layout.display == "none"
+
+    _boton_de_fila(_rejilla(viewer), segundo).click()
+    boton_baja = _boton(viewer, "Dar de baja")
+    boton_baja.click()
+    assert boton_baja.description == "Confirmar baja · pulsa de nuevo"
+    assert _boton(viewer, "Cancelar").layout.display == ""
+
+    _boton(viewer, "Cancelar").click()
+
+    assert boton_baja.description == "Dar de baja"
+    assert _boton(viewer, "Cancelar").layout.display == "none"
+    session.expire_all()
+    assert TransferLinkService(session, settings).get_link(segundo)["is_active"] is True
 
 
 def test_baja_primer_clic_no_da_de_baja_y_refrescar_desarma(
@@ -760,3 +788,85 @@ def test_baja_con_exito_deja_el_boton_en_dar_de_baja(
     assert boton_baja.description == "Dar de baja"
     session.expire_all()
     assert TransferLinkService(session, settings).get_link(segundo)["is_active"] is False
+
+
+# ----- RF-28 a RF-30: ancho de «Corregir», resumen del enlace seleccionado y listado ---------
+
+
+def test_corregir_seleccionado_tiene_ancho_max_content(settings: Settings) -> None:
+    """RF-28: «Corregir seleccionado» ocupa el ancho de su texto, sin recorte."""
+    viewer = build_accounts_hub(settings)
+
+    assert _boton(viewer, "Corregir seleccionado").layout.width == "max-content"
+
+
+def test_sin_enlace_seleccionado_muestra_el_resumen_vacio(
+    settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-29: sin enlace seleccionado, el resumen dice «Sin enlace seleccionado.»."""
+    instalar_tipos({})
+    viewer = build_accounts_hub(settings)
+
+    assert "Sin enlace seleccionado." in _html(viewer)
+
+
+def test_resumen_p2p_muestra_contraparte_comision_y_la_misma_que_el_listado() -> None:
+    """RF-29 y RF-30: el resumen de un P2P trae id, fecha, tipo, contraparte, comisión, beneficio
+    y estado; la comisión coincide con la del listado."""
+    enlace = _enlace_listado()
+
+    resumen = render_link_summary(enlace)
+    listado = _textos_html(render_links([enlace]))
+
+    assert (
+        "<th>Id</th><th>Fecha</th><th>Tipo</th><th>Contraparte</th>"
+        "<th>Comisión %</th><th>Beneficio EUR</th><th>Estado</th>"
+    ) in resumen
+    assert (
+        "<td>1</td><td>2026-06-10</td><td>P2P</td><td>Ana</td><td>-0.59</td><td>-3.52</td><td>ok</td>"
+        in resumen
+    )
+    assert ">-0.59</div>" in listado
+
+
+def test_resumen_propia_sin_contraparte_y_de_baja_con_motivo() -> None:
+    """RF-29: en una transferencia propia la contraparte es «—»; dado de baja, da el motivo."""
+    enlace = _enlace_listado(
+        link_kind="own_transfer",
+        counterparty_alias=None,
+        is_active=False,
+        wallet_inactive=True,
+    )
+
+    resumen = render_link_summary(enlace)
+
+    assert "<td>propia</td><td>—</td>" in resumen
+    assert "<td>dado de baja</td>" in resumen
+    assert "Dado de baja: no suma en los periodos." in resumen
+
+
+def test_resumen_va_entre_acciones_y_detalle_y_sigue_al_seleccionado(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-29: el resumen va entre la fila de acciones y la tabla de patas, y cambia con la selección."""
+    _primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    hijos = list(viewer.children)
+    indice = next(
+        i
+        for i, h in enumerate(hijos)
+        if isinstance(h, widgets.HBox)
+        and any(
+            isinstance(b, widgets.Button) and b.description == "Corregir seleccionado"
+            for b in h.children
+        )
+    )
+
+    assert "<th>Id</th>" in hijos[indice + 1].value
+    assert "Tipo o precio aplicado" in hijos[indice + 2].value
+
+    _boton_de_fila(_rejilla(viewer), segundo).click()
+
+    assert f"<td>{segundo}</td><td>2026-06-10</td><td>P2P</td><td>Contraparte 50.00</td>" in _html(
+        viewer
+    )
