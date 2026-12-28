@@ -86,7 +86,7 @@ _HEADERS_SUMMARY = [
     "Beneficio EUR",
     "Estado",
 ]
-_HEADERS_BALANCES = ["Cuenta", "Unidades", "Valor EUR"]
+_HEADERS_BALANCES = ["Cuenta", "Valor EUR"]
 _HEADERS_PERIODS = [
     "Periodo",
     "Recibido EUR",
@@ -164,11 +164,11 @@ def _wallet_cell(wallet: dict[str, Any]) -> str:
 def render_balances(summary: dict[str, Any]) -> str:
     """Saldos de banco, efectivo y una fila por cartera, con el tipo vigente y el aviso de incompletas."""
     rows = [
-        _row(["Banco EUR (último saldo AIS)", "", _num(summary["eur_bank"])]),
-        _row(["Efectivo EUR", "", _num(summary["eur_cash"])]),
+        _row(["Banco EUR (último saldo AIS)", _num(summary["eur_bank"])]),
+        _row(["Efectivo EUR", _num(summary["eur_cash"])]),
     ]
     for wallet in summary["wallets"]:
-        rows.append(_row([_wallet_cell(wallet), "", _num(wallet["eur_total"])]))
+        rows.append(_row([_wallet_cell(wallet), _num(wallet["eur_total"])]))
     table = table_html(_HEADERS_BALANCES, rows)
     fx = summary["fx"]
     if fx is None:

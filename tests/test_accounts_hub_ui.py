@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -252,6 +253,32 @@ def test_render_balances_muestra_tipo_y_fecha_aplicados() -> None:
     html = render_balances(resumen)
 
     assert "1.08" in html and "2026-06-10" in html and "frankfurter" in html
+
+
+def test_tabla_de_saldos_sin_unidades_y_filas_de_dos_celdas() -> None:
+    """RF-31: la tabla de saldos tiene «Cuenta» y «Valor EUR», sin «Unidades»; cada fila de banco,
+    efectivo y cartera tiene dos celdas, y el tipo, el total y el aviso de incompletas se conservan."""
+    resumen = _resumen_saldos(
+        [_fila_cartera("Ana", total="92.59"), _fila_cartera("Beto", pending=1, total="0.00")],
+        completo=False,
+    )
+
+    html = render_balances(resumen)
+
+    assert "<th>Cuenta</th><th>Valor EUR</th>" in html
+    assert "Unidades" not in html
+    filas = re.findall(r"<tr[^>]*>(.*?)</tr>", html)
+    cuerpo = [fila for fila in filas if "<td>" in fila]
+    assert len(cuerpo) == 4
+    for fila in cuerpo:
+        assert len(re.findall(r"<td>", fila)) == 2
+    assert "<td>Banco EUR (último saldo AIS)</td><td>100.00</td>" in html
+    assert "<td>Efectivo EUR</td><td>20.00</td>" in html
+    assert "<td>Wallet · Ana</td><td>92.59</td>" in html
+    assert "incompleta: 1 token sin valor EUR" in html
+    assert "Tipo EUR/USD 1.08 del 2026-06-10 · origen frankfurter" in html
+    assert "<strong>Total EUR:</strong> 212.59" in html
+    assert "Hay wallets con tokens sin valor EUR" in html
 
 
 def _textos_html(widget: widgets.Widget) -> str:
