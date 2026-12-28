@@ -20,6 +20,8 @@ El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab y abre esa r
 
 Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`.
 
+El cuaderno `accounts_hub` (`src/crypto_manager/ui/accounts_hub.ipynb`) muestra los saldos de banco, efectivo y cripto; da de alta, corrige y da de baja los enlaces entre movimientos, que unen la entrada y la salida de una misma transferencia, propia o con una contraparte por alias; y presenta el resultado de esos enlaces por día, semana ISO, mes y año. Cada pata se valora en EUR: el EUR vale por sí mismo, una stablecoin USD usa el tipo EUR/USD de la fecha (o un tipo manual si no hay), y otra cripto solo se valora con un precio USD manual. La comisión de cada enlace es fija en EUR o un porcentaje de la pata de salida.
+
 ## Configuración en `.env`
 
 | Variable                                                                               | Uso                                                                                                                                                                                |
@@ -42,6 +44,8 @@ uv run pytest                  # tests
 uv run alembic upgrade head    # aplicar migraciones
 uv run alembic check           # esquema igual a los modelos
 ```
+
+`uv run alembic check` compara el esquema con los modelos. Una base creada antes de los enlaces de transferencias necesita `uv run alembic upgrade head` antes de abrir el lanzador o los cuadernos; el procedimiento está en `docs/status.md`.
 
 ## Documentación
 

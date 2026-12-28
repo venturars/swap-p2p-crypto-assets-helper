@@ -108,12 +108,17 @@ class FrankfurterFxClient:
         base: str = "EUR",
         quote: str = "USD",
     ) -> dict[str, Any]:
-        """Devuelve tipo de referencia con fecha, fuente y proveedor, sin inventar valores."""
+        """Devuelve tipo de referencia con fecha, fuente y proveedor, sin inventar valores.
+
+        Sin fecha consulta primero la fuente; si no responde, devuelve la última fila cacheada
+        de esa fuente con su fecha efectiva (RF-13). Con fecha, la caché va primero.
+        """
         source = self.settings.fx_rate_source
         provider = self.settings.fx_rate_provider
-        cached = self._cached_rate(rate_date, base, quote, source)
-        if cached is not None:
-            return cached
+        if rate_date is not None or source == "manual":
+            cached = self._cached_rate(rate_date, base, quote, source)
+            if cached is not None:
+                return cached
         if source == "manual":
             raise ExternalError(
                 "Sin tipo de cambio manual en exchange_rates: introduce un tipo con su fecha "
@@ -131,6 +136,10 @@ class FrankfurterFxClient:
             rate = Decimal(str(payload["rate"]))
             resolved_date = date.fromisoformat(payload["date"])
         except (requests.RequestException, KeyError, ValueError) as exc:
+            if rate_date is None:
+                cached = self._cached_rate(None, base, quote, source)
+                if cached is not None:
+                    return cached
             raise ExternalError(
                 "No se pudo obtener el tipo de cambio de Frankfurter; "
                 "introduce un tipo manual con su fecha y fuente"

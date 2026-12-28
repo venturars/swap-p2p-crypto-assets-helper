@@ -577,3 +577,99 @@ class ImportBatch(Base):
     summary_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     bank_transactions: Mapped[list[BankTransaction]] = relationship(back_populates="import_batch")
+
+
+class TransferLink(Base):
+    """Enlace de dos patas: entrada y salida que describen una misma transferencia."""
+
+    __tablename__ = "transfer_links"
+    __table_args__ = (
+        Index("ix_transfer_links_link_date", "link_date"),
+        Index("ix_transfer_links_is_active", "is_active"),
+        CheckConstraint("link_kind IN ('own_transfer', 'p2p')", name="link_kind_valid"),
+        CheckConstraint("fee_mode IN ('fixed_eur', 'pct_outgoing')", name="fee_mode_valid"),
+        CheckConstraint("fee_value >= 0", name="fee_value_non_negative"),
+        CheckConstraint(
+            "fee_mode <> 'pct_outgoing' OR fee_value < 1",
+            name="fee_pct_range",
+        ),
+        CheckConstraint("fee_eur IS NULL OR fee_eur >= 0", name="fee_eur_non_negative"),
+        CheckConstraint(
+            "(link_kind = 'own_transfer' AND counterparty_id IS NULL)"
+            " OR (link_kind = 'p2p' AND counterparty_id IS NOT NULL)",
+            name="counterparty_by_kind",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    link_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    counterparty_id: Mapped[int | None] = mapped_column(
+        ForeignKey("counterparties.id"), nullable=True
+    )
+    link_date: Mapped[date] = mapped_column(Date, nullable=False)
+    fee_mode: Mapped[str] = mapped_column(String(16), default="fixed_eur", nullable=False)
+    fee_value: Mapped[Decimal] = mapped_column(Numeric(10, 6), default=Decimal("0"), nullable=False)
+    # EUR efectivo de la comisión; nulo mientras la pata de salida esté pendiente.
+    fee_eur: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    deactivated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    counterparty: Mapped[Counterparty | None] = relationship()
+    legs: Mapped[list[TransferLinkLeg]] = relationship(back_populates="link")
+
+
+class TransferLinkLeg(Base):
+    """Pata de un enlace: un movimiento de entrada o de salida con su importe enlazado."""
+
+    __tablename__ = "transfer_link_legs"
+    __table_args__ = (
+        UniqueConstraint("link_id", "side", name="uq_transfer_link_legs_link_side"),
+        CheckConstraint("side IN ('incoming', 'outgoing')", name="side_valid"),
+        CheckConstraint("valuation_status IN ('ok', 'pending')", name="valuation_status_valid"),
+        CheckConstraint(
+            "valuation_status = 'pending' OR eur_value IS NOT NULL",
+            name="ok_has_eur_value",
+        ),
+        CheckConstraint(
+            "CASE WHEN bank_transaction_id IS NULL THEN 0 ELSE 1 END"
+            " + CASE WHEN cash_movement_id IS NULL THEN 0 ELSE 1 END"
+            " + CASE WHEN blockchain_transaction_id IS NULL THEN 0 ELSE 1 END = 1",
+            name="one_source",
+        ),
+        CheckConstraint(
+            "fx_rate_eur_usd IS NULL OR fx_rate_eur_usd > 0",
+            name="fx_rate_positive",
+        ),
+        CheckConstraint("usd_price IS NULL OR usd_price > 0", name="usd_price_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    link_id: Mapped[int] = mapped_column(ForeignKey("transfer_links.id"), nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)
+    bank_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("bank_transactions.id"), nullable=True
+    )
+    cash_movement_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cash_movements.id"), nullable=True
+    )
+    blockchain_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("blockchain_transactions.id"), nullable=True
+    )
+    asset_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount_linked: Mapped[Decimal] = mapped_column(ExactDecimal(64), nullable=False)
+    valuation_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    eur_value: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
+    # Precio manual en USD por unidad, solo para cripto que no es stablecoin USD.
+    usd_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
+    fx_rate_eur_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
+    fx_rate_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fx_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    fx_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    link: Mapped[TransferLink] = relationship(back_populates="legs")
+    bank_transaction: Mapped[BankTransaction | None] = relationship()
+    cash_movement: Mapped[CashMovement | None] = relationship()
+    blockchain_transaction: Mapped[BlockchainTransaction | None] = relationship()

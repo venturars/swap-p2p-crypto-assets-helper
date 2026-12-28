@@ -1,4 +1,4 @@
-"""Esquema de 17 tablas, tipos Decimal/UTC y contratos de integridad."""
+"""Esquema de 23 tablas, tipos Decimal/UTC y contratos de integridad."""
 
 from __future__ import annotations
 
@@ -50,6 +50,8 @@ EXPECTED_TABLES = {
     "audit_log",
     "exchange_rates",
     "import_batches",
+    "transfer_links",
+    "transfer_link_legs",
 }
 
 ABSTRACT_METHODS = {
@@ -63,10 +65,10 @@ ABSTRACT_METHODS = {
 }
 
 
-def test_metadatos_tienen_21_tablas_con_fk_indices_y_unicidades() -> None:
+def test_metadatos_tienen_23_tablas_con_fk_indices_y_unicidades() -> None:
     tables = Base.metadata.tables
     assert set(tables) == EXPECTED_TABLES
-    assert len(tables) == 21
+    assert len(tables) == 23
 
     foreign_keys = [
         fk for table in tables.values() for col in table.columns for fk in col.foreign_keys
