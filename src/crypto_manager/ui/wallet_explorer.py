@@ -29,12 +29,17 @@ from crypto_manager.operations.wallets import WalletRegistryService
 from crypto_manager.ui.clipboard import copy_text
 from crypto_manager.ui.theme import (
     CELL_LAYOUT,
+    FILTER_FIELD_CLASS,
+    FILTER_GROUP_CLASS,
+    FILTER_ROW_CLASS,
     JOIN_ACTIVE_CLASS,
     JOIN_CLASS,
     JOIN_ITEM_CLASS,
     LINK_CLASS,
+    ROW_SELECTED_CLASS,
     button_style,
     empty_state,
+    field_style,
     header,
     section_card,
     status_banner,
@@ -56,6 +61,8 @@ _PERIOD_OPTIONS = [("Día", "day"), ("Semana", "week"), ("Mes", "month"), ("Año
 PAGE_SIZE = 10
 # Números de página visibles a la vez en la paginación; el resto se alcanza con «« y »».
 _PAGE_WINDOW = 5
+# Campos de filtro: ancho común para que las filas alineen; la etiqueta fija ``field_style()``.
+_FILTER_FIELD_LAYOUT = widgets.Layout(width="300px")
 
 
 def _esc(value: Any) -> str:
@@ -289,15 +296,21 @@ def _clickable_value(texto: str, disabled: bool, on_click: Callable[[], None]) -
 def _transaction_widgets(
     rows: list[dict[str, Any]],
     copy_counterparty: Callable[[dict[str, Any]], None],
+    selected: int | None,
+    on_select: Callable[[int], None],
 ) -> list[widgets.Widget]:
-    """Filas de la página: la Contraparte es un valor clicable que copia la dirección completa.
+    """Filas de la página: cada una lleva su control de selección y resalta la elegida.
 
-    El Hash conserva su enlace al scanner; la copia del hash se hace desde el detalle.
+    Al pulsar el control, la fila se marca con el resaltado del tema y se actualiza el detalle;
+    seleccionar no copia ni abre nada. La Contraparte sigue siendo un valor clicable que copia
+    la dirección completa y el Hash conserva su enlace al scanner.
     """
     if not rows:
         return [widgets.HTML(value=empty_state("No hay transacciones que cumplan los criterios."))]
     fila_layout = widgets.Layout(width="100%", align_items="center")
-    head = widgets.HBox([_cell_html(_esc(h)) for h in _LIST_HEADERS], layout=fila_layout)
+    # La primera celda de la cabecera queda vacía: ahí va el control de selección de cada fila.
+    head_cells = [_cell_html(""), *[_cell_html(_esc(h)) for h in _LIST_HEADERS]]
+    head = widgets.HBox(head_cells, layout=fila_layout)
     head.add_class("cm-row")
     head.add_class("cm-row-head")
     head.add_class("cm-list-head")
@@ -312,8 +325,19 @@ def _transaction_widgets(
         cells = [_cell_html(c) for c in _transaction_cells(row)]
         # La celda de Contraparte se sustituye por el valor clicable.
         cells[_LIST_HEADERS.index("Contraparte")] = _cell_widget(contraparte)
-        fila = widgets.HBox(cells, layout=fila_layout)
+        tx_id = row["id"]
+        is_selected = tx_id == selected
+        seleccion = widgets.Button(
+            description="Seleccionado" if is_selected else "Seleccionar",
+            tooltip="Ver el detalle de esta transacción",
+            style=button_style("selected" if is_selected else "neutral"),
+            layout=widgets.Layout(width="auto"),
+        )
+        seleccion.on_click(lambda _b, tid=tx_id: on_select(tid))
+        fila = widgets.HBox([_cell_widget(seleccion), *cells], layout=fila_layout)
         fila.add_class("cm-row")
+        if is_selected:
+            fila.add_class(ROW_SELECTED_CLASS)
         children.append(fila)
     return children
 
@@ -373,6 +397,16 @@ def _transaction_detail(
     caja = widgets.VBox([titulo, *lineas])
     caja.add_class("cm-card")
     return caja
+
+
+def _filter_row(*controls: widgets.Widget, campos: bool = True) -> widgets.HBox:
+    """Fila de filtros alineada; con ``campos`` marca cada control con la clase de campo del tema."""
+    if campos:
+        for control in controls:
+            control.add_class(FILTER_FIELD_CLASS)
+    fila = widgets.HBox(list(controls))
+    fila.add_class(FILTER_ROW_CLASS)
+    return fila
 
 
 def render_volume(rows: list[dict[str, Any]]) -> str:
@@ -452,13 +486,6 @@ def _wallet_label(wallet: dict[str, Any]) -> str:
     name = wallet["alias"] or "Sin alias"
     networks = ", ".join(wallet["networks"]) or "sin redes"
     return f"{name} · {networks} · {_abbrev(wallet['display_address'])}"
-
-
-def _tx_label(row: dict[str, Any]) -> str:
-    return (
-        f"{_when(row['occurred_at'])} · {row['network']} · {row['asset']} · "
-        f"{row['direction']} · {_num(row['amount'])}"
-    )
 
 
 def _parse_date(text: str, field: str) -> date | None:
@@ -558,37 +585,96 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     volume_pagination_box.add_class(JOIN_CLASS)
     volume_page_view = widgets.HTML(value="")
 
-    asset_filter = widgets.Dropdown(options=[("Todas las monedas", None)], description="Moneda")
-    network_filter = widgets.Dropdown(options=[("Todas las redes", None)], description="Red")
+    # Filtros con la regla de campo del tema: altura, borde y radio comunes, etiqueta uniforme.
+    asset_filter = widgets.Dropdown(
+        options=[("Todas las monedas", None)],
+        description="Moneda",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    network_filter = widgets.Dropdown(
+        options=[("Todas las redes", None)],
+        description="Red",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
     direction_filter = widgets.Dropdown(
         options=[("Todas", None), ("Recibidas", "recibida"), ("Enviadas", "enviada")],
         description="Sentido",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
     )
-    address_text = widgets.Text(description="Dirección", placeholder="Completa o parcial")
-    hash_text = widgets.Text(description="Hash", placeholder="Hash de transacción")
-    amount_text = widgets.Text(description="Importe", placeholder="Importe exacto")
-    date_from_text = widgets.Text(description="Desde", placeholder="AAAA-MM-DD")
-    date_to_text = widgets.Text(description="Hasta", placeholder="AAAA-MM-DD")
-    sort_by = widgets.Dropdown(options=_SORT_OPTIONS, value="time", description="Ordenar")
+    address_text = widgets.Text(
+        description="Dirección",
+        placeholder="Completa o parcial",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    hash_text = widgets.Text(
+        description="Hash",
+        placeholder="Hash de transacción",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    amount_text = widgets.Text(
+        description="Importe",
+        placeholder="Importe exacto",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    date_from_text = widgets.Text(
+        description="Desde",
+        placeholder="AAAA-MM-DD",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    date_to_text = widgets.Text(
+        description="Hasta",
+        placeholder="AAAA-MM-DD",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    sort_by = widgets.Dropdown(
+        options=_SORT_OPTIONS,
+        value="time",
+        description="Ordenar",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
     sort_desc = widgets.Dropdown(
-        options=[("Descendente", True), ("Ascendente", False)], value=True, description="Orden"
+        options=[("Descendente", True), ("Ascendente", False)],
+        value=True,
+        description="Orden",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
     )
     apply_button = widgets.Button(
         description="Aplicar filtros", icon="filter", style=button_style("primary")
     )
     clear_button = widgets.Button(description="Limpiar", style=button_style("neutral"))
+    # Cinco filas agrupadas por función (RF-04): selección, texto, fechas, orden y acciones.
+    filters_box = widgets.VBox(
+        [
+            _filter_row(asset_filter, network_filter, direction_filter),
+            _filter_row(address_text, hash_text, amount_text),
+            _filter_row(date_from_text, date_to_text),
+            _filter_row(sort_by, sort_desc),
+            _filter_row(apply_button, clear_button, campos=False),
+        ]
+    )
+    filters_box.add_class(FILTER_GROUP_CLASS)
     filter_view = widgets.HTML(value="")
     pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="0 0 8px 0"))
     pagination_box.add_class(JOIN_CLASS)
     page_view = widgets.HTML(value="")
     list_box = widgets.VBox()
-    tx_select = widgets.Dropdown(options=[], description="Transacción")
     detail_view = widgets.VBox()
     tx_copy_view = widgets.HTML(value="")
 
     state: dict[str, Any] = {
         "rows": [],
         "page": 0,
+        "selected": None,
         "volume_rows": [],
         "volume_page": 0,
         "summary": None,
@@ -645,24 +731,36 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         else:
             _render_volume_page()
 
-    def _render_page() -> None:
-        """Pinta la página actual de la lista; cada página muestra como máximo PAGE_SIZE filas."""
+    def _refresh_list() -> None:
+        """Pinta la página actual con la fila elegida resaltada, su paginación y su detalle."""
         rows = state["rows"]
         pages = max(1, -(-len(rows) // PAGE_SIZE))
         state["page"] = min(max(state["page"], 0), pages - 1)
         start = state["page"] * PAGE_SIZE
         current = rows[start : start + PAGE_SIZE]
-        list_box.children = _transaction_widgets(current, _copy_counterparty)
+        if state["selected"] not in [r["id"] for r in current]:
+            # CB-01: sin selección válida en la página, manda la primera fila (RF-03).
+            state["selected"] = current[0]["id"] if current else None
+        list_box.children = _transaction_widgets(
+            current, _copy_counterparty, state["selected"], _select_tx
+        )
         page_view.value = (
             f"<p>Página {state['page'] + 1} de {pages} · {_esc(len(rows))} transacciones</p>"
             if rows
             else ""
         )
         pagination_box.children = _pagination_buttons(pages) if rows else []
-        tx_select.options = [(_tx_label(r), r["id"]) for r in current]
-        # El detalle toma la primera transacción de esta página, nunca una de otra página.
-        tx_select.value = current[0]["id"] if current else None
-        _show_detail(tx_select.value)
+        _show_detail(state["selected"])
+
+    def _render_page() -> None:
+        """Pinta la página cargada desde su primera fila, o sin selección si está vacía."""
+        state["selected"] = None
+        _refresh_list()
+
+    def _select_tx(tx_id: int) -> None:
+        """Marca la fila pulsada, la resalta y muestra su detalle; no copia ni abre nada (CB-02)."""
+        state["selected"] = tx_id
+        _refresh_list()
 
     def _copy_value(value: str | None, label: str) -> None:
         """Copia un valor completo; la confirmación muestra solo la forma abreviada."""
@@ -786,7 +884,7 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             page_view.value = ""
             volume_page_view.value = ""
             volume_pagination_box.children = []
-            tx_select.options = []
+            state["selected"] = None
             return
         summary_view.value = render_wallet_summary(summary)
         state["summary"] = summary
@@ -844,10 +942,6 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         sort_desc.value = True
         _apply_filters()
 
-    def _on_tx(change: dict[str, Any]) -> None:
-        if change["name"] == "value":
-            _show_detail(change["new"])
-
     def _refresh_fx() -> None:
         """Lista de movimientos sin tipo; la fecha del formulario es la primera de la lista.
 
@@ -904,7 +998,6 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     network_filter.observe(_on_filter_change, names="value")
     sort_by.observe(lambda _c: _apply_filters(), names="value")
     sort_desc.observe(lambda _c: _apply_filters(), names="value")
-    tx_select.observe(_on_tx, names="value")
     fx_save.on_click(_on_save_rate)
     sync_button.on_click(_on_sync)
     copy_button.on_click(_on_copy)
@@ -933,15 +1026,11 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             volume_pagination_box,
             volume_page_view,
             widgets.HTML(value="<h4>Transacciones</h4>"),
-            widgets.HBox([asset_filter, network_filter, direction_filter]),
-            widgets.HBox([address_text, hash_text, amount_text]),
-            widgets.HBox([date_from_text, date_to_text, sort_by, sort_desc]),
-            widgets.HBox([apply_button, clear_button]),
+            filters_box,
             filter_view,
             list_box,
             pagination_box,
             page_view,
-            tx_select,
             widgets.VBox(
                 [detail_view, tx_copy_view],
                 layout=widgets.Layout(margin="20px 0 0 0", padding="0 0 8px 0"),

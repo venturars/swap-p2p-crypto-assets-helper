@@ -52,6 +52,7 @@ CSS = f"""
   --cm-row-alt: {PALETTE["row_alt"]};
   --cm-deactivate-bg: {PALETTE["deactivate_bg"]};
   --cm-deactivate-border: {PALETTE["deactivate_border"]};
+  --cm-selected-bg: {PALETTE["selected_bg"]};
 }}
 .cm-root {{
   font-family: {_SANS_FAMILY};
@@ -137,7 +138,7 @@ CSS = f"""
   overflow-wrap: anywhere;
 }}
 .cm-detail-amount {{
-  text-align: right;
+  text-align: left;
   font-family: {_MONO_FAMILY};
 }}
 .cm-table {{
@@ -276,6 +277,38 @@ CSS = f"""
   background: {PALETTE["selected_bg"]};
   color: {PALETTE["primary_text"]};
 }}
+.cm-filter-group {{
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--cm-background);
+  border: 1px solid var(--cm-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 0 0 8px 0;
+}}
+.cm-filter-row {{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}}
+.cm-filter-field {{
+  box-sizing: border-box;
+  min-height: 30px;
+}}
+.cm-filter-field input, .cm-filter-field select {{
+  box-sizing: border-box;
+  background: var(--cm-background);
+  border: 1px solid var(--cm-border);
+  border-radius: 6px;
+  color: var(--cm-text);
+  height: 30px;
+}}
+.cm-row-selected {{
+  background: var(--cm-selected-bg);
+}}
 """
 
 _BANNER_CLASSES = {"ok": "cm-banner-ok", "error": "cm-banner-error", "warning": "cm-banner-warning"}
@@ -309,6 +342,13 @@ JOIN_ACTIVE_CLASS = "cm-join-active"
 # Clases de los botones de alternancia: ``ToggleButton`` no admite fondo propio en su estilo.
 TOGGLE_CLASS = "cm-toggle"
 TOGGLE_ON_CLASS = "cm-toggle-on"
+# Grupos de filtros al estilo DaisyUI ``filter``: contenedor del grupo, fila alineada y campo
+# (``Dropdown`` o ``Text``) con altura, borde y radio comunes del tema.
+FILTER_GROUP_CLASS = "cm-filter-group"
+FILTER_ROW_CLASS = "cm-filter-row"
+FILTER_FIELD_CLASS = "cm-filter-field"
+# Fila de lista seleccionada: fondo de selección del tema, sin estilos sueltos del explorador.
+ROW_SELECTED_CLASS = "cm-row-selected"
 # El relleno de la tarjeta suma 16 px a cada lado: el campo deja ese margen para no desbordar.
 FIELD_WIDTH = "calc(100% - 32px)"
 FIELD_LAYOUT = widgets.Layout(width=FIELD_WIDTH, max_width=FIELD_WIDTH)
@@ -408,6 +448,9 @@ __all__ = [
     "CELL_LAYOUT",
     "CONFIRM_LAYOUT",
     "CSS",
+    "FILTER_FIELD_CLASS",
+    "FILTER_GROUP_CLASS",
+    "FILTER_ROW_CLASS",
     "FIELD_LAYOUT",
     "FIELD_WIDTH",
     "JOIN_ACTIVE_CLASS",
@@ -420,6 +463,7 @@ __all__ = [
     "TOGGLE_ON_CLASS",
     "TOGGLE_ROW_LAYOUT",
     "PALETTE",
+    "ROW_SELECTED_CLASS",
     "badge",
     "button_style",
     "empty_state",

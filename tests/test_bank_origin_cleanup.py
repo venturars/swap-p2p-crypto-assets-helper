@@ -300,7 +300,7 @@ def test_filtro_sin_proveedor_y_busqueda_sin_origen(settings: Settings, session:
 
 
 def test_ficha_en_cuadricula_sin_origen_ni_proveedor() -> None:
-    # Escenario 4, RF-05, RF-06 y RF-07: tarjeta con cuadrícula, importe a la derecha y sin origen.
+    # Escenario 4, RF-05, RF-06 y RF-07: tarjeta con cuadrícula, importe a la izquierda y sin origen.
     fila = _fila_completa()
     fila["counterparty_name"] = "<b>Ejemplo</b>"
     detail = render_transaction_detail(fila)
@@ -330,7 +330,7 @@ def test_ficha_en_cuadricula_sin_origen_ni_proveedor() -> None:
 
     bloque = re.search(r"\.cm-detail-amount \{[^}]*\}", CSS)
     assert bloque is not None
-    assert "text-align: right" in bloque.group(0)
+    assert "text-align: left" in bloque.group(0)
     assert "font-family" in bloque.group(0)
 
 

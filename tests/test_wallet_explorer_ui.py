@@ -39,7 +39,14 @@ from crypto_manager.models import (
 from crypto_manager.operations.errors import ExternalError
 from crypto_manager.operations.service import WalletService
 from crypto_manager.ui import clipboard, theme, wallet_explorer
-from crypto_manager.ui.theme import JOIN_CLASS, LINK_CLASS
+from crypto_manager.ui.theme import (
+    FILTER_FIELD_CLASS,
+    FILTER_GROUP_CLASS,
+    FILTER_ROW_CLASS,
+    JOIN_CLASS,
+    LINK_CLASS,
+    ROW_SELECTED_CLASS,
+)
 from crypto_manager.ui.wallet_explorer import (
     _transaction_detail,
     build_wallet_explorer,
@@ -273,8 +280,16 @@ def _texto_detalle(widget: widgets.VBox) -> str:
 
 
 def _lista(widget: widgets.VBox) -> widgets.VBox:
-    """Caja de filas de la lista: la única caja de la raíz antes del bloque de detalle."""
-    return next(c for c in list(widget.children)[:-1] if isinstance(c, widgets.VBox))
+    """Caja de filas de la lista: la primera caja de la raíz que no es el grupo de filtros.
+
+    Desde la selección desde la fila, la raíz también encabeza con `filters_box` (VBox con la
+    clase de grupo del tema): se excluye para no confundir sus filas de filtros con las de datos.
+    """
+    return next(
+        c
+        for c in list(widget.children)[:-1]
+        if isinstance(c, widgets.VBox) and FILTER_GROUP_CLASS not in c._dom_classes
+    )
 
 
 def _filas(widget: widgets.VBox) -> list[widgets.HBox]:
@@ -329,6 +344,33 @@ def _boton_fila(fila: widgets.HBox, descripcion: str) -> widgets.Button:
         for c in _descendientes(fila)
         if isinstance(c, widgets.Button) and c.description == descripcion
     )
+
+
+def _boton_seleccion(fila: widgets.HBox) -> widgets.Button:
+    """Control de selección de la fila: «Seleccionar», o «Seleccionado» si ya está elegida."""
+    return next(
+        c
+        for c in _descendientes(fila)
+        if isinstance(c, widgets.Button) and c.description in {"Seleccionar", "Seleccionado"}
+    )
+
+
+def _fila_por_hash(widget: widgets.VBox, tx_hash: str) -> widgets.HBox:
+    """Fila de la lista cuyo hash abreviado coincide con el pedido."""
+    corto = _abrev_de(tx_hash)
+    return next(f for f in _filas(widget) if corto in _texto_fila(f))
+
+
+def _seleccionar_fila(widget: widgets.VBox, tx_hash: str) -> None:
+    """Pulsa el control de selección de la fila de ese hash, como haría la persona."""
+    _boton_seleccion(_fila_por_hash(widget, tx_hash)).click()
+
+
+def _hash_de_fila(fila: widgets.HBox) -> str:
+    """URL del scanner que lleva la celda Hash de la fila."""
+    coincidencia = re.search(r'href="([^"]+)"', _texto_fila(fila))
+    assert coincidencia, "La fila enlaza su hash al scanner"
+    return coincidencia.group(1)
 
 
 def _texto_fila(fila: widgets.HBox) -> str:
@@ -521,7 +563,7 @@ def test_detalle_muestra_transaccion_completa(session: Session, settings: Settin
     session.close()
     widget = _abrir(settings)
 
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+    _seleccionar_fila(widget, ids["out_hash"])
 
     detalle = _texto_detalle(widget)
     assert ids["out_hash"] in detalle
@@ -536,10 +578,11 @@ def test_detalle_muestra_transaccion_completa(session: Session, settings: Settin
 def test_detalle_no_muestra_valoracion(session: Session, settings: Settings) -> None:
     """El detalle de la transacción no repite valoración: solo la cabecera de saldos."""
     ids = _datos(session)
+    hash_eth = session.get(BlockchainTransaction, ids["eth"]).tx_hash
     session.close()
     widget = _abrir(settings)
 
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["eth"]
+    _seleccionar_fila(widget, hash_eth)
 
     detalle = _texto_detalle(widget)
     assert "sin valor" not in detalle and "Valor en USD" not in detalle
@@ -552,12 +595,11 @@ def test_lista_muestra_direcciones_abreviadas_y_filtra_por_moneda(
     _datos(session)
     session.close()
     widget = _abrir(settings)
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 4
+    assert len(_filas(widget)) == 4
 
     _ctl(widget, widgets.Dropdown, "Moneda").value = "USDC_BASE"
     _ctl(widget, widgets.Button, "Aplicar filtros").click()
 
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 2
     lista = _texto_lista(widget)
     assert EXTERNAL not in lista and WALLET_B not in lista
     assert "0x9999…9999" in lista
@@ -571,13 +613,16 @@ def test_fecha_no_valida_no_cambia_la_lista(session: Session, settings: Settings
     widget = _abrir(settings)
     _ctl(widget, widgets.Dropdown, "Moneda").value = "USDC_BASE"
     _ctl(widget, widgets.Button, "Aplicar filtros").click()
-    antes = len(_ctl(widget, widgets.Dropdown, "Transacción").options)
+    filas_antes = len(_filas(widget))
+    detalle_antes = _texto_detalle(widget)
 
     _ctl(widget, widgets.Text, "Desde").value = "2026-13-01"
     _ctl(widget, widgets.Button, "Aplicar filtros").click()
 
     assert "Desde: fecha no válida" in _html_con(widget, "fecha no válida")
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == antes
+    assert len(_filas(widget)) == filas_antes, "CB-04: la lista queda como estaba"
+    assert _texto_detalle(widget) == detalle_antes, "CB-04: el detalle queda como estaba"
+    assert ROW_SELECTED_CLASS in _filas(widget)[0]._dom_classes, "CB-04: la selección no cambia"
 
 
 def test_limpiar_restaura_la_lista_completa(session: Session, settings: Settings) -> None:
@@ -587,11 +632,11 @@ def test_limpiar_restaura_la_lista_completa(session: Session, settings: Settings
     widget = _abrir(settings)
     _ctl(widget, widgets.Dropdown, "Moneda").value = "ETH_BASE"
     _ctl(widget, widgets.Button, "Aplicar filtros").click()
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 1
+    assert len(_filas(widget)) == 1
 
     _ctl(widget, widgets.Button, "Limpiar").click()
 
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 4
+    assert len(_filas(widget)) == 4
 
 
 def test_volumen_cambia_de_periodo(session: Session, settings: Settings) -> None:
@@ -875,7 +920,7 @@ def test_detalle_origen_destino_copian_valor_completo(
     copiados: list[str] = []
     monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
     widget = _abrir(settings)
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+    _seleccionar_fila(widget, ids["out_hash"])
 
     origen = _ctl(_detalle(widget), widgets.Button, WALLET_A)
     destino = _ctl(_detalle(widget), widgets.Button, WALLET_B)
@@ -897,7 +942,7 @@ def test_detalle_hash_conserva_scanner_y_copia_compacta(
     copiados: list[str] = []
     monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
     widget = _abrir(settings)
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+    _seleccionar_fila(widget, hash_salida)
 
     detalle = _texto_detalle(widget)
     assert f'href="https://basescan.org/tx/{hash_salida}"' in detalle
@@ -939,13 +984,17 @@ def test_lista_pagina_de_10_con_navegacion(session: Session, settings: Settings)
     widget = _abrir(settings)
 
     assert len(_filas(widget)) == 10
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 10
     assert "Página 1 de 2" in _textos(widget)
+    filas = _filas(widget)
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in filas) == 1, "Una sola fila resaltada"
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes
 
     _pagina(widget, "»").click()
 
-    assert len(_filas(widget)) == 6
+    filas = _filas(widget)
+    assert len(filas) == 6
     assert "Página 2 de 2" in _textos(widget)
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes, "RF-03: gana la primera fila de la página"
 
     _pagina(widget, "«").click()
 
@@ -1055,7 +1104,7 @@ def test_lista_sin_columnas_de_tipo_ni_sentido(session: Session, settings: Setti
 
     cabeceras = re.findall(r'<div class="cm-cell">(.*?)</div>', _cabecera_lista(widget))
 
-    assert cabeceras == ["Fecha", "Red", "Moneda", "Importe", "Contraparte", "Hash"]
+    assert cabeceras == ["", "Fecha", "Red", "Moneda", "Importe", "Contraparte", "Hash"]
     assert "Tipo" not in cabeceras and "Sentido" not in cabeceras
 
 
@@ -1064,7 +1113,7 @@ def test_detalle_queda_en_bloque_separado_de_la_lista(session: Session, settings
     ids = _datos(session)
     session.close()
     widget = _abrir(settings)
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+    _seleccionar_fila(widget, ids["out_hash"])
 
     bloque = _detalle(widget)
     espacio = str(bloque.layout.margin or "0").split()[0]
@@ -1105,7 +1154,7 @@ def test_hash_del_detalle_enlaza_sin_abrir_nada(
     monkeypatch.setattr(webbrowser, "open", lambda url, *_a, **_k: abiertos.append(url) or True)
     widget = _abrir(settings)
 
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["poly"]
+    _seleccionar_fila(widget, hash_polygon)
 
     detalle = _texto_detalle(widget)
     assert f'href="https://polygonscan.com/tx/{hash_polygon}"' in detalle
@@ -1142,21 +1191,28 @@ def test_contraparte_de_la_fila_confirma_forma_abreviada(
     session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Revisión 3: copiar la contraparte de la fila confirma solo la forma abreviada."""
-    _datos(session)
+    ids = _datos(session)
+    primera = session.scalars(
+        select(BlockchainTransaction)
+        .where(BlockchainTransaction.wallet_id == ids["a"])
+        .order_by(BlockchainTransaction.block_timestamp.desc())
+    ).first()
     session.close()
     copiados: list[str] = []
     monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
     widget = _abrir(settings)
-    primera = _ctl(widget, widgets.Dropdown, "Transacción").options[0][1]
-    contraparte = _contraparte_completa(session, primera)
-    boton = _boton_fila(_filas(widget)[0], _abrev_de(contraparte))
+    contraparte = _contraparte_completa(session, primera.id)
+    fila = _filas(widget)[0]
 
-    boton.click()
+    _boton_fila(fila, _abrev_de(contraparte)).click()
 
     assert copiados == [contraparte]
     confirmacion = _html_con(_detalle(widget), "Copiado (contraparte)")
     assert _abrev_de(contraparte) in confirmacion
     assert contraparte not in confirmacion
+    assert ROW_SELECTED_CLASS in _filas(widget)[0]._dom_classes, (
+        "CB-02: copiar no mueve la selección"
+    )
 
 
 def test_contraparte_vacia_no_ofrece_copia(session: Session, settings: Settings) -> None:
@@ -1179,21 +1235,29 @@ def test_contraparte_vacia_no_ofrece_copia(session: Session, settings: Settings)
     fila = _filas(widget)[0]
 
     assert _boton_fila(fila, "sin dirección").disabled is True
+    assert ROW_SELECTED_CLASS in fila._dom_classes, (
+        "CB-03: la fila sin contraparte viene seleccionada"
+    )
+    _boton_seleccion(fila).click()
+    assert "Detalle de la transacción" in _texto_detalle(widget)
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in _filas(widget)) == 1
     _sin_copias_retiradas(widget)
 
 
 def test_detalle_inicial_muestra_primera_transaccion(session: Session, settings: Settings) -> None:
-    """RF-04: al cargar, el detalle es la primera transacción de la lista sin seleccionar nada."""
+    """RF-03 y escenario 2: al cargar, la primera fila va resaltada y abierta sin pulsar nada."""
     _datos(session)
     session.close()
 
     widget = _abrir(settings)
 
-    selector = _ctl(widget, widgets.Dropdown, "Transacción")
-    assert selector.value == selector.options[0][1]
-    hash_primera = session.get(BlockchainTransaction, selector.value).tx_hash
+    filas = _filas(widget)
+    assert len(filas) == 4
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in filas) == 1, "Una sola fila resaltada"
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes
+    assert _boton_seleccion(filas[0]).description == "Seleccionado"
     detalle = _texto_detalle(widget)
-    assert hash_primera in detalle
+    assert _hash_de_fila(filas[0]) in detalle, "El detalle coincide con la fila resaltada"
     assert "Sin transacción" not in detalle
 
 
@@ -1208,7 +1272,9 @@ def test_lista_vacia_no_muestra_detalle(session: Session, settings: Settings) ->
 
     assert len(_filas(widget)) == 0
     assert "No hay transacciones" in _texto_lista(widget)
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 0
+    assert not [w for w in _descendientes(_lista(widget)) if isinstance(w, widgets.Button)], (
+        "Sin filas no hay controles de selección"
+    )
     assert "Sin transacción" in _html_con(_detalle(widget), "Sin transacción")
     transacciones = _descendientes_de(_desde_seccion(widget, "Transacciones"))
     assert not any(
@@ -1258,7 +1324,7 @@ def _es_cabecera_lista(widget: widgets.Widget) -> bool:
 
 
 def test_paginacion_va_debajo_de_las_filas(session: Session, settings: Settings) -> None:
-    """Revisión escenario 1: las 10 filas van antes de la paginación, el texto de página y el selector."""
+    """Revisión escenario 1: las filas van antes de la paginación y del texto de página."""
     _dieciseis_transacciones(session)
     session.close()
     widget = _abrir(settings)
@@ -1276,8 +1342,11 @@ def test_paginacion_va_debajo_de_las_filas(session: Session, settings: Settings)
         for i, c in enumerate(hijos[lista + 1 :], lista + 1)
         if isinstance(c, widgets.HTML) and "Página 1 de 2" in c.value
     )
-    selector = hijos.index(_ctl(widget, widgets.Dropdown, "Transacción"))
-    assert lista < paginacion < pagina < selector, "Orden: lista, paginación, página y selector"
+    assert lista < paginacion < pagina, "Orden: lista, paginación y página"
+    assert not any(
+        isinstance(w, widgets.Dropdown) and w.description == "Transacción"
+        for w in _descendientes(widget)
+    ), "RF-01: el desplegable «Transacción» queda retirado"
 
     _pagina(widget, "»").click()
 
@@ -1291,22 +1360,17 @@ def test_cabecera_de_lista_separada_de_los_filtros(session: Session, settings: S
     session.close()
     widget = _abrir(settings)
     hijos = list(widget.children)
-    filtros = hijos.index(
-        next(
-            c
-            for c in hijos
-            if isinstance(c, widgets.HBox)
-            and c.children
-            and any(
-                isinstance(x, widgets.Button) and x.description == "Aplicar filtros"
-                for x in c.children
-            )
-        )
+    grupo = next(
+        c for c in hijos if isinstance(c, widgets.VBox) and FILTER_GROUP_CLASS in c._dom_classes
     )
     lista = hijos.index(_lista(widget))
     cabecera = next(c for c in _lista(widget).children if _es_cabecera_lista(c))
 
-    assert filtros < lista, "Los filtros van antes de la lista"
+    assert hijos.index(grupo) < lista, "Los filtros forman un grupo de la raíz antes de la lista"
+    assert any(
+        isinstance(w, widgets.Button) and w.description == "Aplicar filtros"
+        for w in _descendientes(grupo)
+    ), "La acción de filtros vive dentro del grupo"
     assert "cm-list-head" in cabecera._dom_classes
     margen = int(re.search(r"margin-top:\s*(\d+)px", _regla_css(".cm-list-head")).group(1))
     assert margen >= 8, "Separación vertical visible entre filtros y cabecera"
@@ -1338,7 +1402,7 @@ def test_hash_del_detalle_va_acotado_con_enlace_completo(
     hash_salida = session.get(BlockchainTransaction, ids["out"]).tx_hash
     session.close()
     widget = _abrir(settings)
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+    _seleccionar_fila(widget, hash_salida)
 
     caja = next(
         c
@@ -1624,3 +1688,100 @@ def test_conciliacion_de_tipos_cierra_el_cuaderno(
         "Guardar tipo",
     ]
     assert isinstance(mensaje, widgets.HTML) and hijos[-1] is mensaje, "fx_message cierra la raíz"
+
+
+# Selección desde la fila y filtros agrupados (RF-01 a RF-05).
+
+
+def test_pulsar_fila_muestra_detalle_y_resalta(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 1 (RF-01, RF-02, CB-02): la fila pulsada resalta y actualiza el detalle."""
+    _datos(session)
+    session.close()
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
+    widget = _abrir(settings)
+    objetivo = _filas(widget)[2]
+    hash_objetivo = _hash_de_fila(objetivo)
+
+    _boton_seleccion(objetivo).click()
+
+    filas = _filas(widget)
+    assert hash_objetivo in _texto_detalle(widget)
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in filas) == 1
+    assert ROW_SELECTED_CLASS in filas[2]._dom_classes, "la fila elegida queda resaltada"
+    assert ROW_SELECTED_CLASS not in filas[0]._dom_classes, "la anterior pierde el resaltado"
+    assert _boton_seleccion(filas[2]).description == "Seleccionado"
+    assert _boton_seleccion(filas[0]).description == "Seleccionar"
+    assert copiados == [], "CB-02: seleccionar no copia ni abre nada"
+
+
+def test_filtro_deja_fuera_la_seleccion_y_gana_la_primera_fila(
+    session: Session, settings: Settings
+) -> None:
+    """CB-01 y RF-03: si el filtro deja fuera la fila elegida, manda la primera de la página."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    _boton_seleccion(_filas(widget)[1]).click()
+
+    _ctl(widget, widgets.Dropdown, "Moneda").value = "ETH_BASE"
+    _ctl(widget, widgets.Button, "Aplicar filtros").click()
+
+    filas = _filas(widget)
+    assert len(filas) == 1
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes
+    assert "ETH_BASE" in _texto_detalle(widget)
+
+
+def test_cambiar_de_pagina_selecciona_primera_fila(session: Session, settings: Settings) -> None:
+    """Escenario 3 (RF-03): al pasar de página, el detalle muestra la primera fila de la nueva."""
+    _dieciseis_transacciones(session)
+    session.close()
+    widget = _abrir(settings)
+
+    _pagina(widget, "»").click()
+
+    filas = _filas(widget)
+    assert _hash_de_fila(filas[0]) in _texto_detalle(widget)
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in filas) == 1
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes
+
+
+def test_filtros_agrupados_por_funcion(session: Session, settings: Settings) -> None:
+    """Escenario 5 (RF-04, RF-05): cinco filas por función con la clase de campo del tema."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    grupo = next(
+        c
+        for c in widget.children
+        if isinstance(c, widgets.VBox) and FILTER_GROUP_CLASS in c._dom_classes
+    )
+    filas = [c for c in grupo.children if isinstance(c, widgets.HBox)]
+    esperadas: list[set[str]] = [
+        {"Moneda", "Red", "Sentido"},
+        {"Dirección", "Hash", "Importe"},
+        {"Desde", "Hasta"},
+        {"Ordenar", "Orden"},
+        {"Aplicar filtros", "Limpiar"},
+    ]
+
+    assert len(filas) == len(esperadas)
+    for fila, descripciones in zip(filas, esperadas, strict=True):
+        assert FILTER_ROW_CLASS in fila._dom_classes, "cada grupo va en su fila alineada"
+        assert {getattr(c, "description", "") for c in fila.children} == descripciones
+    for fila in filas[:4]:
+        for campo in fila.children:
+            assert FILTER_FIELD_CLASS in campo._dom_classes, "los campos usan la clase del tema"
+            assert campo.style.description_width == "110px", "etiquetas de ancho uniforme"
+
+
+def test_filtros_usan_la_regla_de_campo_del_tema() -> None:
+    """Escenario 7 (RF-05): la regla del tema fija altura, borde y radio comunes a los campos."""
+    regla = _regla_css(".cm-filter-field input, .cm-filter-field select")
+    assert re.search(r"height:\s*\d+px", regla), "altura común declarada en el tema"
+    assert "border:" in regla and "border-radius:" in regla, "borde y radio comunes"
+    seleccion = _regla_css(f".{ROW_SELECTED_CLASS}")
+    assert "--cm-selected-bg" in seleccion, "el resaltado de fila sale del tema"
