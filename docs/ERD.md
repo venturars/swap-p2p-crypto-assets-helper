@@ -1,10 +1,10 @@
 # Modelo entidad-relación
 
-El esquema tiene 21 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py`, `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`) y `src/crypto_manager/migrations/versions/a9d3e6f1c825_network_token_catalog.py` (catálogo de redes y tokens, tras `f3a8c1d5e902`), y `src/crypto_manager/migrations/versions/e7c4b2a9d310_bank_transaction_documents.py` (`documents.bank_transaction_id`, tras `a9d3e6f1c825`) y `src/crypto_manager/migrations/versions/b1d9f4e6a720_bank_transactions_drop_origin.py` (retira de `bank_transactions` las columnas de origen, tras `e7c4b2a9d310`) y `src/crypto_manager/migrations/versions/c5a2e8d1f473_cash_movement_drop_receipt_notes.py` (retira de `cash_movements` `receipt_number` y `notes`, y limpia sus claves en `audit_log`, tras `b1d9f4e6a720`), que se aplican con `uv run alembic upgrade head`. SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+El esquema tiene 23 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py`, `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`) y `src/crypto_manager/migrations/versions/a9d3e6f1c825_network_token_catalog.py` (catálogo de redes y tokens, tras `f3a8c1d5e902`), y `src/crypto_manager/migrations/versions/e7c4b2a9d310_bank_transaction_documents.py` (`documents.bank_transaction_id`, tras `a9d3e6f1c825`) y `src/crypto_manager/migrations/versions/b1d9f4e6a720_bank_transactions_drop_origin.py` (retira de `bank_transactions` las columnas de origen, tras `e7c4b2a9d310`) y `src/crypto_manager/migrations/versions/c5a2e8d1f473_cash_movement_drop_receipt_notes.py` (retira de `cash_movements` `receipt_number` y `notes`, y limpia sus claves en `audit_log`, tras `b1d9f4e6a720`) y `src/crypto_manager/migrations/versions/e2b7d4a9c318_transfer_links.py` (crea `transfer_links` y `transfer_link_legs`, tras `c5a2e8d1f473`), y `src/crypto_manager/migrations/versions/a4c9e1f7b230_transfer_link_cleanup.py` (limpieza de enlaces: añade `transfer_links.notes` y retira las columnas sin uso de `transfer_links` y `transfer_link_legs`, tras `e2b7d4a9c318`) y `src/crypto_manager/migrations/versions/d8f3a6c2e917_transfer_link_valuation_required.py` (retira `valuation_status` y hace obligatoria la valoración de los movimientos de enlace, tras `a4c9e1f7b230`), que se aplican con `uv run alembic upgrade head`. SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
 ## Diagrama Mermaid
 
-El diagrama refleja las 21 tablas tras las ocho migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `wallets`, `wallet_networks`, `wallet_tokens`, `blockchain_transactions` y `sync_history` tienen escritura desde el registro de carteras (`wallet_registry`) y la sincronización on-chain (Fase 2, implementada). `catalog_networks` y `catalog_tokens` tienen escritura desde el servicio de catálogo (`operations/catalog.py`), que usa el cuaderno `ui/catalog.ipynb`. `bank_accounts`, `counterparties`, `bank_transactions`, `import_batches` y la parte bancaria de `sync_history` se escriben desde la sincronización AIS (Fase 3, implementada). Las tablas `tax_lots`, `tax_events` y `exchange_rates` se poblarán en Fase 5; hoy forman parte del esquema sin escritura desde la aplicación.
+El diagrama refleja las 23 tablas tras las doce migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `transfer_links` y `transfer_link_legs` tienen escritura desde el servicio de enlaces (`operations/transfer_links.py`), que usa el cuaderno `ui/accounts_hub.ipynb`; un enlace guarda dos movimientos, uno de entrada y otro de salida, que apuntan cada uno a un único movimiento de origen bancario, de efectivo o on-chain. `wallets`, `wallet_networks`, `wallet_tokens`, `blockchain_transactions` y `sync_history` tienen escritura desde el registro de carteras (`wallet_registry`) y la sincronización on-chain (Fase 2, implementada). `catalog_networks` y `catalog_tokens` tienen escritura desde el servicio de catálogo (`operations/catalog.py`), que usa el cuaderno `ui/catalog.ipynb`. `bank_accounts`, `counterparties`, `bank_transactions`, `import_batches` y la parte bancaria de `sync_history` se escriben desde la sincronización AIS (Fase 3, implementada). `exchange_rates` se escribe desde la consulta a la fuente de tipos EUR/USD (con la fecha efectiva que devuelve) y desde la conciliación manual de `wallet_explorer` (fuente `manual`). Las tablas `tax_lots` y `tax_events` se poblarán en Fase 5.
 
 ```mermaid
 erDiagram
@@ -34,6 +34,10 @@ erDiagram
     BLOCKCHAIN_TRANSACTIONS ||--o{ TAX_EVENTS : "disposal_blockchain_tx_id"
     TAX_LOTS ||--o{ TAX_EVENTS : "acquisition_lot_id"
     CATALOG_NETWORKS ||--o{ CATALOG_TOKENS : "chain_id"
+    TRANSFER_LINKS ||--o{ TRANSFER_LINK_LEGS : "link_id"
+    BANK_TRANSACTIONS ||--o{ TRANSFER_LINK_LEGS : "bank_transaction_id"
+    CASH_MOVEMENTS ||--o{ TRANSFER_LINK_LEGS : "cash_movement_id"
+    BLOCKCHAIN_TRANSACTIONS ||--o{ TRANSFER_LINK_LEGS : "blockchain_transaction_id"
 
     ASSETS {
         int id PK
@@ -267,6 +271,29 @@ erDiagram
         bool activo
         string updated_at
         string created_at
+    }
+    TRANSFER_LINKS {
+        int id PK
+        date link_date
+        string notes
+        bool is_active
+        string deactivated_at
+        string updated_at
+        string created_at
+    }
+    TRANSFER_LINK_LEGS {
+        int id PK
+        int link_id FK
+        string side
+        int bank_transaction_id FK
+        int cash_movement_id FK
+        int blockchain_transaction_id FK
+        string asset_code
+        decimal eur_value
+        decimal fx_rate_eur_usd
+        date fx_rate_date
+        string fx_source
+        string fx_provider
     }
 ```
 
@@ -628,6 +655,7 @@ La sesión AIS de Enable Banking escribe además filas con `source_type` `bank`,
 
 - Única: `uq_rate_day_pair_source (rate_date, base_currency, quote_currency, source)`.
 - Check: `ck_exchange_rates_rate_positive`.
+- Fuentes: la configurada (`frankfurter` por defecto) y `manual`. Hay como mucho una fila `manual` por fecha; se guarda desde el apartado «Conciliación de tipos» del cuaderno de carteras, con cuatro decimales y `ROUND_HALF_UP`. Se usa cuando la fuente no responde o no tiene tipo, con la fecha igual o anterior, y sin red si `FX_RATE_SOURCE=manual`.
 
 ### 17. `import_batches`
 
@@ -689,6 +717,49 @@ Catálogo de contratos ERC-20 aceptados en una red del catálogo. Se siembra con
 - No tiene relación ORM con `tokens` ni con `wallet_tokens`: el catálogo es una tabla de referencia y las filas operativas guardan los mismos valores que antes. `symbol`, `decimals` y `asset_code` son editables; una baja lógica se revierte dando de alta de nuevo la misma fila, sin duplicar el par red-contrato.
 - La baja es lógica (`activo=false`), como en redes; un token dado de baja no admite altas de carteras ni sincronización.
 
+### 20. `transfer_links`
+
+Enlace entre una operación de entrada y una de salida que describen una misma transferencia. Lo escribe `TransferLinkService` (`src/crypto_manager/operations/transfer_links.py`) en una sola transacción, con su auditoría en `audit_log` (`entity_type` `transfer_link`). No tiene tipo, contraparte ni comisión.
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `link_date` | `Date` | `NOT NULL`, fecha local más tardía de los dos movimientos (Europe/Madrid) |
+| `notes` | `Text` | `NOT NULL`, `server_default=''`; texto local de hasta 500 caracteres, validado por el servicio: rechaza NIF, DNI, NIE e IBAN (`NOTA_NO_VALIDA`) |
+| `is_active` | `Boolean` | `NOT NULL`, `default=True` |
+| `deactivated_at` | `UTCDateTime` | nullable |
+| `updated_at` | `UTCDateTime` | `NOT NULL`, `onupdate=utcnow` |
+| `created_at` | `UTCDateTime` | `NOT NULL` |
+
+- Índices: `ix_transfer_links_link_date (link_date)` e `ix_transfer_links_is_active (is_active)`.
+- Sin CHECK propios. El beneficio de un enlace es entrada EUR menos salida EUR; no hay comisión que guardar.
+- La nota no entra en `audit_log` (el asiento guarda `notes_changed`) ni en exportaciones. Conservación: seis años desde la última fecha de los dos movimientos enlazados (`link_date`), con el mismo criterio prudencial que carteras y efectivo (CL-11), y bloqueo y purga previstos para la Fase 6.
+- La baja es lógica: `is_active=false` y `deactivated_at`. La fila no se borra; sus movimientos dejan de contar como enlazados.
+
+### 21. `transfer_link_legs`
+
+Cada enlace tiene dos movimientos: uno de entrada (`incoming`) y otro de salida (`outgoing`), completos y con su valoración en EUR. El importe se lee del movimiento de origen (banco, efectivo o cartera) y no se guarda en el enlace.
+
+| Columna | Tipo | Restricción |
+| --- | --- | --- |
+| `id` | `Integer` | PK |
+| `link_id` | `Integer` | `FK → transfer_links.id`, `NOT NULL` |
+| `side` | `String(8)` | `NOT NULL`, `IN ('incoming','outgoing')` |
+| `bank_transaction_id` | `Integer` | `FK → bank_transactions.id`, nullable |
+| `cash_movement_id` | `Integer` | `FK → cash_movements.id`, nullable |
+| `blockchain_transaction_id` | `Integer` | `FK → blockchain_transactions.id`, nullable |
+| `asset_code` | `String(32)` | `NOT NULL`; instantánea del activo del movimiento |
+| `eur_value` | `Numeric(20,2)` | `NOT NULL` |
+| `fx_rate_eur_usd` | `Numeric(20,10)` | `NOT NULL`, `> 0`; tipo EUR/USD redondeado a cuatro decimales (1 para EUR) |
+| `fx_rate_date` | `Date` | `NOT NULL`; fecha del tipo aplicado (fecha local del movimiento para EUR) |
+| `fx_source` | `String(32)` | `NOT NULL`: `eur`, `manual` o la fuente configurada |
+| `fx_provider` | `String(64)` | nullable; proveedor del tipo EUR/USD |
+
+- Única: `uq_transfer_link_legs_link_side (link_id, side)`: un enlace tiene como mucho un movimiento por sentido.
+- Checks: `ck_transfer_link_legs_side_valid`, `ck_transfer_link_legs_one_source` (exactamente una de las tres referencias informada) y `ck_transfer_link_legs_fx_rate_positive`.
+- Cada movimiento queda valorado al crear el enlace: el EUR vale por sí mismo con tipo 1 y `fx_source` `eur`; una stablecoin USD usa el tipo de su fecha (fuente configurada o manual). Sin tipo, la operación se rechaza con `SIN_TIPO_EUR` y no se guarda nada.
+- No hay estado pendiente: el enlace solo existe con sus dos movimientos valorados y queda dentro de los totales desde su alta.
+
 **Convenciones de tipo**
 
 - `UTCDateTime` (`src/crypto_manager/models/types.py`) es un `TypeDecorator` sobre `String(40)`: guarda ISO-8601 UTC con sufijo `Z` (`iso_utc`) y devuelve `datetime` aware en UTC.
@@ -701,12 +772,12 @@ Catálogo de contratos ERC-20 aceptados en una red del catálogo. Se siembra con
 
 ## Finalidad y conservación de datos personales (RGPD 5)
 
-Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema. Las carteras tienen bloqueo y purga por llamada explícita: la baja y la rectificación bloquean los datos hasta el 31 de diciembre del sexto año natural posterior al año del evento, y después la purga los destruye. Los movimientos de efectivo y sus asientos de `audit_log` tienen el mismo criterio de seis años desde cada evento, como criterio prudencial. El resto de tablas no tiene plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a la política de conservación).
+Esta tabla declara la finalidad de cada campo con datos personales o identificables y la conservación vigente. Documenta el diseño del esquema. Las carteras tienen bloqueo y purga por llamada explícita: la baja y la rectificación bloquean los datos hasta el 31 de diciembre del sexto año natural posterior al año del evento, y después la purga los destruye. Los movimientos de efectivo y sus asientos de `audit_log` tienen el mismo criterio de seis años desde cada evento, como criterio prudencial. Los enlaces de transferencia y su nota tienen plazo prudencial de seis años desde la última fecha de sus dos movimientos (CL-11), sin bloqueo hasta la Fase 6. El resto de tablas no tiene plazo configurado ni bloqueo RGPD (previstos para la Fase 6 y ligados a la política de conservación).
 
 | Tabla | Campos con datos personales o identificables | Finalidad | Conservación |
 | --- | --- | --- | --- |
 | `operations` | `counterparty_id`, `description`, `notes`, `tax_notes` | Registrar y corregir operaciones patrimoniales del titular y preparar información fiscal. | Permanece mientras exista la operación; el plazo fiscal se fijará en la Fase 6. |
-| `counterparties` | `name`, `reference`, `notes` | Identificar de forma mínima mediante un alias elegido por el titular. | Permanece mientras exista la operación vinculada; política confirmada de alias y sin NIF (`CounterpartyService` rechaza DNI/NIE). |
+| `counterparties` | `name`, `reference`, `notes` | Identificar de forma mínima mediante un alias elegido por el titular. | Permanece mientras exista la operación vinculada; política confirmada de alias y sin NIF (`CounterpartyService` rechaza DNI/NIE). Los enlaces ya no crean alias nuevos; los alias guardados antes no se tratan, sin manejo histórico porque no hay datos reales en desarrollo. |
 | `cash_movements` | `counterparty_reference`, `description` | Registrar entradas y salidas de efectivo en EUR y su justificación. | Criterio prudencial: se conservan seis años desde cada evento (alta o corrección), hasta el 31 de diciembre del sexto año natural posterior; después se bloquean y se destruyen por purga explícita, prevista para la Fase 6. El plazo fiscal se fijará en la Fase 6. |
 | `bank_transactions` | `counterparty_name`, `counterparty_iban_masked`, `description`, `reference`, `raw_payload` | Conservar el payload y la referencia original de los movimientos leídos de Revolut por AIS (Fase 3). | `raw_payload` se conserva sin sobrescritura; no hay borrado automático. |
 | `documents` | `original_filename`, `description`, `storage_path`, `sha256`, `bank_transaction_id` | Asociar justificantes a operaciones y a movimientos bancarios y verificar su integridad. | Fichero `0600` en `private_documents/`; baja solo con `confirm_delete=True` y asiento en `audit_log`. |
@@ -719,5 +790,7 @@ Esta tabla declara la finalidad de cada campo con datos personales o identificab
 | `import_batches` | `source_file`, `summary_json` | Registrar el origen, el resumen y el saldo EUR de cada lote bancario AIS (Fase 3). | Permanece como traza de lotes; sin borrado automático. |
 | `catalog_networks` | Nombre, explorador, fecha de inicio y URL del RPC de redes públicas; la URL puede incluir la clave de un nodo propio | Describir las redes que la aplicación reconoce, desde cuándo sincroniza y el extremo RPC que consulta. | Permanece como referencia; la baja es lógica (`activo=false`) y no borra filas. |
 | `catalog_tokens` | Sin datos personales: contratos ERC-20 públicos y su código de activo | Describir los contratos aceptados por red; no identifica a ninguna persona. | Permanece como referencia; la baja es lógica (`activo=false`) y no borra filas. |
+| `transfer_links` | `notes` (texto local sin NIF, DNI, NIE ni IBAN, validado por el servicio), `link_date` | Enlazar una entrada con una salida de una misma transferencia y calcular su resultado por periodo; la nota guarda el contexto. Combina en un único registro movimientos de banco, efectivo y carteras del titular, sin perfilado ni cesiones. | Seis años desde la última fecha de los dos movimientos enlazados (CL-11); carteras y efectivo tienen el mismo plazo, pero lo cuentan desde cada evento. El bloqueo y la purga explícita quedan previstos para la Fase 6 (CL-05, CL-10); la baja es lógica (`is_active=false`) y no borra filas. La nota no entra en `audit_log` ni en exportaciones. |
+| `transfer_link_legs` | Sin datos personales directos: referencias a movimientos de banco, efectivo o carteras, importes, tipos y precios | Registrar el importe enlazado de cada movimiento y su valoración en EUR, con el tipo o precio aplicado y su origen. | Igual que `transfer_links`: sin plazo ni bloqueo hasta la Fase 6; no hay borrado automático. |
 | `sync_history` | `error_summary`, `checkpoint`, `target` | Registrar el estado y los puntos de control de sincronizaciones de red (Fase 2), sin secretos. En las filas AIS, `checkpoint.session_id` es un identificador de sesión de solo lectura, no una credencial bancaria ni un secreto; por eso se conserva en local. | Permanece como traza de sincronización; sin borrado automático, salvo las filas `wallet:<id>:<chain_id>` de una cartera purgada. |
 | `blockchain_transactions` | `from_address`, `to_address`, `raw_payload` | Registrar transferencias ERC-20 de las carteras propias para la trazabilidad fiscal (Fase 2). | Permanece como traza on-chain local; los datos de contraparte no entran en exportaciones. Con la cartera bloqueada no se usa; la purga borra las de la cartera destruida. Antes de borrarlas, la purga anula las referencias fiscales a esas transacciones (`tax_lots.source_blockchain_tx_id` y `tax_events.disposal_blockchain_tx_id`, con `NULL`); las filas fiscales se conservan. |

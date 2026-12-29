@@ -35,7 +35,7 @@ from crypto_manager.ui.theme import CSS
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIA = "e7c4b2a9d310"
-HEAD = "c5a2e8d1f473"
+HEAD = "d8f3a6c2e917"
 RETIRADAS = {"provider", "provider_tx_id", "source_file", "source_format"}
 INDICE_RETIRADO = "uq_bank_transactions_account_provider_tx"
 PDF = b"%PDF-1.4\n%%EOF\n"

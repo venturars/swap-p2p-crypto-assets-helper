@@ -397,3 +397,35 @@ class TokenCreate(BaseModel):
     symbol: StrictStr
     decimals: StrictInt
     asset_code: StrictStr
+
+
+LinkSource = Literal["bank", "cash", "chain"]
+
+
+class LinkLegInput(BaseModel):
+    """Movimiento de un enlace: referencia al movimiento completo de origen, sin importe propio."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_kind: LinkSource
+    source_id: StrictInt
+
+
+class TransferLinkCreate(BaseModel):
+    """Alta o corrección de un enlace: entrada y salida completos y una nota opcional."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    incoming: LinkLegInput
+    outgoing: LinkLegInput
+    notes: str | None = None
+
+
+class TransferLinkFilter(BaseModel):
+    """Criterios opcionales del listado de enlaces; sin criterios, todos los activos."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    date_from: date | None = None
+    date_to: date | None = None
+    include_inactive: bool = False

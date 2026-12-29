@@ -19,7 +19,7 @@ from crypto_manager.config.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIA = "b1d9f4e6a720"
-HEAD = "c5a2e8d1f473"
+HEAD = "d8f3a6c2e917"
 RETIRADAS = {"receipt_number", "notes"}
 
 

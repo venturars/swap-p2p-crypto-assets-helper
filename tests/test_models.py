@@ -1,8 +1,8 @@
-"""Esquema de 17 tablas, tipos Decimal/UTC y contratos de integridad."""
+"""Esquema de 23 tablas, tipos Decimal/UTC y contratos de integridad."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -20,6 +20,8 @@ from crypto_manager.models import (
     CashMovement,
     Operation,
     Token,
+    TransferLink,
+    TransferLinkLeg,
     UTCDateTime,
     Wallet,
     to_madrid,
@@ -50,6 +52,8 @@ EXPECTED_TABLES = {
     "audit_log",
     "exchange_rates",
     "import_batches",
+    "transfer_links",
+    "transfer_link_legs",
 }
 
 ABSTRACT_METHODS = {
@@ -63,10 +67,10 @@ ABSTRACT_METHODS = {
 }
 
 
-def test_metadatos_tienen_21_tablas_con_fk_indices_y_unicidades() -> None:
+def test_metadatos_tienen_23_tablas_con_fk_indices_y_unicidades() -> None:
     tables = Base.metadata.tables
     assert set(tables) == EXPECTED_TABLES
-    assert len(tables) == 21
+    assert len(tables) == 23
 
     foreign_keys = [
         fk for table in tables.values() for col in table.columns for fk in col.foreign_keys
@@ -266,3 +270,57 @@ def test_bank_provider_expone_7_metodos_abstractos() -> None:
     assert BankProvider.__abstractmethods__ == ABSTRACT_METHODS
     with pytest.raises(TypeError):
         BankProvider()  # type: ignore[abstract]
+
+
+def _leg_valorado(session: Session, **cambios: object) -> TransferLinkLeg:
+    """Enlace con un movimiento de efectivo en EUR valorado; ``cambios`` sustituye campos."""
+    enlace = TransferLink(link_date=date(2026, 3, 1))
+    efectivo = CashMovement(
+        occurred_at=datetime(2026, 3, 1, tzinfo=UTC),
+        amount_eur=Decimal("100.00"),
+        direction="incoming",
+    )
+    session.add_all([enlace, efectivo])
+    session.flush()
+    datos: dict[str, object] = {
+        "link_id": enlace.id,
+        "side": "incoming",
+        "cash_movement_id": efectivo.id,
+        "asset_code": "EUR",
+        "eur_value": Decimal("100.00"),
+        "fx_rate_eur_usd": Decimal("1"),
+        "fx_rate_date": date(2026, 3, 1),
+        "fx_source": "eur",
+        "fx_provider": None,
+    }
+    datos.update(cambios)
+    return TransferLinkLeg(**datos)
+
+
+def test_transfer_link_leg_no_tiene_estado_de_valoracion() -> None:
+    columnas = set(TransferLinkLeg.__table__.columns.keys())
+
+    assert "valuation_status" not in columnas
+    assert {"eur_value", "fx_rate_eur_usd", "fx_rate_date", "fx_source"} <= columnas
+    nombres_check = {c.name for c in TransferLinkLeg.__table__.constraints}
+    assert "valuation_status_valid" not in nombres_check
+    assert "ok_has_eur_value" not in nombres_check
+
+
+def test_transfer_link_leg_acepta_movimiento_valorado_con_proveedor_nulo(
+    session: Session,
+) -> None:
+    session.add(_leg_valorado(session))
+    session.flush()
+
+    assert session.query(TransferLinkLeg).one().fx_provider is None
+    session.rollback()
+
+
+@pytest.mark.parametrize("columna", ["eur_value", "fx_rate_eur_usd", "fx_rate_date", "fx_source"])
+def test_transfer_link_leg_exige_los_campos_de_valoracion(session: Session, columna: str) -> None:
+    session.add(_leg_valorado(session, **{columna: None}))
+
+    with pytest.raises(IntegrityError):
+        session.flush()
+    session.rollback()
