@@ -255,8 +255,12 @@ def _html_con(widget: widgets.Widget, marca: str) -> str:
 
 
 def _detalle(widget: widgets.VBox) -> widgets.VBox:
-    """Bloque de detalle: el último hijo de la raíz, con su confirmación de copia."""
-    return widget.children[-1]
+    """Bloque de detalle: la última caja vertical de la raíz, con su confirmación de copia.
+
+    Desde RF-59 la raíz cierra con la conciliación de tipos, que no aporta ninguna caja
+    vertical: el detalle sigue siendo el último VBox de la raíz.
+    """
+    return next(c for c in reversed(widget.children) if isinstance(c, widgets.VBox))
 
 
 def _texto_detalle(widget: widgets.VBox) -> str:
@@ -1062,7 +1066,7 @@ def test_detalle_queda_en_bloque_separado_de_la_lista(session: Session, settings
     widget = _abrir(settings)
     _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
 
-    bloque = widget.children[-1]
+    bloque = _detalle(widget)
     espacio = str(bloque.layout.margin or "0").split()[0]
 
     assert isinstance(bloque, widgets.VBox)
@@ -1582,3 +1586,41 @@ def test_explorador_no_importa_modelos_blockchain_banking_ni_web3() -> None:
         for m in capas
     )
     assert "crypto_manager.operations.fx_conciliation" in capas
+
+
+# Revisión 16: «Conciliación de tipos» pasa al final del cuaderno (RF-59).
+
+
+def test_conciliacion_de_tipos_cierra_el_cuaderno(
+    session: Session, settings: Settings, fuente_caida: None
+) -> None:
+    """RF-59: el bloque de conciliación va tras «Transacciones» y su detalle, y nada lo sigue."""
+    _sin_tipo(session)
+    session.close()
+    widget = _abrir(settings)
+    hijos = list(widget.children)
+
+    def _indice_cabecera(titulo: str) -> int:
+        return next(
+            i
+            for i, c in enumerate(hijos)
+            if isinstance(c, widgets.HTML) and f"<h4>{titulo}</h4>" in c.value
+        )
+
+    transacciones = _indice_cabecera("Transacciones")
+    conciliacion = _indice_cabecera("Conciliación de tipos")
+    detalle = hijos.index(_detalle(widget))
+
+    assert transacciones < detalle < conciliacion, "la conciliación va tras el detalle"
+    assert conciliacion == len(hijos) - 5, "el bloque ocupa las últimas posiciones de la raíz"
+    cabecera, vista, aviso, formulario, mensaje = hijos[conciliacion:]
+    assert cabecera.value == "<h4>Conciliación de tipos</h4>"
+    assert "<th>Activo</th>" in vista.value, "fx_view es la tabla de movimientos sin tipo"
+    assert "La fuente de tipos no respondió" in aviso.value, "fx_warning va tras la tabla"
+    assert isinstance(formulario, widgets.HBox), "fecha, tipo y botón comparten fila"
+    assert [getattr(c, "description", None) for c in formulario.children] == [
+        "Fecha",
+        "EUR/USD",
+        "Guardar tipo",
+    ]
+    assert isinstance(mensaje, widgets.HTML) and hijos[-1] is mensaje, "fx_message cierra la raíz"
