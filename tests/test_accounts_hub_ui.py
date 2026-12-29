@@ -909,7 +909,7 @@ def _campos_del_formulario(raiz: widgets.Widget) -> set[str]:
 
 
 def test_formulario_solo_tiene_entrada_salida_y_nota(settings: Settings) -> None:
-    """RF-32 y RF-53: el alta tiene campos de texto de entrada y salida y el campo «Nota»; sin los
+    """RF-32 y RF-56: el alta tiene los combobox de entrada y salida y el campo «Nota»; sin los
     campos retirados (tipo, alias, comisión, fecha, importes, tipos manuales y motivo)."""
     viewer = build_accounts_hub(settings)
     campos = _campos_del_formulario(viewer)
@@ -943,14 +943,18 @@ def _fila_que_contiene(raiz: widgets.Widget, hijo: widgets.Widget) -> widgets.HB
 
 
 def test_entrada_y_salida_van_en_una_misma_fila_con_su_descripcion(settings: Settings) -> None:
-    """RF-51 y RF-53: «Entrada» y «Salida» son campos de texto de una misma fila, con su etiqueta
+    """RF-51 y RF-56: «Entrada» y «Salida» son dos combobox de una misma fila, con su etiqueta
     propia, placeholder de prefijos y sin encabezados separados."""
     viewer = build_accounts_hub(settings)
     entrada = next(
-        w for w in _recorrer(viewer) if isinstance(w, widgets.Text) and w.description == "Entrada"
+        w
+        for w in _recorrer(viewer)
+        if isinstance(w, widgets.Combobox) and w.description == "Entrada"
     )
     salida = next(
-        w for w in _recorrer(viewer) if isinstance(w, widgets.Text) and w.description == "Salida"
+        w
+        for w in _recorrer(viewer)
+        if isinstance(w, widgets.Combobox) and w.description == "Salida"
     )
 
     fila = _fila_que_contiene(viewer, entrada)
@@ -985,10 +989,12 @@ def test_nota_guardar_y_nuevo_van_en_la_misma_fila(settings: Settings) -> None:
 
 
 def test_entrada_salida_y_nota_no_comparten_fila_con_otros_elementos(settings: Settings) -> None:
-    """RF-51 y RF-52: la fila de entrada y salida no contiene la nota ni los botones."""
+    """RF-51 y RF-56: la fila de entrada y salida no contiene la nota ni los botones."""
     viewer = build_accounts_hub(settings)
     entrada = next(
-        w for w in _recorrer(viewer) if isinstance(w, widgets.Text) and w.description == "Entrada"
+        w
+        for w in _recorrer(viewer)
+        if isinstance(w, widgets.Combobox) and w.description == "Entrada"
     )
     fila = _fila_que_contiene(viewer, entrada)
 
@@ -1167,15 +1173,26 @@ def test_fallo_de_periodos_no_detiene_saldos_ni_enlaces(
     assert "Total EUR:" in texto
 
 
-# ----- RF-53 a RF-55 y CB-01 a CB-05: campos de id, recomendados y coincidencias --------------
-
-JUNIO_10 = date(2026, 6, 10)
+# ----- RF-56 a RF-58 y CB-06 a CB-10: combobox de candidatos, opciones y guardado -------------
 
 
 def _campo(raiz: widgets.Widget, descripcion: str) -> widgets.Text:
     return next(
         w for w in _recorrer(raiz) if isinstance(w, widgets.Text) and w.description == descripcion
     )
+
+
+def _combobox(raiz: widgets.Widget, descripcion: str) -> widgets.Combobox:
+    return next(
+        w
+        for w in _recorrer(raiz)
+        if isinstance(w, widgets.Combobox) and w.description == descripcion
+    )
+
+
+def _ids(opciones: tuple[str, ...]) -> list[str]:
+    """Id exacto de cada opción: el texto anterior al primer separador."""
+    return [opcion.split(" · ", 1)[0] for opcion in opciones]
 
 
 def _aviso(raiz: widgets.Widget, clase: str) -> str:
@@ -1186,22 +1203,18 @@ def _aviso(raiz: widgets.Widget, clase: str) -> str:
     )
 
 
-def _listas_de_candidatos(raiz: widgets.Widget, titulo: str) -> dict[str, list[widgets.Button]]:
-    """Botones de elección de cada lista («Recomendados» o «Coincidencias»), por lado."""
-    listas: dict[str, list[widgets.Button]] = {}
-    for widget in _recorrer(raiz):
-        if isinstance(widget, widgets.VBox) and any(
-            isinstance(h, widgets.HTML) and h.value.startswith(f"<h5>{titulo} · ")
-            for h in widget.children
-        ):
-            encabezado = next(h.value for h in widget.children if isinstance(h, widgets.HTML))
-            lado = encabezado.split("· ", 1)[1].removesuffix("</h5>")
-            listas[lado] = [b for b in _recorrer(widget) if isinstance(b, widgets.Button)]
-    return listas
+def _sin_aviso_de_formulario(raiz: widgets.Widget) -> None:
+    """Escribir no dispara avisos: ni error de guardado, ni coincidencias, ni resolución previa."""
+    texto = _html(raiz)
+    assert "Error al guardar el enlace" not in texto
+    assert "coincide con varios movimientos" not in texto
+    assert "escriba un id válido" not in texto
+    assert "Recomendados" not in texto and "Coincidencias" not in texto
 
 
-def _elegir(lista: list[widgets.Button], ident: str) -> None:
-    next(b for b in lista if b.description == ident).click()
+def _etiqueta_para(field: widgets.Combobox, ident: str) -> str:
+    """Opción del desplegable cuyo id exacto es ``ident``."""
+    return next(o for o in field.options if o.startswith(f"{ident} ·"))
 
 
 def _pliegos_validos(session: Session, settings: Settings, instalar_tipos: Any) -> tuple[int, int]:
@@ -1221,19 +1234,38 @@ def _pliegos_validos(session: Session, settings: Settings, instalar_tipos: Any) 
     return entrada.id, salida.id
 
 
-def test_recomendados_muestran_columnas_y_hasta_diez_por_lado(
+def test_entrada_y_salida_son_dos_combobox_en_una_fila(settings: Settings) -> None:
+    """RF-56: «Entrada» y «Salida» son sendos combobox en una misma fila, con placeholder."""
+    viewer = build_accounts_hub(settings)
+    entrada = _combobox(viewer, "Entrada")
+    salida = _combobox(viewer, "Salida")
+
+    fila = _fila_que_contiene(viewer, entrada)
+
+    assert list(fila.children) == [entrada, salida]
+    assert entrada is not salida
+    assert isinstance(fila, widgets.HBox)
+
+
+def test_desplegable_ofrece_los_diez_mas_recientes_y_omite_el_resto(
     session: Session, settings: Settings
 ) -> None:
-    """RF-54: hasta 10 por lado, con Id, Cuenta, Origen, Valor EUR y «sin tipo» sin tipo local."""
+    """RF-56 y CB-09: hasta 10 opciones por lado, más recientes primero; los demás quedan fuera."""
     entradas = [
         banco(
-            session, dia=JUNIO_10 + timedelta(days=n), importe=f"{10 + n}.00", direccion="incoming"
+            session,
+            dia=JUNIO_10 + timedelta(days=n),
+            importe=f"{10 + n}.00",
+            direccion="incoming",
         )
         for n in range(12)
     ]
     salidas = [
         banco(
-            session, dia=JUNIO_10 + timedelta(days=n), importe=f"{20 + n}.00", direccion="outgoing"
+            session,
+            dia=JUNIO_10 + timedelta(days=n),
+            importe=f"{20 + n}.00",
+            direccion="outgoing",
         )
         for n in range(11)
     ]
@@ -1247,88 +1279,92 @@ def test_recomendados_muestran_columnas_y_hasta_diez_por_lado(
     )
     session.commit()
     viewer = build_accounts_hub(settings)
-    listas = _listas_de_candidatos(viewer, "Recomendados")
 
-    assert set(listas) == {"Entrada", "Salida"}
-    assert len(listas["Entrada"]) == 10
-    assert len(listas["Salida"]) == 10
-    assert [b.description for b in listas["Entrada"]] == [
+    assert _ids(_combobox(viewer, "Entrada").options) == [
         f"banco:{tx.id}" for tx in reversed(entradas[2:])
     ]
-    assert [b.description for b in listas["Salida"]] == [f"on-chain:{sin_tipo.id}"] + [
-        f"banco:{tx.id}" for tx in list(reversed(salidas[1:]))[:9]
+    assert (
+        _ids(_combobox(viewer, "Salida").options)
+        == [f"on-chain:{sin_tipo.id}"] + [f"banco:{tx.id}" for tx in reversed(salidas[1:])][:9]
+    )
+    assert f"banco:{entradas[0].id}" not in _ids(_combobox(viewer, "Entrada").options)
+    assert f"banco:{entradas[1].id}" not in _ids(_combobox(viewer, "Entrada").options)
+
+
+def test_desempate_del_mismo_dia_es_por_origen_y_identificador(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """CB-09: a igual fecha el orden es banco, efectivo, on-chain, estable entre dos arranques."""
+    instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
+    banco_tx = banco(session, dia=JUNIO_10, importe="30.00", direccion="incoming")
+    efectivo_mov = efectivo(session, dia=JUNIO_10, importe="20.00", direccion="incoming")
+    cachear_tipo(session, JUNIO_10, "1.08")
+    wallet = cadena(
+        session,
+        cartera(session),
+        code="USDC_BASE",
+        dia=JUNIO_10,
+        importe="32.4",
+        direccion="incoming",
+    )
+    session.commit()
+
+    orden = _ids(_combobox(build_accounts_hub(settings), "Entrada").options)
+    assert orden == [
+        f"banco:{banco_tx.id}",
+        f"efectivo:{efectivo_mov.id}",
+        f"on-chain:{wallet.id}",
     ]
-    html = _html(viewer)
-    for columna in ("Id", "Cuenta", "Origen", "Valor EUR"):
-        assert f"<strong>{columna}</strong>" in html
-    assert ">sin tipo<" in html
-    assert ">Banco<" in html
-    assert ">banco<" in html
-    assert ">on-chain<" in html
+    assert _ids(_combobox(build_accounts_hub(settings), "Entrada").options) == orden
 
 
-def test_elegir_recomendado_rellena_el_campo_y_guarda_con_nota(
+def test_etiqueta_de_opcion_es_id_cuenta_y_valor_o_sin_tipo(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    """RF-54 y RF-55: elegir una fila rellena el id de ese lado; la nota se guarda con el enlace."""
-    entrada_id, salida_id = _pliegos_validos(session, settings, instalar_tipos)
+    """RF-57 y escenario 4: «id · cuenta · valor EUR» con coma y dos decimales, o «sin tipo»."""
+    instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
+    wallet = cartera(session)
+    wallet.alias = "Wallet A"
+    entrada = banco(session, dia=JUNIO_10, importe="600.00", direccion="incoming")
+    cachear_tipo(session, JUNIO_10, "1.08")
+    salida = cadena(
+        session, wallet, code="USDC_BASE", dia=JUNIO_10, importe="644.20", direccion="outgoing"
+    )
+    sin_tipo = cadena(
+        session,
+        wallet,
+        code="USDC_BASE",
+        dia=JUNIO_10 - timedelta(days=3),
+        importe="10",
+        direccion="outgoing",
+    )
+    session.commit()
+    antes = session.scalars(select(ExchangeRate)).all()
     viewer = build_accounts_hub(settings)
-    listas = _listas_de_candidatos(viewer, "Recomendados")
 
-    _elegir(listas["Entrada"], f"banco:{entrada_id}")
-
-    assert _campo(viewer, "Entrada").value == f"banco:{entrada_id}"
-    assert _campo(viewer, "Salida").value == ""
-    _elegir(listas["Salida"], f"on-chain:{salida_id}")
-
-    assert _campo(viewer, "Salida").value == f"on-chain:{salida_id}"
-    _campo(viewer, "Nota").value = "Elegido de la lista"
-    _boton(viewer, "Guardar enlace").click()
-
-    session.expire_all()
-    enlaces = session.scalars(select(TransferLink)).all()
-    assert len(enlaces) == 1
-    assert enlaces[0].notes == "Elegido de la lista"
-    assert "Enlace registrado." in _aviso(viewer, "cm-banner-ok")
-    assert _listas_de_candidatos(viewer, "Recomendados") == {"Entrada": [], "Salida": []}
+    assert f"banco:{entrada.id} · Banco · 600,00 EUR" in _combobox(viewer, "Entrada").options
+    assert f"on-chain:{salida.id} · Wallet A · 596,48 EUR" in _combobox(viewer, "Salida").options
+    assert f"on-chain:{sin_tipo.id} · Wallet A · sin tipo" in _combobox(viewer, "Salida").options
+    assert session.scalars(select(ExchangeRate)).all() == antes
 
 
-def test_alta_escribiendo_ids_con_prefijo_guarda_y_valora(
+def test_elegir_una_opcion_deja_el_id_exacto_y_guarda_el_enlace(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    """RF-53 y escenario 1: escribir «banco:3» y «on-chain:46» crea el enlace con la valoración."""
+    """Escenario 1: elegir rellena solo el id, guardar crea el enlace y retira ambas opciones."""
     entrada_id, salida_id = _pliegos_validos(session, settings, instalar_tipos)
     viewer = build_accounts_hub(settings)
-    _campo(viewer, "Entrada").value = f"banco:{entrada_id}"
-    _campo(viewer, "Salida").value = f"on-chain:{salida_id}"
+    entrada = _combobox(viewer, "Entrada")
+    salida = _combobox(viewer, "Salida")
 
-    _boton(viewer, "Guardar enlace").click()
+    entrada.value = _etiqueta_para(entrada, f"banco:{entrada_id}")
+    salida.value = _etiqueta_para(salida, f"on-chain:{salida_id}")
 
-    session.expire_all()
-    servicio = TransferLinkService(session, settings)
-    enlaces = session.scalars(select(TransferLink)).all()
-    assert len(enlaces) == 1
-    link = servicio.get_link(enlaces[0].id)
-    assert {leg["source_kind"]: leg["source_id"] for leg in link["legs"]} == {
-        "bank": entrada_id,
-        "chain": salida_id,
-    }
-    assert link["profit_eur"] == Decimal("0.00")
-    assert _campo(viewer, "Entrada").value == ""
-    assert _campo(viewer, "Salida").value == ""
-    assert _listas_de_candidatos(viewer, "Recomendados") == {"Entrada": [], "Salida": []}
+    assert entrada.value == f"banco:{entrada_id}"
+    assert salida.value == f"on-chain:{salida_id}"
+    _sin_aviso_de_formulario(viewer)
 
-
-def test_numero_suelto_unico_se_resuelve_y_guarda(
-    session: Session, settings: Settings, instalar_tipos: Any
-) -> None:
-    """RF-53: un número único entre los candidatos del lado resuelve sin mostrar coincidencias."""
-    entrada_id, salida_id = _pliegos_validos(session, settings, instalar_tipos)
-    viewer = build_accounts_hub(settings)
-    _campo(viewer, "Entrada").value = str(entrada_id)
-    _campo(viewer, "Salida").value = str(salida_id)
-
-    assert _listas_de_candidatos(viewer, "Coincidencias") == {}
+    _campo(viewer, "Nota").value = "Del desplegable"
     _boton(viewer, "Guardar enlace").click()
 
     session.expire_all()
@@ -1339,12 +1375,64 @@ def test_numero_suelto_unico_se_resuelve_y_guarda(
         "bank": entrada_id,
         "chain": salida_id,
     }
+    assert link["profit_eur"] == Decimal("0.00")
+    assert "Enlace registrado." in _aviso(viewer, "cm-banner-ok")
+    assert entrada.value == "" and salida.value == ""
+    assert f"banco:{entrada_id}" not in _ids(entrada.options)
+    assert f"on-chain:{salida_id}" not in _ids(salida.options)
 
 
-def test_numero_suelto_ambiguo_ofrece_coincidencias_y_bloquea_el_guardado(
+def test_escribir_id_fuera_de_las_opciones_no_avisa_y_guarda(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    """RF-53 y escenario 2: dos coincidencias muestran ids completos; guardar no escribe hasta elegir."""
+    """Escenario 2: un id válido fuera de los 10 más recientes se escribe a mano y se guarda."""
+    instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
+    antiguo = efectivo(
+        session, dia=JUNIO_10 - timedelta(days=1), importe="40.00", direccion="incoming"
+    )
+    for n in range(11):
+        banco(
+            session,
+            dia=JUNIO_10 + timedelta(days=n),
+            importe=f"{30 + n}.00",
+            direccion="incoming",
+        )
+    cachear_tipo(session, JUNIO_10, "1.08")
+    salida = cadena(
+        session,
+        cartera(session),
+        code="USDC_BASE",
+        dia=JUNIO_10,
+        importe="108",
+        direccion="outgoing",
+    )
+    session.commit()
+    viewer = build_accounts_hub(settings)
+    entrada = _combobox(viewer, "Entrada")
+    caja_salida = _combobox(viewer, "Salida")
+    assert f"efectivo:{antiguo.id}" not in _ids(entrada.options)
+
+    entrada.value = f"efectivo:{antiguo.id}"
+    caja_salida.value = _etiqueta_para(caja_salida, f"on-chain:{salida.id}")
+    _sin_aviso_de_formulario(viewer)
+
+    _boton(viewer, "Guardar enlace").click()
+
+    session.expire_all()
+    enlaces = session.scalars(select(TransferLink)).all()
+    assert len(enlaces) == 1
+    link = TransferLinkService(session, settings).get_link(enlaces[0].id)
+    assert {leg["source_kind"]: leg["source_id"] for leg in link["legs"]} == {
+        "cash": antiguo.id,
+        "chain": salida.id,
+    }
+    assert "Enlace registrado." in _aviso(viewer, "cm-banner-ok")
+
+
+def test_numero_ambiguo_no_muestra_bloque_previo_y_se_resuelve_al_guardar(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """Escenario 3: teclear el número no dispara nada; guardar ofrece los ids completos y desambigua."""
     instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
     banco_tx = banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
     efectivo_mov = efectivo(session, dia=JUNIO_10, importe="50.00", direccion="incoming")
@@ -1358,28 +1446,24 @@ def test_numero_suelto_ambiguo_ofrece_coincidencias_y_bloquea_el_guardado(
         direccion="outgoing",
     )
     session.commit()
-    assert efectivo_mov.id == banco_tx.id
+    numero = banco_tx.id
+    assert efectivo_mov.id == numero
     viewer = build_accounts_hub(settings)
+    entrada = _combobox(viewer, "Entrada")
+    caja_salida = _combobox(viewer, "Salida")
 
-    _campo(viewer, "Entrada").value = str(banco_tx.id)
+    entrada.value = str(numero)
+    caja_salida.value = _etiqueta_para(caja_salida, f"on-chain:{salida.id}")
+    _sin_aviso_de_formulario(viewer)
 
-    coincidencias = _listas_de_candidatos(viewer, "Coincidencias")
-    assert set(coincidencias) == {"Entrada"}
-    assert {b.description for b in coincidencias["Entrada"]} == {
-        f"banco:{banco_tx.id}",
-        f"efectivo:{efectivo_mov.id}",
-    }
-    assert "Varios movimientos coinciden con ese número" in _aviso(viewer, "cm-banner-warning")
-    _campo(viewer, "Salida").value = f"on-chain:{salida.id}"
     _boton(viewer, "Guardar enlace").click()
 
-    assert "escriba un id válido o elija un movimiento" in _aviso(viewer, "cm-banner-error")
+    aviso = _aviso(viewer, "cm-banner-error")
+    assert "coincide con varios movimientos" in aviso
+    assert f"banco:{numero}" in aviso and f"efectivo:{numero}" in aviso
     assert session.scalars(select(TransferLink)).all() == []
 
-    _elegir(coincidencias["Entrada"], f"banco:{banco_tx.id}")
-
-    assert _campo(viewer, "Entrada").value == f"banco:{banco_tx.id}"
-    assert _listas_de_candidatos(viewer, "Coincidencias") == {}
+    entrada.value = f"banco:{numero}"
     _boton(viewer, "Guardar enlace").click()
 
     session.expire_all()
@@ -1387,34 +1471,37 @@ def test_numero_suelto_ambiguo_ofrece_coincidencias_y_bloquea_el_guardado(
     assert len(enlaces) == 1
     link = TransferLinkService(session, settings).get_link(enlaces[0].id)
     assert {leg["source_kind"]: leg["source_id"] for leg in link["legs"]} == {
-        "bank": banco_tx.id,
+        "bank": numero,
         "chain": salida.id,
     }
 
 
 @pytest.mark.parametrize("texto", ["desconocido:1", "banco:", "banco:0", "0", "abc"])
-def test_id_invalido_muestra_aviso_saneado_sin_escribir(
+def test_texto_invalido_no_avisa_al_teclear_y_avisa_saneado_al_guardar(
     session: Session, settings: Settings, instalar_tipos: Any, texto: str
 ) -> None:
-    """CB-01: prefijo desconocido, id sin número o número no positivo no escriben nada."""
+    """CB-06: prefijo desconocido, id sin número o número no positivo no escriben nada."""
     _entrada_id, salida_id = _pliegos_validos(session, settings, instalar_tipos)
     viewer = build_accounts_hub(settings)
-    _campo(viewer, "Entrada").value = texto
-    _campo(viewer, "Salida").value = f"on-chain:{salida_id}"
+    entrada = _combobox(viewer, "Entrada")
+
+    entrada.value = texto
+    _combobox(viewer, "Salida").value = f"on-chain:{salida_id}"
+    _sin_aviso_de_formulario(viewer)
 
     _boton(viewer, "Guardar enlace").click()
 
     aviso = _aviso(viewer, "cm-banner-error")
     assert "Error al guardar el enlace:" in aviso
-    assert "escriba un id válido o elija un movimiento" in aviso
-    assert set(_listas_de_candidatos(viewer, "Recomendados")) == {"Entrada", "Salida"}
+    assert "escriba un id válido o elija una opción del desplegable" in aviso
+    assert "100.00" not in aviso and "Movimiento de prueba" not in aviso
     assert session.scalars(select(TransferLink)).all() == []
 
 
 def test_id_con_prefijo_fuera_de_candidatos_rechaza_al_guardar(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    """CB-03: un id ya enlazado muestra el error de dominio y no deja estado pendiente."""
+    """CB-07: un id ya enlazado muestra el error de dominio de siempre sin estado pendiente."""
     entrada_id, salida_id = _pliegos_validos(session, settings, instalar_tipos)
     TransferLinkService(session, settings).create_link(
         enlace(
@@ -1424,20 +1511,64 @@ def test_id_con_prefijo_fuera_de_candidatos_rechaza_al_guardar(
     )
     session.commit()
     viewer = build_accounts_hub(settings)
-    _campo(viewer, "Entrada").value = f"banco:{entrada_id}"
-    _campo(viewer, "Salida").value = f"on-chain:{salida_id}"
+    entrada = _combobox(viewer, "Entrada")
+    salida = _combobox(viewer, "Salida")
 
+    entrada.value = f"banco:{entrada_id}"
+    salida.value = f"on-chain:{salida_id}"
     _boton(viewer, "Guardar enlace").click()
 
     assert "ya está en otro enlace activo" in _aviso(viewer, "cm-banner-error")
     assert len(session.scalars(select(TransferLink)).all()) == 1
     assert _boton(viewer, "Guardar enlace").description == "Guardar enlace"
+    assert entrada.value == f"banco:{entrada_id}"
+    assert salida.value == f"on-chain:{salida_id}"
+
+
+def test_numero_suelto_unico_se_resuelve_y_guarda(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-58: un número único entre los candidatos del lado resuelve al guardar, sin avisos previos."""
+    entrada_id, salida_id = _pliegos_validos(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    _combobox(viewer, "Entrada").value = str(entrada_id)
+    _combobox(viewer, "Salida").value = str(salida_id)
+    _sin_aviso_de_formulario(viewer)
+
+    _boton(viewer, "Guardar enlace").click()
+
+    session.expire_all()
+    enlaces = session.scalars(select(TransferLink)).all()
+    assert len(enlaces) == 1
+    link = TransferLinkService(session, settings).get_link(enlaces[0].id)
+    assert {leg["source_kind"]: leg["source_id"] for leg in link["legs"]} == {
+        "bank": entrada_id,
+        "chain": salida_id,
+    }
+
+
+def test_numero_suelto_sin_coincidencia_no_escribe_nada(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """CB-08: un número sin coincidencia entre los candidatos queda sin resolución al guardar."""
+    _entrada_id, salida_id = _pliegos_validos(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    _combobox(viewer, "Entrada").value = "999999"
+    _combobox(viewer, "Salida").value = f"on-chain:{salida_id}"
+    _sin_aviso_de_formulario(viewer)
+
+    _boton(viewer, "Guardar enlace").click()
+
+    assert "escriba un id válido o elija una opción del desplegable" in _aviso(
+        viewer, "cm-banner-error"
+    )
+    assert session.scalars(select(TransferLink)).all() == []
 
 
 def test_candidato_sin_tipo_muestra_sin_tipo_y_alta_lo_rechaza(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    """CB-04: «sin tipo» sin red ni fila nueva; al guardar, el servicio rechaza la valoración."""
+    """Escenario 4: la opción «sin tipo» no sale a la red ni escribe tipos; guardar rechaza."""
     instalar_tipos({})
     entrada = banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
     sin_tipo = cadena(
@@ -1452,11 +1583,13 @@ def test_candidato_sin_tipo_muestra_sin_tipo_y_alta_lo_rechaza(
     antes = session.scalars(select(ExchangeRate)).all()
     viewer = build_accounts_hub(settings)
 
-    assert ">sin tipo<" in _html(viewer)
+    assert _etiqueta_para(_combobox(viewer, "Salida"), f"on-chain:{sin_tipo.id}").endswith(
+        " · sin tipo"
+    )
     assert session.scalars(select(ExchangeRate)).all() == antes
 
-    _campo(viewer, "Entrada").value = f"banco:{entrada.id}"
-    _campo(viewer, "Salida").value = f"on-chain:{sin_tipo.id}"
+    _combobox(viewer, "Entrada").value = f"banco:{entrada.id}"
+    _combobox(viewer, "Salida").value = f"on-chain:{sin_tipo.id}"
     _boton(viewer, "Guardar enlace").click()
 
     assert "Sin tipo EUR/USD" in _aviso(viewer, "cm-banner-error")
@@ -1464,23 +1597,78 @@ def test_candidato_sin_tipo_muestra_sin_tipo_y_alta_lo_rechaza(
     assert session.scalars(select(ExchangeRate)).all() == antes
 
 
-def test_alias_con_html_se_escapa_en_recomendados(session: Session, settings: Settings) -> None:
-    """CB-05: el alias de wallet con caracteres HTML se escapa en la columna «Cuenta»."""
-    wallet = cartera(session)
-    wallet.alias = "<img src=x onerror=alert(1)>"
-    cadena(session, wallet, code="USDC_BASE", dia=JUNIO_10, importe="10", direccion="incoming")
-    session.commit()
-
-    html = _html(build_accounts_hub(settings))
-
-    assert "&lt;img src=x onerror=alert(1)&gt;" in html
-    assert "<img" not in html
-
-
-def test_corregir_carga_la_nota_y_los_ids_completos_en_los_campos(
+def test_alias_con_html_y_separador_se_escapa_sin_confundir_el_id(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    """RF-55: corregir carga la nota y los ids completos de los dos movimientos del enlace."""
+    """CB-10: el alias se escapa en la opción y la extracción toma solo lo anterior al primer « · »."""
+    instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
+    wallet = cartera(session)
+    wallet.alias = "<b>Ana</b> · 46"
+    wallet_tx = cadena(
+        session, wallet, code="USDC_BASE", dia=JUNIO_10, importe="108", direccion="incoming"
+    )
+    cachear_tipo(session, JUNIO_10, "1.08")
+    session.commit()
+    viewer = build_accounts_hub(settings)
+    entrada = _combobox(viewer, "Entrada")
+
+    etiqueta = _etiqueta_para(entrada, f"on-chain:{wallet_tx.id}")
+    assert "&lt;b&gt;Ana&lt;/b&gt; · 46 · 100,00 EUR" in etiqueta
+    assert "<b>Ana</b>" not in etiqueta
+    assert "<b>Ana</b>" not in _html(viewer)
+
+    entrada.value = etiqueta
+
+    assert entrada.value == f"on-chain:{wallet_tx.id}"
+
+
+def test_desaparecen_tablas_de_recomendados_y_bloques_de_coincidencias(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-58: sin tabla de recomendados con botón por fila ni bloques de coincidencias previos."""
+    _pliegos_validos(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+
+    _sin_aviso_de_formulario(viewer)
+    assert not any(
+        isinstance(w, widgets.Button)
+        and re.fullmatch(r"(banco|efectivo|on-chain):[0-9]+", w.description)
+        for w in _recorrer(viewer)
+    )
+
+
+def test_alta_escribiendo_ids_con_prefijo_guarda_y_valora(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-58 y escenario 1: escribir «banco:3» y «on-chain:46» crea el enlace con la valoración."""
+    entrada_id, salida_id = _pliegos_validos(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    entrada = _combobox(viewer, "Entrada")
+    salida = _combobox(viewer, "Salida")
+    entrada.value = f"banco:{entrada_id}"
+    salida.value = f"on-chain:{salida_id}"
+
+    _boton(viewer, "Guardar enlace").click()
+
+    session.expire_all()
+    enlaces = session.scalars(select(TransferLink)).all()
+    assert len(enlaces) == 1
+    link = TransferLinkService(session, settings).get_link(enlaces[0].id)
+    assert {leg["source_kind"]: leg["source_id"] for leg in link["legs"]} == {
+        "bank": entrada_id,
+        "chain": salida_id,
+    }
+    assert link["profit_eur"] == Decimal("0.00")
+    assert entrada.value == ""
+    assert salida.value == ""
+    assert f"banco:{entrada_id}" not in _ids(entrada.options)
+    assert f"on-chain:{salida_id}" not in _ids(salida.options)
+
+
+def test_corregir_carga_la_nota_y_los_ids_completos_en_los_combobox(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-56: corregir carga la nota y los ids completos en los combobox; guardar los limpia."""
     primero, _segundo = _dos_enlaces(session, settings, instalar_tipos)
     viewer = build_accounts_hub(settings)
     legs = {
@@ -1489,10 +1677,13 @@ def test_corregir_carga_la_nota_y_los_ids_completos_en_los_campos(
     }
     _boton_de_fila(_rejilla(viewer), primero).click()
     _boton(viewer, "Corregir seleccionado").click()
+    entrada = _combobox(viewer, "Entrada")
+    salida = _combobox(viewer, "Salida")
 
     assert _campo(viewer, "Nota").value == "Nota 100.00"
-    assert _campo(viewer, "Entrada").value == legs["incoming"]
-    assert _campo(viewer, "Salida").value == legs["outgoing"]
+    assert entrada.value == legs["incoming"]
+    assert salida.value == legs["outgoing"]
+    assert " · " not in entrada.value
     assert _boton(viewer, "Guardar corrección").description == "Guardar corrección"
 
     _campo(viewer, "Nota").value = "Nota corregida con ids"
@@ -1504,5 +1695,5 @@ def test_corregir_carga_la_nota_y_los_ids_completos_en_los_campos(
         == "Nota corregida con ids"
     )
     assert _boton(viewer, "Guardar enlace").description == "Guardar enlace"
-    assert _campo(viewer, "Entrada").value == ""
-    assert _campo(viewer, "Salida").value == ""
+    assert entrada.value == ""
+    assert salida.value == ""
