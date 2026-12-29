@@ -175,7 +175,7 @@ def _candidate_label(row: dict[str, Any]) -> str:
 
 
 def _leg_detail(leg: dict[str, Any]) -> tuple[str, str]:
-    """Tipo aplicado a una pata, con su origen; sin inventar valores."""
+    """Tipo aplicado a un movimiento, con su origen; sin inventar valores."""
     parts: list[str] = []
     if leg["fx_rate_eur_usd"] is not None:
         parts.append(f"EUR/USD {_num(leg['fx_rate_eur_usd'])}")
@@ -208,7 +208,7 @@ def _link_status(link: dict[str, Any]) -> str:
 
 
 def render_link_legs(link: dict[str, Any]) -> str:
-    """Patas de un enlace: sentido, origen, identificador, importe, activo, valor EUR y tipo."""
+    """Movimientos de un enlace: sentido, origen, identificador, importe, activo, valor EUR y tipo."""
     rows = []
     for leg in link["legs"]:
         applied, source = _leg_detail(leg)

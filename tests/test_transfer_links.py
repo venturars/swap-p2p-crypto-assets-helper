@@ -21,7 +21,7 @@ from link_helpers import (  # noqa: F401 - fixtures autouse y tipos de prueba
     efectivo,
     enlace,
     fijar_tipos,
-    pata,
+    movimiento_enlace,
 )
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -72,7 +72,9 @@ def _eur_usdc(session: Session) -> Any:
         direccion="outgoing",
     )
     session.commit()
-    return enlace(entrada=pata("bank", entrada.id), salida=pata("chain", salida.id))
+    return enlace(
+        entrada=movimiento_enlace("bank", entrada.id), salida=movimiento_enlace("chain", salida.id)
+    )
 
 
 # ----- escenarios de la spec -----------------------------------------------------------------
@@ -108,7 +110,9 @@ def test_transferencia_propia_sin_alias_y_beneficio_cero(
     salida = banco(session, dia=JUNIO_10, importe="500.00", direccion="outgoing")
     entrada = efectivo(session, dia=JUNIO_10, importe="500.00", direccion="incoming")
     session.commit()
-    datos = enlace(entrada=pata("cash", entrada.id), salida=pata("bank", salida.id))
+    datos = enlace(
+        entrada=movimiento_enlace("cash", entrada.id), salida=movimiento_enlace("bank", salida.id)
+    )
 
     link = _servicio(session, settings).create_link(datos)
 
@@ -118,7 +122,7 @@ def test_transferencia_propia_sin_alias_y_beneficio_cero(
     assert [a.entity_id for a in creaciones] == [str(link["id"])]
 
 
-def test_patas_son_movimiento_completo_sin_importe_propio(
+def test_movimiento_enlazado_es_completo_sin_importe_propio(
     session: Session, settings: Settings
 ) -> None:
     entrada = banco(session, dia=JUNIO_10, importe="300.00", direccion="incoming")
@@ -126,7 +130,10 @@ def test_patas_son_movimiento_completo_sin_importe_propio(
     session.commit()
 
     link = _servicio(session, settings).create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salida.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
+        )
     )
 
     assert {leg["amount"] for leg in link["legs"]} == {Decimal("300.00")}
@@ -140,11 +147,19 @@ def test_movimiento_solo_pertenece_a_un_enlace_activo(session: Session, settings
     salida_b = efectivo(session, dia=JUNIO_10, importe="10.00", direccion="outgoing")
     session.commit()
     servicio = _servicio(session, settings)
-    servicio.create_link(enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salida_a.id)))
+    servicio.create_link(
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida_a.id),
+        )
+    )
 
     with pytest.raises(DomainError) as exc:
         servicio.create_link(
-            enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salida_b.id))
+            enlace(
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("cash", salida_b.id),
+            )
         )
 
     assert _codigo(exc) == "MOVIMIENTO_YA_ENLAZADO"
@@ -204,7 +219,10 @@ def test_correccion_invalida_no_cambia_nada_y_valida_audita(
     session.commit()
     servicio = _servicio(session, settings)
     link = servicio.create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salida.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
+        )
     )
     antes = servicio.get_link(link["id"])
     auditorias_antes = len(session.scalars(select(AuditLog)).all())
@@ -212,17 +230,20 @@ def test_correccion_invalida_no_cambia_nada_y_valida_audita(
     with pytest.raises(DomainError) as exc:
         servicio.update_link(
             link["id"],
-            enlace(entrada=pata("bank", entrada.id), salida=pata("bank", otro.id)),
+            enlace(
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("bank", otro.id),
+            ),
         )
-    assert _codigo(exc) == "PATA_NO_VALIDA"
+    assert _codigo(exc) == "MOVIMIENTO_NO_VALIDO"
     assert servicio.get_link(link["id"]) == antes
     assert len(session.scalars(select(AuditLog)).all()) == auditorias_antes
 
     corregido = servicio.update_link(
         link["id"],
         enlace(
-            entrada=pata("bank", entrada.id),
-            salida=pata("cash", salida.id),
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
             notas="Pago de alquiler",
         ),
         reason="Nota añadida",
@@ -243,12 +264,20 @@ def test_nota_se_guarda_y_vaciarla_la_borra(session: Session, settings: Settings
     session.commit()
     servicio = _servicio(session, settings)
     link = servicio.create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salida.id), notas="Cena")
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
+            notas="Cena",
+        )
     )
     assert link["notes"] == "Cena"
 
     vacio = servicio.update_link(
-        link["id"], enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salida.id))
+        link["id"],
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
+        ),
     )
 
     assert vacio["notes"] == ""
@@ -274,8 +303,8 @@ def test_nota_no_admite_nif_dni_nie_ni_iban(
     with pytest.raises(DomainError) as exc:
         _servicio(session, settings).create_link(
             enlace(
-                entrada=pata("bank", entrada.id),
-                salida=pata("cash", salida.id),
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("cash", salida.id),
                 notas=texto,
             )
         )
@@ -293,8 +322,8 @@ def test_nota_de_mas_de_500_caracteres_se_rechaza(session: Session, settings: Se
     with pytest.raises(DomainError) as exc:
         _servicio(session, settings).create_link(
             enlace(
-                entrada=pata("bank", entrada.id),
-                salida=pata("cash", salida.id),
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("cash", salida.id),
                 notas="x" * 501,
             )
         )
@@ -309,19 +338,26 @@ def test_nota_de_500_caracteres_se_acepta(session: Session, settings: Settings) 
     session.commit()
 
     link = _servicio(session, settings).create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salida.id), notas="x" * 500)
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
+            notas="x" * 500,
+        )
     )
 
     assert len(link["notes"]) == 500
 
 
-def test_fecha_del_enlace_es_la_pata_mas_tardia(session: Session, settings: Settings) -> None:
+def test_fecha_del_enlace_es_el_movimiento_mas_tardio(session: Session, settings: Settings) -> None:
     entrada = banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
     salida = efectivo(session, dia=JUNIO_12, importe="100.00", direccion="outgoing")
     session.commit()
 
     link = _servicio(session, settings).create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salida.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
+        )
     )
 
     assert link["link_date"] == JUNIO_12
@@ -333,34 +369,41 @@ def test_fecha_del_enlace_es_la_pata_mas_tardia(session: Session, settings: Sett
 def test_movimiento_inexistente_no_crea_enlace(session: Session, settings: Settings) -> None:
     salida = efectivo(session, dia=JUNIO_10, importe="5.00", direccion="outgoing")
     session.commit()
-    datos = enlace(entrada=pata("bank", 999_999), salida=pata("cash", salida.id))
+    datos = enlace(
+        entrada=movimiento_enlace("bank", 999_999), salida=movimiento_enlace("cash", salida.id)
+    )
 
     with pytest.raises(NotFoundError):
         _servicio(session, settings).create_link(datos)
     assert session.scalars(select(TransferLink)).all() == []
 
 
-def test_pata_en_sentido_contrario_se_rechaza(session: Session, settings: Settings) -> None:
+def test_movimiento_en_sentido_contrario_se_rechaza(session: Session, settings: Settings) -> None:
     entrada = banco(session, dia=JUNIO_10, importe="5.00", direccion="incoming")
     salida = efectivo(session, dia=JUNIO_10, importe="5.00", direccion="outgoing")
     session.commit()
-    datos = enlace(entrada=pata("cash", salida.id), salida=pata("bank", entrada.id))
+    datos = enlace(
+        entrada=movimiento_enlace("cash", salida.id), salida=movimiento_enlace("bank", entrada.id)
+    )
 
     with pytest.raises(DomainError) as exc:
         _servicio(session, settings).create_link(datos)
-    assert _codigo(exc) == "PATA_NO_VALIDA"
+    assert _codigo(exc) == "MOVIMIENTO_NO_VALIDO"
 
 
-def test_mismo_movimiento_en_las_dos_patas_es_duplicado(
+def test_mismo_movimiento_en_entrada_y_salida_es_duplicado(
     session: Session, settings: Settings
 ) -> None:
     movimiento = banco(session, dia=JUNIO_10, importe="5.00", direccion="incoming")
     session.commit()
-    datos = enlace(entrada=pata("bank", movimiento.id), salida=pata("bank", movimiento.id))
+    datos = enlace(
+        entrada=movimiento_enlace("bank", movimiento.id),
+        salida=movimiento_enlace("bank", movimiento.id),
+    )
 
     with pytest.raises(DomainError) as exc:
         _servicio(session, settings).create_link(datos)
-    assert _codigo(exc) == "PATA_DUPLICADA"
+    assert _codigo(exc) == "MOVIMIENTO_DUPLICADO"
 
 
 @pytest.mark.parametrize(
@@ -388,7 +431,10 @@ def test_banco_pendiente_o_duplicado_no_es_candidato(
     assert all(c["source_id"] != no_valido.id for c in servicio.list_candidates("incoming"))
     with pytest.raises(DomainError) as exc:
         servicio.create_link(
-            enlace(entrada=pata("bank", no_valido.id), salida=pata("cash", salida.id))
+            enlace(
+                entrada=movimiento_enlace("bank", no_valido.id),
+                salida=movimiento_enlace("cash", salida.id),
+            )
         )
     assert _codigo(exc) == "MOVIMIENTO_NO_VALIDO"
 
@@ -435,7 +481,9 @@ def test_cartera_dada_de_baja_no_da_candidatos_y_su_enlace_avisa(
     entrada = banco(session, dia=JUNIO_10, importe="10.80", direccion="incoming")
     session.commit()
     link = servicio.create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("chain", tx.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id), salida=movimiento_enlace("chain", tx.id)
+        )
     )
     # Pasar la cartera a inactiva después de enlazar: el enlace sigue listado con aviso.
     activa.is_active = False
@@ -464,7 +512,9 @@ def test_cripto_que_no_es_stablecoin_queda_pendiente_sin_valor(
     session.commit()
 
     link = _servicio(session, settings).create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("chain", tx.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id), salida=movimiento_enlace("chain", tx.id)
+        )
     )
 
     assert link["status"] == "pendiente"
@@ -491,7 +541,9 @@ def test_stablecoin_sin_tipo_de_la_fecha_queda_pendiente(
     session.commit()
 
     link = _servicio(session, settings).create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("chain", tx.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id), salida=movimiento_enlace("chain", tx.id)
+        )
     )
 
     assert link["status"] == "pendiente"
@@ -509,17 +561,26 @@ def test_correccion_que_toma_movimiento_ya_enlazado_se_rechaza(
     session.commit()
     servicio = _servicio(session, settings)
     link_a = servicio.create_link(
-        enlace(entrada=pata("bank", entrada_a.id), salida=pata("cash", salida_a.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada_a.id),
+            salida=movimiento_enlace("cash", salida_a.id),
+        )
     )
     servicio.create_link(
-        enlace(entrada=pata("bank", entrada_b.id), salida=pata("cash", salida_b.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada_b.id),
+            salida=movimiento_enlace("cash", salida_b.id),
+        )
     )
     antes = servicio.get_link(link_a["id"])
 
     with pytest.raises(DomainError) as exc:
         servicio.update_link(
             link_a["id"],
-            enlace(entrada=pata("bank", entrada_a.id), salida=pata("cash", salida_b.id)),
+            enlace(
+                entrada=movimiento_enlace("bank", entrada_a.id),
+                salida=movimiento_enlace("cash", salida_b.id),
+            ),
         )
     assert _codigo(exc) == "MOVIMIENTO_YA_ENLAZADO"
     assert servicio.get_link(link_a["id"]) == antes
@@ -534,12 +595,18 @@ def test_movimiento_no_se_reparte_en_varios_enlaces(session: Session, settings: 
     session.commit()
     servicio = _servicio(session, settings)
     servicio.create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salidas[0].id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salidas[0].id),
+        )
     )
 
     with pytest.raises(DomainError) as exc:
         servicio.create_link(
-            enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salidas[1].id))
+            enlace(
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("cash", salidas[1].id),
+            )
         )
     assert _codigo(exc) == "MOVIMIENTO_YA_ENLAZADO"
 
@@ -564,13 +631,22 @@ def test_listado_filtra_fecha_pendientes_e_inactivos(
     session.commit()
     servicio = _servicio(session, settings)
     ok = servicio.create_link(
-        enlace(entrada=pata("bank", entrada_a.id), salida=pata("cash", salida_a.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada_a.id),
+            salida=movimiento_enlace("cash", salida_a.id),
+        )
     )
     pendiente = servicio.create_link(
-        enlace(entrada=pata("bank", entrada_b.id), salida=pata("chain", tx.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada_b.id),
+            salida=movimiento_enlace("chain", tx.id),
+        )
     )
     dada_de_baja = servicio.create_link(
-        enlace(entrada=pata("bank", entrada_c.id), salida=pata("cash", salida_c.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada_c.id),
+            salida=movimiento_enlace("cash", salida_c.id),
+        )
     )
     servicio.deactivate_link(dada_de_baja["id"], confirm=True)
 
@@ -598,7 +674,9 @@ def test_auditoria_de_alta_no_incluye_el_texto_de_la_nota(
     session.commit()
     _servicio(session, settings).create_link(
         enlace(
-            entrada=pata("bank", entrada.id), salida=pata("cash", salida.id), notas="Nota privada"
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
+            notas="Nota privada",
         )
     )
 
@@ -615,11 +693,19 @@ def test_auditoria_de_correccion_y_baja_no_incluye_el_texto_de_la_nota(
     session.commit()
     servicio = _servicio(session, settings)
     link = servicio.create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salida.id), notas="Primera")
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
+            notas="Primera",
+        )
     )
     servicio.update_link(
         link["id"],
-        enlace(entrada=pata("bank", entrada.id), salida=pata("cash", salida.id), notas="Segunda"),
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
+            notas="Segunda",
+        ),
     )
     servicio.deactivate_link(link["id"], confirm=True)
 

@@ -1,4 +1,4 @@
-"""Valoración de patas (RF-38), tipo vigente (RF-13) y reglas sin campos manuales.
+"""Valoración de movimientos (RF-38), tipo vigente (RF-13) y reglas sin campos manuales.
 
 Cubre RF-38 y RNF-06: EUR se valora a sí mismo, una stablecoin USD usa el EUR/USD diario y el
 resto queda pendiente sin valor. El cliente real de Frankfurter se prueba con un ``http`` falso;
@@ -21,7 +21,7 @@ from link_helpers import (  # noqa: F401 - fixtures autouse y tipos de prueba
     efectivo,
     enlace,
     fijar_tipos,
-    pata,
+    movimiento_enlace,
 )
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -105,7 +105,7 @@ def _valorar(session: Session, settings: Settings, fuente: Any, **kwargs: Any) -
     return value_leg(session, settings, fx_client=fuente, **kwargs)
 
 
-# ----- funciones puras y valor de cada pata -------------------------------------------------
+# ----- funciones puras y valor de cada movimiento -------------------------------------------------
 
 
 def test_usd_amount_to_eur_redondea_a_centimos_medio_hacia_arriba() -> None:
@@ -119,7 +119,7 @@ def test_stablecoins_del_catalogo_y_no_stablecoins(session: Session, settings: S
     assert "TKN_BASE" not in codigos
 
 
-def test_pata_en_eur_vale_su_importe_redondeado_a_centimos(
+def test_movimiento_en_eur_vale_su_importe_redondeado_a_centimos(
     session: Session, settings: Settings
 ) -> None:
     valor = _valorar(
@@ -157,7 +157,7 @@ def test_stablecoin_usa_el_tipo_diario_del_movimiento(session: Session, settings
 def test_stablecoin_sin_tipo_de_la_fecha_queda_pendiente_sin_valor(
     session: Session, settings: Settings
 ) -> None:
-    """RF-38: sin tipo para la fecha no se inventa ninguno; la pata queda pendiente."""
+    """RF-38: sin tipo para la fecha no se inventa ninguno; el movimiento queda pendiente."""
     valor = _valorar(
         session,
         settings,
@@ -173,10 +173,10 @@ def test_stablecoin_sin_tipo_de_la_fecha_queda_pendiente_sin_valor(
     assert valor.fx_source is None
 
 
-def test_tipo_no_positivo_de_la_fuente_deja_la_pata_pendiente(
+def test_tipo_no_positivo_de_la_fuente_deja_el_movimiento_pendiente(
     session: Session, settings: Settings
 ) -> None:
-    """Un tipo que redondea a cero no sirve para valorar: la pata queda pendiente."""
+    """Un tipo que redondea a cero no sirve para valorar: el movimiento queda pendiente."""
     valor = _valorar(
         session,
         settings,
@@ -238,7 +238,7 @@ def test_valor_no_admite_tipos_ni_precios_manuales(session: Session, settings: S
         )
 
 
-def test_pata_no_acepta_campos_manuales_en_el_esquema() -> None:
+def test_movimiento_no_acepta_campos_manuales_en_el_esquema() -> None:
     with pytest.raises(ValidationError):
         LinkLegInput(
             source_kind="chain",
@@ -271,7 +271,10 @@ def test_sin_tipo_queda_pendiente_y_se_completa_al_llegar_el_tipo(
     session.commit()
     servicio = TransferLinkService(session, settings)
     link = servicio.create_link(
-        enlace(entrada=pata("bank", entrada.id), salida=pata("chain", salida.id))
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("chain", salida.id),
+        )
     )
     assert link["status"] == "pendiente"
     assert link["profit_eur"] is None
@@ -282,7 +285,10 @@ def test_sin_tipo_queda_pendiente_y_se_completa_al_llegar_el_tipo(
     instalar_tipos({JUNIO_10: ("1.10", JUNIO_10)})
     corregido = servicio.update_link(
         link["id"],
-        enlace(entrada=pata("bank", entrada.id), salida=pata("chain", salida.id)),
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("chain", salida.id),
+        ),
     )
 
     assert corregido["status"] == "ok"
@@ -300,7 +306,7 @@ def test_eur_usd_para_fecha_sin_fuente_devuelve_none(session: Session, settings:
 def test_fecha_efectiva_de_fin_de_semana_viene_de_la_fuente(
     session: Session, settings: Settings
 ) -> None:
-    """Escenario 6: el sábado la fuente devuelve el viernes y la pata guarda esa fecha."""
+    """Escenario 6: el sábado la fuente devuelve el viernes y el movimiento guarda esa fecha."""
     http = _Http({"date": "2026-06-12", "rate": 1.08})
     cliente = FrankfurterFxClient(settings, session, http=http)
 

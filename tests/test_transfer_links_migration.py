@@ -19,7 +19,7 @@ CREACION = "e2b7d4a9c318"
 HEAD = "a4c9e1f7b230"
 NUEVAS = {"transfer_links", "transfer_link_legs"}
 RETIRADAS_ENLACE = {"link_kind", "counterparty_id", "fee_mode", "fee_value", "fee_eur"}
-RETIRADAS_PATA = {"amount_linked", "usd_price"}
+RETIRADAS_MOVIMIENTO = {"amount_linked", "usd_price"}
 
 
 def _config() -> Config:
@@ -61,7 +61,7 @@ def test_upgrade_crea_tablas_y_downgrade_las_elimina(settings: Settings) -> None
             columnas_enlace
         )
         assert RETIRADAS_ENLACE.isdisjoint(columnas_enlace)
-        columnas_pata = _columnas(engine, "transfer_link_legs")
+        columnas_movimiento = _columnas(engine, "transfer_link_legs")
         assert {
             "link_id",
             "side",
@@ -76,8 +76,8 @@ def test_upgrade_crea_tablas_y_downgrade_las_elimina(settings: Settings) -> None
             "fx_source",
             "fx_provider",
             "created_at",
-        } <= columnas_pata
-        assert RETIRADAS_PATA.isdisjoint(columnas_pata)
+        } <= columnas_movimiento
+        assert RETIRADAS_MOVIMIENTO.isdisjoint(columnas_movimiento)
 
         command.check(cfg)  # alembic check: sin diferencias entre modelos y migraciones
 
@@ -128,13 +128,13 @@ def test_limpieza_conserva_filas_con_sus_ids_y_nota_vacia(settings: Settings) ->
             enlaces = conn.execute(
                 sa.text("SELECT id, link_date, notes, is_active FROM transfer_links")
             ).all()
-            patas = conn.execute(
+            movimientos = conn.execute(
                 sa.text(
                     "SELECT id, link_id, side, cash_movement_id, eur_value FROM transfer_link_legs"
                 )
             ).all()
         assert [tuple(f) for f in enlaces] == [(7, "2026-01-02", "", 1)]
-        assert [tuple(f) for f in patas] == [(3, 7, "incoming", 1, 100)]
+        assert [tuple(f) for f in movimientos] == [(3, 7, "incoming", 1, 100)]
     finally:
         engine.dispose()
 

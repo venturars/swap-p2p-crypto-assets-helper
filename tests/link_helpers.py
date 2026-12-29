@@ -178,8 +178,8 @@ def cadena(
     return tx
 
 
-def pata(fuente: str, identificador: int) -> LinkLegInput:
-    """Pata que apunta al movimiento completo; el importe lo toma el servicio del movimiento."""
+def movimiento_enlace(fuente: str, identificador: int) -> LinkLegInput:
+    """Referencia que apunta al movimiento completo; el importe lo toma el servicio del movimiento."""
     return LinkLegInput(source_kind=fuente, source_id=identificador)  # type: ignore[arg-type]
 
 

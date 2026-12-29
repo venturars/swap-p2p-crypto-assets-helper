@@ -55,7 +55,7 @@ _PERSONAL_ID = re.compile(
 
 @dataclass(frozen=True)
 class _Source:
-    """Movimiento de origen de una pata: datos que necesita la valoración y las reglas."""
+    """Datos del movimiento de origen que necesita la valoración y las reglas."""
 
     kind: str
     source_id: int
@@ -135,7 +135,7 @@ def _load_source(session: Session, kind: str, source_id: int) -> _Source:
 
 
 def _leg_source(leg: TransferLinkLeg) -> tuple[str, int]:
-    """Tipo y id del movimiento de una pata."""
+    """Tipo e id del movimiento de este lado."""
     kind = next(k for k, column in _LEG_COLUMN.items() if getattr(leg, column) is not None)
     return kind, getattr(leg, _LEG_COLUMN[kind])
 
@@ -250,7 +250,7 @@ class TransferLinkService:
     def list_candidates(self, side: Literal["incoming", "outgoing"]) -> list[dict[str, Any]]:
         """Movimientos elegibles del sentido pedido que no están en un enlace activo."""
         if side not in _SIDES:
-            raise DomainError("El lado debe ser incoming u outgoing", code="PATA_NO_VALIDA")
+            raise DomainError("El lado debe ser incoming u outgoing", code="MOVIMIENTO_NO_VALIDO")
         used = _linked_sources(self.session)
         rows: list[_Source] = []
         for tx in self.session.scalars(
@@ -299,13 +299,13 @@ class TransferLinkService:
     # ----- alta y corrección --------------------------------------------------------------
 
     def create_link(self, data: TransferLinkCreate, reason: str = "") -> dict[str, Any]:
-        """Crea un enlace de dos patas completas, lo valora y lo audita."""
+        """Crea un enlace de dos movimientos completos, lo valora y lo audita."""
         return self._save(None, data, reason or "Alta de enlace de transferencia")
 
     def update_link(
         self, link_id: int, data: TransferLinkCreate, reason: str = ""
     ) -> dict[str, Any]:
-        """Reemplaza las patas y la nota; revalora y audita antes y después."""
+        """Reemplaza los movimientos y la nota; revalora y audita antes y después."""
         return self._save(link_id, data, reason or "Corrección de enlace de transferencia")
 
     def _save(self, link_id: int | None, data: TransferLinkCreate, reason: str) -> dict[str, Any]:
@@ -321,7 +321,9 @@ class TransferLinkService:
             data.outgoing.source_kind,
             data.outgoing.source_id,
         ):
-            raise DomainError("Las dos patas apuntan al mismo movimiento", code="PATA_DUPLICADA")
+            raise DomainError(
+                "Los dos movimientos apuntan al mismo movimiento", code="MOVIMIENTO_DUPLICADO"
+            )
         incoming_src = self._check_leg(data.incoming, "incoming", link_id)
         outgoing_src = self._check_leg(data.outgoing, "outgoing", link_id)
         notes = check_notes(data.notes)
@@ -393,7 +395,7 @@ class TransferLinkService:
         return link
 
     def _check_leg(self, leg: LinkLegInput, side: str, link_id: int | None) -> _Source:
-        """Valida una pata antes de valorarla: elegibilidad, sentido y que no esté ya enlazada."""
+        """Valida un movimiento antes de valorarlo: elegibilidad, sentido y que no esté ya enlazada."""
         src = _load_source(self.session, leg.source_kind, leg.source_id)
         if not src.eligible:
             raise DomainError(
@@ -401,7 +403,8 @@ class TransferLinkService:
             )
         if src.direction != side:
             raise DomainError(
-                "La pata no corresponde al sentido del movimiento", code="PATA_NO_VALIDA"
+                "La movimiento no corresponde al sentido del movimiento",
+                code="MOVIMIENTO_NO_VALIDO",
             )
         if (src.kind, src.source_id) in _linked_sources(self.session, link_id):
             raise DomainError(
@@ -414,7 +417,7 @@ class TransferLinkService:
     def deactivate_link(
         self, link_id: int, *, confirm: bool = False, reason: str = ""
     ) -> dict[str, Any]:
-        """Baja lógica del enlace: libera sus patas y conserva la fila y su auditoría."""
+        """Baja lógica del enlace: libera sus movimientos y conserva la fila y su auditoría."""
         if confirm is not True:
             raise DomainError(
                 "La baja de un enlace requiere confirmación explícita",
@@ -442,7 +445,7 @@ class TransferLinkService:
         return _link_dict(self.session, link)
 
     def get_link(self, link_id: int) -> dict[str, Any]:
-        """Un enlace con sus patas, nota, beneficio y estado; sin llamadas a la red."""
+        """Un enlace con sus movimientos, nota, beneficio y estado; sin llamadas a la red."""
         return _link_dict(self.session, self._required_link(link_id))
 
     def list_links(self, filters: TransferLinkFilter | None = None) -> list[dict[str, Any]]:

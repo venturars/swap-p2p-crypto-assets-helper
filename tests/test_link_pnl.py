@@ -27,7 +27,7 @@ def _enlace_guardado(
     eur_out: str | None,
     activo: bool = True,
 ) -> TransferLink:
-    """Enlace propio con sus dos patas ya valoradas; ``eur_out`` nulo deja la salida pendiente."""
+    """Enlace propio con sus dos movimientos ya valorados; ``eur_out`` nulo deja la salida pendiente."""
     entrada = banco(session, dia=dia, importe=eur_in, direccion="incoming")
     salida = efectivo(session, dia=dia, importe=eur_in, direccion="outgoing")
     ahora = datetime(2026, 6, 10, tzinfo=UTC)

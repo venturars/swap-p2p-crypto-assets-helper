@@ -19,7 +19,7 @@ from link_helpers import (  # noqa: F401 - fixtures autouse y tipos de prueba
     enlace,
     fijar_tipos,
     mediodia,
-    pata,
+    movimiento_enlace,
 )
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -212,7 +212,10 @@ def test_enlazar_no_cambia_los_saldos(
     antes = _resumen(session, settings)
 
     TransferLinkService(session, settings).create_link(
-        enlace(entrada=pata("cash", entrada.id), salida=pata("cash", salida.id))
+        enlace(
+            entrada=movimiento_enlace("cash", entrada.id),
+            salida=movimiento_enlace("cash", salida.id),
+        )
     )
     despues = _resumen(session, settings)
 
@@ -434,7 +437,7 @@ def test_cartera_dada_de_baja_no_aparece_ni_suma(
 def test_enlace_no_cambia_la_fila_de_cartera_y_apunta_a_su_movimiento(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    """RF-18: enlazar una salida de cripto no cambia la fila de la cartera; la pata sigue
+    """RF-18: enlazar una salida de cripto no cambia la fila de la cartera; el movimiento sigue
     apuntando al movimiento de red concreto."""
     from crypto_manager.operations.transfer_links import TransferLinkService
 
@@ -451,14 +454,17 @@ def test_enlace_no_cambia_la_fila_de_cartera_y_apunta_a_su_movimiento(
     antes = _resumen(session, settings)
 
     creado = TransferLinkService(session, settings).create_link(
-        enlace(entrada=pata("cash", entrada.id), salida=pata("chain", salida.id))
+        enlace(
+            entrada=movimiento_enlace("cash", entrada.id),
+            salida=movimiento_enlace("chain", salida.id),
+        )
     )
     despues = _resumen(session, settings)
 
     assert _fila(antes, billetera.id) == _fila(despues, billetera.id)
     assert antes["eur_total"] == despues["eur_total"]
-    patas = TransferLinkService(session, settings).get_link(creado["id"])["legs"]
-    assert {(p["source_kind"], p["source_id"]) for p in patas} == {
+    movimientos = TransferLinkService(session, settings).get_link(creado["id"])["legs"]
+    assert {(p["source_kind"], p["source_id"]) for p in movimientos} == {
         ("cash", entrada.id),
         ("chain", salida.id),
     }

@@ -1,4 +1,4 @@
-"""Valoración en EUR de las patas de un enlace, con Decimal y el tipo de la fecha del movimiento.
+"""Valoración en EUR de los movimientos de un enlace, con Decimal y el tipo de la fecha del movimiento.
 
 Reglas (RF-38): EUR se valora a sí mismo; una stablecoin USD usa el EUR/USD diario de la fuente
 (caché o red) de la fecha local del movimiento. Cualquier otra cripto, o una stablecoin sin tipo,
@@ -26,7 +26,7 @@ _CENT = Decimal("0.01")
 
 @dataclass(frozen=True)
 class LegValuation:
-    """Resultado de valorar una pata: valor EUR y tipo aplicado con su origen."""
+    """Resultado de valorar un movimiento: valor EUR y tipo aplicado con su origen."""
 
     eur_value: Decimal | None
     fx_rate_eur_usd: Decimal | None
@@ -82,7 +82,7 @@ def value_leg(
     local_date: date,
     fx_client: FrankfurterFxClient | None = None,
 ) -> LegValuation:
-    """Valora el importe completo de una pata con el tipo de su fecha local."""
+    """Valora el importe completo de un movimiento con el tipo de su fecha local."""
     if asset_code == ASSET_EUR:
         return LegValuation(
             eur_value=amount.quantize(_CENT, rounding=ROUND_HALF_UP),
@@ -101,7 +101,7 @@ def value_leg(
         return _pending()
     source_rate = round_rate(Decimal(str(rate["rate"])))
     if source_rate <= 0:
-        # Un tipo no positivo de la fuente no sirve para valorar: la pata queda pendiente.
+        # Un tipo no positivo de la fuente no sirve para valorar: el movimiento queda pendiente.
         return _pending()
     return LegValuation(
         eur_value=usd_amount_to_eur(amount, source_rate),

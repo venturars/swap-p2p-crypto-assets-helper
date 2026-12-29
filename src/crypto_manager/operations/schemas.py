@@ -403,7 +403,7 @@ LinkSource = Literal["bank", "cash", "chain"]
 
 
 class LinkLegInput(BaseModel):
-    """Pata de un enlace: referencia al movimiento completo de origen, sin importe propio."""
+    """Movimiento de un enlace: referencia al movimiento completo de origen, sin importe propio."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -412,7 +412,7 @@ class LinkLegInput(BaseModel):
 
 
 class TransferLinkCreate(BaseModel):
-    """Alta o corrección de un enlace: entrada y salida completas y una nota opcional."""
+    """Alta o corrección de un enlace: entrada y salida completos y una nota opcional."""
 
     model_config = ConfigDict(extra="forbid")
 

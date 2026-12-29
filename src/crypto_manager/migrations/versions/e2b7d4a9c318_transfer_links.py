@@ -1,11 +1,11 @@
-"""Enlaces de transferencia con patas de entrada y salida
+"""Enlaces de transferencia con movimientos de entrada y salida
 
 Revision ID: e2b7d4a9c318
 Revises: c5a2e8d1f473
 Create Date: 2026-12-28
 
-Crea ``transfer_links`` (enlace de dos patas: propia o P2P, con modo y valor de comisión) y
-``transfer_link_legs`` (una pata por lado, sobre un único movimiento de banco, efectivo o
+Crea ``transfer_links`` (enlace de dos movimientos: propia o P2P, con modo y valor de comisión) y
+``transfer_link_legs`` (un movimiento por lado, sobre un único movimiento de banco, efectivo o
 blockchain, con su importe enlazado y su valoración en EUR). No cambia datos existentes.
 
 La bajada elimina las dos tablas en orden inverso.

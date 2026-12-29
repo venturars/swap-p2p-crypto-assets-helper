@@ -24,7 +24,7 @@ from link_helpers import (  # noqa: F401 - fixtures autouse y tipos de prueba
     cartera,
     enlace,
     fijar_tipos,
-    pata,
+    movimiento_enlace,
 )
 from sqlalchemy.orm import Session
 
@@ -293,7 +293,7 @@ def _textos_html(widget: widgets.Widget) -> str:
     return "\n".join(partes)
 
 
-def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
+def test_render_links_y_movimientos_muestran_beneficio_estado_y_origen() -> None:
     enlace = {
         "id": 7,
         "link_date": date(2026, 6, 10),
@@ -336,7 +336,7 @@ def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
 
     listado = _textos_html(render_links([enlace]))
     resumen = render_link_summary(enlace)
-    patas = render_link_legs(enlace)
+    movimientos = render_link_legs(enlace)
 
     # RF-32 y RF-36: el listado no muestra tipo, contraparte ni nota.
     assert "Tipo" not in listado and "Contraparte" not in listado
@@ -346,9 +346,9 @@ def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
     assert "Contraparte" not in resumen and "<td>propia</td>" not in resumen
     assert "Pago &lt;script&gt;" in resumen and "<script>" not in resumen
     assert "8.00" in resumen and "7.41" in resumen and "ok" in resumen
-    assert "EUR/USD 1.08" in patas and "fecha efectiva 2026-06-10" in patas
-    assert "frankfurter (ecb)" in patas
-    assert "Tipo o precio" not in patas and "precio " not in patas
+    assert "EUR/USD 1.08" in movimientos and "fecha efectiva 2026-06-10" in movimientos
+    assert "frankfurter (ecb)" in movimientos
+    assert "Tipo o precio" not in movimientos and "precio " not in movimientos
 
 
 def test_render_listado_vacio_y_periodos() -> None:
@@ -542,8 +542,8 @@ def _dos_enlaces(session: Session, settings: Settings, instalar_tipos: Any) -> t
         session.commit()
         creado = servicio.create_link(
             enlace(
-                entrada=pata("bank", entrada.id),
-                salida=pata("chain", salida.id),
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("chain", salida.id),
                 notas=f"Nota {importe}",
             )
         )
@@ -577,11 +577,11 @@ def test_seleccion_por_fila_resalta_y_actualiza_el_detalle(
 
 
 def _detalle(raiz: widgets.Widget) -> str:
-    """Texto del panel de detalle: el ``widgets.HTML`` con la tabla de patas del enlace."""
+    """Texto del panel de detalle: el ``widgets.HTML`` con la tabla de movimientos del enlace."""
     for widget in _recorrer(raiz):
         if isinstance(widget, widgets.HTML) and "Tipo aplicado" in widget.value:
             return widget.value
-    raise AssertionError("No hay detalle de patas")
+    raise AssertionError("No hay detalle de movimientos")
 
 
 def test_boton_de_fila_dada_de_baja_esta_deshabilitado(
@@ -644,8 +644,8 @@ def test_corregir_y_dar_de_baja_actuan_sobre_el_seleccionado(
     assert servicio.get_link(primero)["is_active"] is True
 
 
-def _patas_de_ejemplo() -> dict[str, Any]:
-    """Enlace con una pata de entrada en banco y una de salida on-chain, para la tabla de patas."""
+def _movimientos_de_ejemplo() -> dict[str, Any]:
+    """Enlace con un movimiento de entrada en banco y otro de salida on-chain, para la tabla de movimientos."""
     comun = {
         "valuation_status": "ok",
         "fx_rate_eur_usd": None,
@@ -682,25 +682,27 @@ def _patas_de_ejemplo() -> dict[str, Any]:
     }
 
 
-def test_patas_muestran_sentido_y_columnas_separadas() -> None:
-    """RF-23 y RF-25: cabecera «Sentido», sin «Pata», y una columna por dato, en orden."""
-    patas = render_link_legs(_patas_de_ejemplo())
+def test_movimientos_muestran_sentido_y_columnas_separadas() -> None:
+    """RF-23 y RF-25: cabecera «Sentido», sin «Movimiento», y una columna por dato, en orden."""
+    movimientos = render_link_legs(_movimientos_de_ejemplo())
 
-    assert "<th>Sentido</th>" in patas and "<th>Pata</th>" not in patas
+    assert "<th>Sentido</th>" in movimientos and "<th>Movimiento</th>" not in movimientos
     assert (
         "<th>Sentido</th><th>Origen</th><th>Identificador</th><th>Importe</th>"
         "<th>Activo</th><th>Valor EUR</th><th>Tipo aplicado</th><th>Fuente</th>"
-    ) in patas
+    ) in movimientos
 
 
-def test_patas_separan_origen_identificador_importe_y_activo() -> None:
+def test_movimientos_separan_origen_identificador_importe_y_activo() -> None:
     """RF-25: origen solo con el tipo, identificador con #, importe solo número, activo con código."""
-    patas = render_link_legs(_patas_de_ejemplo())
+    movimientos = render_link_legs(_movimientos_de_ejemplo())
 
-    assert "<td>entrada</td><td>banco</td><td>#1</td><td>100.00</td><td>EUR</td>" in patas
-    assert "<td>salida</td><td>on-chain</td><td>#2</td><td>100</td><td>USDC_BASE</td>" in patas
-    assert "banco #1" not in patas and "on-chain #2" not in patas
-    assert "100.00 EUR" not in patas and "100 USDC_BASE" not in patas
+    assert "<td>entrada</td><td>banco</td><td>#1</td><td>100.00</td><td>EUR</td>" in movimientos
+    assert (
+        "<td>salida</td><td>on-chain</td><td>#2</td><td>100</td><td>USDC_BASE</td>" in movimientos
+    )
+    assert "banco #1" not in movimientos and "on-chain #2" not in movimientos
+    assert "100.00 EUR" not in movimientos and "100 USDC_BASE" not in movimientos
 
 
 def test_baja_no_tiene_casilla_ni_boton_de_cancelar(
@@ -859,7 +861,7 @@ def test_resumen_sin_nota_muestra_guion_y_de_baja_da_el_motivo() -> None:
 def test_resumen_va_entre_acciones_y_detalle_y_sigue_al_seleccionado(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    """RF-29: el resumen va entre la fila de acciones y la tabla de patas, y cambia con la selección."""
+    """RF-29: el resumen va entre la fila de acciones y la tabla de movimientos, y cambia con la selección."""
     _primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
     viewer = build_accounts_hub(settings)
     hijos = list(viewer.children)

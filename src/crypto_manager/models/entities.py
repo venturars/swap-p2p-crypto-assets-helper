@@ -580,7 +580,7 @@ class ImportBatch(Base):
 
 
 class TransferLink(Base):
-    """Enlace de dos patas: entrada y salida completas de una misma transferencia, con nota."""
+    """Enlace de dos movimientos: entrada y salida completos de una misma transferencia, con nota."""
 
     __tablename__ = "transfer_links"
     __table_args__ = (
@@ -602,7 +602,7 @@ class TransferLink(Base):
 
 
 class TransferLinkLeg(Base):
-    """Pata de un enlace: un movimiento completo de entrada o de salida y su valoración en EUR."""
+    """Movimiento de un enlace: un movimiento completo de entrada o de salida y su valoración en EUR."""
 
     __tablename__ = "transfer_link_legs"
     __table_args__ = (

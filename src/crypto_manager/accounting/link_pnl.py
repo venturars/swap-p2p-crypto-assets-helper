@@ -1,7 +1,7 @@
 """Resultado operativo de los enlaces por periodo (caja, no cálculo fiscal FIFO).
 
 Agrupa los enlaces activos por su fecha local (Europe/Madrid) en día, semana ISO, mes o año.
-El beneficio de un enlace es entrada EUR menos salida EUR. Un enlace con alguna pata pendiente
+El beneficio de un enlace es entrada EUR menos salida EUR. Un enlace con alguna movimiento pendiente
 cuenta en ``pending`` y no suma importes.
 Solo lee la base local.
 """
@@ -54,7 +54,7 @@ def _add(target: dict[str, Any], source: dict[str, Any]) -> None:
 
 
 def _link_figures(link: TransferLink) -> dict[str, Any] | None:
-    """Importes de un enlace valorado a céntimos; ``None`` si queda alguna pata pendiente."""
+    """Importes de un enlace valorado a céntimos; ``None`` si queda alguna movimiento pendiente."""
     by_side = {leg.side: leg for leg in link.legs}
     incoming = by_side.get("incoming")
     outgoing = by_side.get("outgoing")
