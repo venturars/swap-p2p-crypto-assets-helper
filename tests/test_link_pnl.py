@@ -1,7 +1,8 @@
 """Resultado operativo por periodo: día, semana ISO, mes y año (RF-10).
 
-Cubre los escenarios 7 y 8 de la spec. Los enlaces se guardan directamente en la base de prueba
-para aislar la agregación; el alta real con valoración se prueba en ``test_transfer_links.py``.
+Cubre los escenarios 7 y 8 de la spec y RF-36: el beneficio de un enlace es entrada EUR menos
+salida EUR, sin comisión. Los enlaces se guardan directamente en la base de prueba para aislar la
+agregación; el alta real con valoración se prueba en ``test_transfer_links.py``.
 """
 
 from __future__ import annotations
@@ -24,7 +25,6 @@ def _enlace_guardado(
     dia: date,
     eur_in: str,
     eur_out: str | None,
-    fee: str | None,
     activo: bool = True,
 ) -> TransferLink:
     """Enlace propio con sus dos patas ya valoradas; ``eur_out`` nulo deja la salida pendiente."""
@@ -32,11 +32,8 @@ def _enlace_guardado(
     salida = efectivo(session, dia=dia, importe=eur_in, direccion="outgoing")
     ahora = datetime(2026, 6, 10, tzinfo=UTC)
     link = TransferLink(
-        link_kind="own_transfer",
         link_date=dia,
-        fee_mode="fixed_eur",
-        fee_value=Decimal(fee or "0"),
-        fee_eur=None if fee is None else Decimal(fee),
+        notes="",
         is_active=activo,
         updated_at=ahora,
     )
@@ -48,7 +45,6 @@ def _enlace_guardado(
             side="incoming",
             bank_transaction_id=entrada.id,
             asset_code="EUR",
-            amount_linked=Decimal(eur_in),
             valuation_status="ok",
             eur_value=Decimal(eur_in),
             fx_source="eur",
@@ -60,7 +56,6 @@ def _enlace_guardado(
             side="outgoing",
             cash_movement_id=salida.id,
             asset_code="EUR",
-            amount_linked=Decimal(eur_in),
             valuation_status="pending" if eur_out is None else "ok",
             eur_value=None if eur_out is None else Decimal(eur_out),
             fx_source=None if eur_out is None else "eur",
@@ -75,8 +70,8 @@ def test_semana_iso_usa_anio_iso(session: Session) -> None:
     assert period_key(date(2026, 12, 28), "week") == "2026-W53"
     assert period_key(date(2027, 1, 1), "week") == "2026-W53"
 
-    _enlace_guardado(session, dia=date(2026, 12, 28), eur_in="10.00", eur_out="10.00", fee="0")
-    _enlace_guardado(session, dia=date(2027, 1, 1), eur_in="20.00", eur_out="15.00", fee="0")
+    _enlace_guardado(session, dia=date(2026, 12, 28), eur_in="10.00", eur_out="10.00")
+    _enlace_guardado(session, dia=date(2027, 1, 1), eur_in="20.00", eur_out="15.00")
     session.commit()
 
     resultado = aggregate_profit(session, "week")
@@ -97,8 +92,8 @@ def test_claves_de_periodo_con_formato_fijado() -> None:
 
 def test_periodos_excluyen_pendientes(session: Session) -> None:
     """Escenario 8: un enlace valorado y otro pendiente en junio de 2026."""
-    _enlace_guardado(session, dia=date(2026, 6, 10), eur_in="100.00", eur_out="92.59", fee="0")
-    _enlace_guardado(session, dia=date(2026, 6, 10), eur_in="50.00", eur_out=None, fee=None)
+    _enlace_guardado(session, dia=date(2026, 6, 10), eur_in="100.00", eur_out="92.59")
+    _enlace_guardado(session, dia=date(2026, 6, 10), eur_in="50.00", eur_out=None)
     session.commit()
 
     por_dia = aggregate_profit(session, "day")
@@ -119,8 +114,8 @@ def test_periodos_excluyen_pendientes(session: Session) -> None:
     assert por_anio["buckets"][0]["key"] == "2026"
 
 
-def test_pendiente_por_comision_no_suma_importes(session: Session) -> None:
-    _enlace_guardado(session, dia=date(2026, 6, 11), eur_in="30.00", eur_out="20.00", fee=None)
+def test_pendiente_no_suma_importes(session: Session) -> None:
+    _enlace_guardado(session, dia=date(2026, 6, 11), eur_in="30.00", eur_out=None)
     session.commit()
 
     resultado = aggregate_profit(session, "month")
@@ -128,12 +123,11 @@ def test_pendiente_por_comision_no_suma_importes(session: Session) -> None:
     assert resultado["totals"]["pending"] == 1
     assert resultado["totals"]["eur_in"] == Decimal("0.00")
     assert resultado["totals"]["profit_eur"] == Decimal("0.00")
+    assert "fee_eur" not in resultado["totals"]
 
 
 def test_enlaces_inactivos_no_cuentan(session: Session) -> None:
-    _enlace_guardado(
-        session, dia=date(2026, 6, 10), eur_in="10.00", eur_out="10.00", fee="0", activo=False
-    )
+    _enlace_guardado(session, dia=date(2026, 6, 10), eur_in="10.00", eur_out="10.00", activo=False)
     session.commit()
 
     resultado = aggregate_profit(session, "day")
@@ -143,9 +137,9 @@ def test_enlaces_inactivos_no_cuentan(session: Session) -> None:
 
 
 def test_rango_de_fechas_y_buckets_ordenados(session: Session) -> None:
-    _enlace_guardado(session, dia=date(2026, 3, 1), eur_in="1.00", eur_out="1.00", fee="0")
-    _enlace_guardado(session, dia=date(2026, 1, 15), eur_in="2.00", eur_out="1.00", fee="0")
-    _enlace_guardado(session, dia=date(2026, 2, 2), eur_in="3.00", eur_out="1.00", fee="0")
+    _enlace_guardado(session, dia=date(2026, 3, 1), eur_in="1.00", eur_out="1.00")
+    _enlace_guardado(session, dia=date(2026, 1, 15), eur_in="2.00", eur_out="1.00")
+    _enlace_guardado(session, dia=date(2026, 2, 2), eur_in="3.00", eur_out="1.00")
     session.commit()
 
     todo = aggregate_profit(session, "month")

@@ -178,42 +178,18 @@ def cadena(
     return tx
 
 
-def pata(
-    fuente: str,
-    identificador: int,
-    importe: str,
-    *,
-    tipo: str | None = None,
-    precio: str | None = None,
-) -> LinkLegInput:
-    return LinkLegInput(
-        source_kind=fuente,  # type: ignore[arg-type]
-        source_id=identificador,
-        amount=Decimal(importe),
-        manual_fx_rate=None if tipo is None else Decimal(tipo),
-        manual_usd_price=None if precio is None else Decimal(precio),
-    )
+def pata(fuente: str, identificador: int) -> LinkLegInput:
+    """Pata que apunta al movimiento completo; el importe lo toma el servicio del movimiento."""
+    return LinkLegInput(source_kind=fuente, source_id=identificador)  # type: ignore[arg-type]
 
 
 def enlace(
     *,
     entrada: LinkLegInput,
     salida: LinkLegInput,
-    tipo: str = "p2p",
-    alias: str | None = "Ana",
-    comision: str = "0",
-    modo: str = "fixed_eur",
-    fecha: date | None = None,
+    notas: str | None = None,
 ) -> TransferLinkCreate:
-    return TransferLinkCreate(
-        link_kind=tipo,  # type: ignore[arg-type]
-        counterparty_alias=alias if tipo == "p2p" else None,
-        fee_mode=modo,  # type: ignore[arg-type]
-        fee_value=Decimal(comision),
-        link_date=fecha,
-        incoming=entrada,
-        outgoing=salida,
-    )
+    return TransferLinkCreate(incoming=entrada, outgoing=salida, notes=notas)
 
 
 FxTabla = dict[Any, tuple[str, date] | None]

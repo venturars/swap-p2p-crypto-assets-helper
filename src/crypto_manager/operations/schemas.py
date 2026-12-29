@@ -400,74 +400,25 @@ class TokenCreate(BaseModel):
 
 
 LinkSource = Literal["bank", "cash", "chain"]
-LinkKind = Literal["own_transfer", "p2p"]
-LinkFeeMode = Literal["fixed_eur", "pct_outgoing"]
 
 
 class LinkLegInput(BaseModel):
-    """Pata de un enlace: movimiento, importe enlazado y tipo o precio manual opcional."""
+    """Pata de un enlace: referencia al movimiento completo de origen, sin importe propio."""
 
     model_config = ConfigDict(extra="forbid")
 
     source_kind: LinkSource
     source_id: StrictInt
-    amount: Decimal
-    manual_fx_rate: Decimal | None = None
-    manual_usd_price: Decimal | None = None
-
-    @field_validator("amount", "manual_fx_rate", "manual_usd_price", mode="before")
-    @classmethod
-    def reject_floats(cls, value: object, info: object) -> object:
-        return _no_float(value, getattr(info, "field_name", "importe"))
-
-    @field_validator("amount")
-    @classmethod
-    def check_amount(cls, value: Decimal) -> Decimal:
-        checked = _positive_decimal(value, "amount")
-        assert checked is not None
-        return checked
-
-    @field_validator("manual_fx_rate", "manual_usd_price")
-    @classmethod
-    def check_manual_positive(cls, value: Decimal | None, info: object) -> Decimal | None:
-        return _positive_decimal(value, getattr(info, "field_name", "tipo o precio manual"))
 
 
 class TransferLinkCreate(BaseModel):
-    """Alta o corrección de un enlace de dos patas: entrada, salida, comisión y alias."""
+    """Alta o corrección de un enlace: entrada y salida completas y una nota opcional."""
 
     model_config = ConfigDict(extra="forbid")
 
-    link_kind: LinkKind
-    counterparty_alias: str | None = None
-    fee_mode: LinkFeeMode = "fixed_eur"
-    fee_value: Decimal = Decimal("0")
-    link_date: date | None = None
     incoming: LinkLegInput
     outgoing: LinkLegInput
-
-    @field_validator("fee_value", mode="before")
-    @classmethod
-    def reject_float_fee(cls, value: object) -> object:
-        return _no_float(value, "fee_value")
-
-    @field_validator("fee_value")
-    @classmethod
-    def check_fee_non_negative(cls, value: Decimal) -> Decimal:
-        checked = _non_negative_decimal(value, "fee_value")
-        assert checked is not None
-        return checked
-
-    @field_validator("link_date", mode="before")
-    @classmethod
-    def strict_link_date(cls, value: object) -> object:
-        if value is None or value == "":
-            return None
-        if type(value) is date:
-            return value
-        if isinstance(value, str):
-            return date.fromisoformat(value)
-        raise ValueError("link_date debe ser una fecha AAAA-MM-DD o vacía")
+    notes: str | None = None
 
 
 class TransferLinkFilter(BaseModel):
@@ -475,7 +426,6 @@ class TransferLinkFilter(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    link_kind: LinkKind | None = None
     date_from: date | None = None
     date_to: date | None = None
     only_pending: bool = False

@@ -1,14 +1,16 @@
-"""Enlaces de transferencia: dos patas (entrada y salida), comisión y caja operativa.
+"""Enlaces de transferencia: una entrada completa y una salida completa, con nota.
 
 El servicio valida, valora con ``accounting.valuation`` y audita cada alta, corrección y baja.
+La nota no entra en la auditoría ni en los errores: la auditoría guarda ``notes_changed``.
 La lectura (candidatos, enlaces) usa solo la base local. La sesión la abre quien llama.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -27,11 +29,6 @@ from crypto_manager.models import (
     Wallet,
 )
 from crypto_manager.models.types import as_utc, to_madrid, utcnow
-from crypto_manager.operations.counterparties import (
-    CounterpartyCreate,
-    CounterpartyService,
-    validate_alias,
-)
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import (
     LinkLegInput,
@@ -42,11 +39,18 @@ from crypto_manager.repositories.audit import record_audit
 
 _CENT = Decimal("0.01")
 _SIDES = ("incoming", "outgoing")
+_NOTE_MAX = 500
 _LEG_COLUMN = {
     "bank": "bank_transaction_id",
     "cash": "cash_movement_id",
     "chain": "blockchain_transaction_id",
 }
+# Identificadores personales que no pueden ir en una nota: NIF, DNI, NIE e IBAN español.
+_PERSONAL_ID = re.compile(
+    r"\b(?:\d{8}[A-Z]|[XYZ]\d{7}[A-Z]|[A-HJNP-TVW]\d{7}[A-Z]|\d{9})\b"
+    r"|\bES\d{2}(?:\s?\d{4}){5}\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -63,25 +67,14 @@ class _Source:
     wallet_inactive: bool
 
 
-def resolve_fee(
-    fee_mode: Literal["fixed_eur", "pct_outgoing"],
-    fee_value: Decimal,
-    outgoing_eur: Decimal | None,
-) -> Decimal | None:
-    """EUR efectivo de la comisión a céntimos; ``None`` si depende de una pata pendiente."""
-    if fee_mode == "fixed_eur":
-        if fee_value < 0:
-            raise DomainError("La comisión fija no puede ser negativa", code="COMISION_NO_VALIDA")
-        return fee_value.quantize(_CENT, rounding=ROUND_HALF_UP)
-    if fee_mode == "pct_outgoing":
-        if not (Decimal(0) <= fee_value < Decimal(1)):
-            raise DomainError(
-                "La comisión porcentual debe estar en [0, 1)", code="COMISION_NO_VALIDA"
-            )
-        if outgoing_eur is None:
-            return None
-        return (outgoing_eur * fee_value).quantize(_CENT, rounding=ROUND_HALF_UP)
-    raise DomainError("Modo de comisión no reconocido", code="COMISION_NO_VALIDA")
+def check_notes(raw: str | None) -> str:
+    """Nota normalizada, vacía si no hay texto; rechaza un identificador personal o más de 500."""
+    text = (raw or "").strip()
+    if len(text) > _NOTE_MAX:
+        raise DomainError("La nota supera los 500 caracteres", code="NOTA_NO_VALIDA")
+    if _PERSONAL_ID.search(text):
+        raise DomainError("La nota no admite NIF, DNI, NIE ni IBAN", code="NOTA_NO_VALIDA")
+    return text
 
 
 def _local_date(value: Any) -> date:
@@ -92,7 +85,7 @@ def _local_date(value: Any) -> date:
 
 
 def _load_source(session: Session, kind: str, source_id: int) -> _Source:
-    """Carga el movimiento de origen y calcula si es elegible para enlazarse."""
+    """Carga el movimiento de origen completo y calcula si es elegible para enlazarse."""
     if kind == "bank":
         tx = session.get(BankTransaction, source_id)
         if tx is None:
@@ -141,38 +134,36 @@ def _load_source(session: Session, kind: str, source_id: int) -> _Source:
     raise DomainError("Tipo de movimiento no reconocido", code="MOVIMIENTO_NO_VALIDO")
 
 
-def _linked_map(
-    session: Session, exclude_link_id: int | None = None
-) -> dict[tuple[str, int], Decimal]:
-    """Importe enlazado por movimiento en los enlaces activos, sin el enlace excluido."""
+def _leg_source(leg: TransferLinkLeg) -> tuple[str, int]:
+    """Tipo y id del movimiento de una pata."""
+    kind = next(k for k, column in _LEG_COLUMN.items() if getattr(leg, column) is not None)
+    return kind, getattr(leg, _LEG_COLUMN[kind])
+
+
+def _linked_sources(session: Session, exclude_link_id: int | None = None) -> set[tuple[str, int]]:
+    """Movimientos ya usados por algún enlace activo, sin el enlace excluido."""
     query = (
         select(TransferLinkLeg, TransferLink.id)
         .join(TransferLink, TransferLinkLeg.link_id == TransferLink.id)
         .where(TransferLink.is_active.is_(True))
     )
-    totals: dict[tuple[str, int], Decimal] = {}
+    used: set[tuple[str, int]] = set()
     for leg, link_id in session.execute(query).all():
         if exclude_link_id is not None and link_id == exclude_link_id:
             continue
-        for kind, column in _LEG_COLUMN.items():
-            source_id = getattr(leg, column)
-            if source_id is not None:
-                key = (kind, source_id)
-                totals[key] = totals.get(key, Decimal(0)) + Decimal(leg.amount_linked)
-    return totals
+        used.add(_leg_source(leg))
+    return used
 
 
 def _snapshot_leg(leg: TransferLinkLeg) -> dict[str, Any]:
-    kind = next(k for k, column in _LEG_COLUMN.items() if getattr(leg, column) is not None)
+    kind, source_id = _leg_source(leg)
     return {
         "side": leg.side,
         "source_kind": kind,
-        "source_id": getattr(leg, _LEG_COLUMN[kind]),
+        "source_id": source_id,
         "asset_code": leg.asset_code,
-        "amount_linked": leg.amount_linked,
         "valuation_status": leg.valuation_status,
         "eur_value": leg.eur_value,
-        "usd_price": leg.usd_price,
         "fx_rate_eur_usd": leg.fx_rate_eur_usd,
         "fx_rate_date": leg.fx_rate_date,
         "fx_source": leg.fx_source,
@@ -180,18 +171,14 @@ def _snapshot_leg(leg: TransferLinkLeg) -> dict[str, Any]:
     }
 
 
-def _snapshot(session: Session, link: TransferLink) -> dict[str, Any]:
-    """Estado del enlace para auditoría: sin NIF ni datos identificativos de la contraparte."""
+def _snapshot(session: Session, link: TransferLink, notes_changed: bool = False) -> dict[str, Any]:
+    """Estado del enlace para auditoría: sin el texto de la nota (RF-39, RNF-06)."""
     legs = _legs(session, link.id)
     return {
-        "link_kind": link.link_kind,
-        "counterparty_alias": link.counterparty.name if link.counterparty else None,
         "link_date": link.link_date,
-        "fee_mode": link.fee_mode,
-        "fee_value": link.fee_value,
-        "fee_eur": link.fee_eur,
         "is_active": link.is_active,
         "deactivated_at": link.deactivated_at,
+        "notes_changed": notes_changed,
         "legs": [_snapshot_leg(leg) for leg in sorted(legs, key=lambda x: x.side)],
     }
 
@@ -202,20 +189,19 @@ def _legs(session: Session, link_id: int) -> list[TransferLinkLeg]:
     )
 
 
-def _leg_dict(leg: TransferLinkLeg) -> dict[str, Any]:
-    kind = next(k for k, column in _LEG_COLUMN.items() if getattr(leg, column) is not None)
+def _leg_dict(session: Session, leg: TransferLinkLeg) -> dict[str, Any]:
+    kind, source_id = _leg_source(leg)
     wallet_inactive = False
     if leg.blockchain_transaction is not None:
         wallet_inactive = not leg.blockchain_transaction.wallet.is_active
     return {
         "side": leg.side,
         "source_kind": kind,
-        "source_id": getattr(leg, _LEG_COLUMN[kind]),
+        "source_id": source_id,
         "asset_code": leg.asset_code,
-        "amount_linked": leg.amount_linked,
+        "amount": _load_source(session, kind, source_id).total,
         "eur_value": leg.eur_value,
         "valuation_status": leg.valuation_status,
-        "usd_price": leg.usd_price,
         "fx_rate_eur_usd": leg.fx_rate_eur_usd,
         "fx_rate_date": leg.fx_rate_date,
         "fx_source": leg.fx_source,
@@ -225,29 +211,22 @@ def _leg_dict(leg: TransferLinkLeg) -> dict[str, Any]:
 
 
 def _link_dict(session: Session, link: TransferLink) -> dict[str, Any]:
-    """Serializa un enlace con comisión, beneficio y estado a partir de lo guardado."""
+    """Serializa un enlace con su nota, beneficio y estado a partir de lo guardado."""
     legs = sorted(_legs(session, link.id), key=lambda x: x.side)
-    leg_rows = [_leg_dict(leg) for leg in legs]
+    leg_rows = [_leg_dict(session, leg) for leg in legs]
     by_side = {leg.side: leg for leg in legs}
     incoming = by_side.get("incoming")
     outgoing = by_side.get("outgoing")
     pending = (
-        any(leg.valuation_status != "ok" for leg in legs)
-        or link.fee_eur is None
-        or incoming is None
-        or outgoing is None
+        any(leg.valuation_status != "ok" for leg in legs) or incoming is None or outgoing is None
     )
     profit: Decimal | None = None
     if not pending:
-        profit = Decimal(incoming.eur_value) - Decimal(outgoing.eur_value) - Decimal(link.fee_eur)
+        profit = (Decimal(incoming.eur_value) - Decimal(outgoing.eur_value)).quantize(_CENT)
     return {
         "id": link.id,
-        "link_kind": link.link_kind,
-        "counterparty_alias": link.counterparty.name if link.counterparty else None,
+        "notes": link.notes,
         "link_date": link.link_date,
-        "fee_mode": link.fee_mode,
-        "fee_value": link.fee_value,
-        "fee_eur": link.fee_eur,
         "is_active": link.is_active,
         "deactivated_at": link.deactivated_at,
         "eur_in": incoming.eur_value if incoming and incoming.eur_value is not None else None,
@@ -269,10 +248,10 @@ class TransferLinkService:
     # ----- candidatos -------------------------------------------------------------------
 
     def list_candidates(self, side: Literal["incoming", "outgoing"]) -> list[dict[str, Any]]:
-        """Movimientos elegibles con importe pendiente mayor que cero, solo de la base local."""
+        """Movimientos elegibles del sentido pedido que no están en un enlace activo."""
         if side not in _SIDES:
             raise DomainError("El lado debe ser incoming u outgoing", code="PATA_NO_VALIDA")
-        linked = _linked_map(self.session)
+        used = _linked_sources(self.session)
         rows: list[_Source] = []
         for tx in self.session.scalars(
             select(BankTransaction).where(
@@ -301,10 +280,7 @@ class TransferLinkService:
 
         candidates: list[dict[str, Any]] = []
         for src in rows:
-            if not src.eligible:
-                continue
-            remaining = src.total - linked.get((src.kind, src.source_id), Decimal(0))
-            if remaining <= 0:
+            if not src.eligible or (src.kind, src.source_id) in used:
                 continue
             candidates.append(
                 {
@@ -313,35 +289,23 @@ class TransferLinkService:
                     "direction": src.direction,
                     "local_date": src.local_date,
                     "asset_code": src.asset_code,
-                    "total": src.total,
-                    "remaining": remaining,
+                    "amount": src.total,
                     "wallet_inactive": False,
                 }
             )
         candidates.sort(key=lambda c: (c["local_date"], c["source_kind"], c["source_id"]))
         return candidates
 
-    def remaining_amount(
-        self,
-        source_kind: str,
-        source_id: int,
-        exclude_link_id: int | None = None,
-    ) -> Decimal:
-        """Importe del movimiento menos lo ya enlazado en enlaces activos."""
-        src = _load_source(self.session, source_kind, source_id)
-        linked = _linked_map(self.session, exclude_link_id)
-        return src.total - linked.get((source_kind, source_id), Decimal(0))
-
     # ----- alta y corrección --------------------------------------------------------------
 
     def create_link(self, data: TransferLinkCreate, reason: str = "") -> dict[str, Any]:
-        """Crea un enlace de dos patas, lo valora y lo audita."""
+        """Crea un enlace de dos patas completas, lo valora y lo audita."""
         return self._save(None, data, reason or "Alta de enlace de transferencia")
 
     def update_link(
         self, link_id: int, data: TransferLinkCreate, reason: str = ""
     ) -> dict[str, Any]:
-        """Reemplaza tipo, alias, comisión, fecha y patas; revalora y audita antes y después."""
+        """Reemplaza las patas y la nota; revalora y audita antes y después."""
         return self._save(link_id, data, reason or "Corrección de enlace de transferencia")
 
     def _save(self, link_id: int | None, data: TransferLinkCreate, reason: str) -> dict[str, Any]:
@@ -353,7 +317,6 @@ class TransferLinkService:
                 raise DomainError("El enlace está dado de baja", code="ENLACE_INACTIVO")
             before = _snapshot(self.session, link)
 
-        alias = self._alias(data)
         if (data.incoming.source_kind, data.incoming.source_id) == (
             data.outgoing.source_kind,
             data.outgoing.source_id,
@@ -361,64 +324,39 @@ class TransferLinkService:
             raise DomainError("Las dos patas apuntan al mismo movimiento", code="PATA_DUPLICADA")
         incoming_src = self._check_leg(data.incoming, "incoming", link_id)
         outgoing_src = self._check_leg(data.outgoing, "outgoing", link_id)
-        self._check_fee(data.fee_mode, data.fee_value)
+        notes = check_notes(data.notes)
 
         values = {
             side: value_leg(
                 self.session,
                 self.settings,
                 asset_code=src.asset_code,
-                amount=leg.amount,
+                amount=src.total,
                 local_date=src.local_date,
-                manual_fx_rate=leg.manual_fx_rate,
-                manual_usd_price=leg.manual_usd_price,
             )
-            for side, leg, src in (
-                ("incoming", data.incoming, incoming_src),
-                ("outgoing", data.outgoing, outgoing_src),
-            )
+            for side, src in (("incoming", incoming_src), ("outgoing", outgoing_src))
         }
-        outgoing_eur = values["outgoing"].eur_value
-        fee_eur = resolve_fee(data.fee_mode, data.fee_value, outgoing_eur)
-        link_date = data.link_date or max(incoming_src.local_date, outgoing_src.local_date)
-        counterparty_id = None
-        if alias is not None:
-            counterparty_id = (
-                CounterpartyService(self.session).register_alias(CounterpartyCreate(alias=alias)).id
-            )
-
+        link_date = max(incoming_src.local_date, outgoing_src.local_date)
         now = utcnow()
         if link is None:
-            link = TransferLink(
-                link_kind=data.link_kind,
-                counterparty_id=counterparty_id,
-                link_date=link_date,
-                fee_mode=data.fee_mode,
-                fee_value=data.fee_value,
-                fee_eur=fee_eur,
-                is_active=True,
-                updated_at=now,
-            )
+            notes_changed = bool(notes)
+            link = TransferLink(link_date=link_date, notes=notes, is_active=True, updated_at=now)
             self.session.add(link)
             self.session.flush()
         else:
-            link.link_kind = data.link_kind
-            link.counterparty_id = counterparty_id
+            notes_changed = link.notes != notes
             link.link_date = link_date
-            link.fee_mode = data.fee_mode
-            link.fee_value = data.fee_value
-            link.fee_eur = fee_eur
+            link.notes = notes
             link.updated_at = now
 
         existing = {leg.side: leg for leg in _legs(self.session, link.id)}
-        for side, leg_input, src in (
-            ("incoming", data.incoming, incoming_src),
-            ("outgoing", data.outgoing, outgoing_src),
-        ):
-            self._write_leg(existing.get(side), link, side, leg_input, src, values[side])
+        for side, src in (("incoming", incoming_src), ("outgoing", outgoing_src)):
+            self._write_leg(existing.get(side), link, side, src, values[side])
         self.session.flush()
 
-        after = _snapshot(self.session, link)
+        after = _snapshot(self.session, link, notes_changed=notes_changed)
+        if before is not None:
+            before["notes_changed"] = False
         action = "create" if before is None else "update"
         record_audit(
             self.session, "transfer_link", str(link.id), action, before, after, reason=reason
@@ -431,7 +369,6 @@ class TransferLinkService:
         leg: TransferLinkLeg | None,
         link: TransferLink,
         side: str,
-        leg_input: LinkLegInput,
         src: _Source,
         value: LegValuation,
     ) -> None:
@@ -442,10 +379,8 @@ class TransferLinkService:
         leg.cash_movement_id = src.source_id if src.kind == "cash" else None
         leg.blockchain_transaction_id = src.source_id if src.kind == "chain" else None
         leg.asset_code = src.asset_code
-        leg.amount_linked = leg_input.amount
         leg.valuation_status = value.valuation_status
         leg.eur_value = value.eur_value
-        leg.usd_price = value.usd_price
         leg.fx_rate_eur_usd = value.fx_rate_eur_usd
         leg.fx_rate_date = value.fx_rate_date
         leg.fx_source = value.fx_source
@@ -457,29 +392,8 @@ class TransferLinkService:
             raise NotFoundError("Enlace de transferencia no encontrado")
         return link
 
-    def _alias(self, data: TransferLinkCreate) -> str | None:
-        raw = (data.counterparty_alias or "").strip() or None
-        if data.link_kind == "p2p":
-            if raw is None:
-                raise DomainError(
-                    "Un enlace P2P necesita alias de contraparte", code="CONTRAPARTE_NO_VALIDA"
-                )
-            return validate_alias(raw)
-        if raw is not None:
-            raise DomainError(
-                "Una transferencia propia no admite alias de contraparte",
-                code="CONTRAPARTE_NO_VALIDA",
-            )
-        return None
-
-    def _check_fee(self, fee_mode: str, fee_value: Decimal) -> None:
-        if fee_mode == "pct_outgoing" and not (Decimal(0) <= fee_value < Decimal(1)):
-            raise DomainError(
-                "La comisión porcentual debe estar en [0, 1)", code="COMISION_NO_VALIDA"
-            )
-
     def _check_leg(self, leg: LinkLegInput, side: str, link_id: int | None) -> _Source:
-        """Valida una pata antes de valorarla: elegibilidad, sentido e importe pendiente."""
+        """Valida una pata antes de valorarla: elegibilidad, sentido y que no esté ya enlazada."""
         src = _load_source(self.session, leg.source_kind, leg.source_id)
         if not src.eligible:
             raise DomainError(
@@ -489,11 +403,9 @@ class TransferLinkService:
             raise DomainError(
                 "La pata no corresponde al sentido del movimiento", code="PATA_NO_VALIDA"
             )
-        linked = _linked_map(self.session, link_id).get((src.kind, src.source_id), Decimal(0))
-        if leg.amount > src.total - linked:
+        if (src.kind, src.source_id) in _linked_sources(self.session, link_id):
             raise DomainError(
-                "El importe supera el pendiente del movimiento",
-                code="IMPORTE_SUPERIOR_PENDIENTE",
+                "El movimiento ya está en otro enlace activo", code="MOVIMIENTO_YA_ENLAZADO"
             )
         return src
 
@@ -530,7 +442,7 @@ class TransferLinkService:
         return _link_dict(self.session, link)
 
     def get_link(self, link_id: int) -> dict[str, Any]:
-        """Un enlace con sus patas, comisión, beneficio y estado; sin llamadas a la red."""
+        """Un enlace con sus patas, nota, beneficio y estado; sin llamadas a la red."""
         return _link_dict(self.session, self._required_link(link_id))
 
     def list_links(self, filters: TransferLinkFilter | None = None) -> list[dict[str, Any]]:
@@ -539,8 +451,6 @@ class TransferLinkService:
         query = select(TransferLink)
         if not flt.include_inactive:
             query = query.where(TransferLink.is_active.is_(True))
-        if flt.link_kind is not None:
-            query = query.where(TransferLink.link_kind == flt.link_kind)
         if flt.date_from is not None:
             query = query.where(TransferLink.link_date >= flt.date_from)
         if flt.date_to is not None:

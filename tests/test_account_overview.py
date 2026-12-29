@@ -212,12 +212,7 @@ def test_enlazar_no_cambia_los_saldos(
     antes = _resumen(session, settings)
 
     TransferLinkService(session, settings).create_link(
-        enlace(
-            entrada=pata("cash", entrada.id, "40.00"),
-            salida=pata("cash", salida.id, "40.00"),
-            tipo="own_transfer",
-            alias=None,
-        )
+        enlace(entrada=pata("cash", entrada.id), salida=pata("cash", salida.id))
     )
     despues = _resumen(session, settings)
 
@@ -456,12 +451,7 @@ def test_enlace_no_cambia_la_fila_de_cartera_y_apunta_a_su_movimiento(
     antes = _resumen(session, settings)
 
     creado = TransferLinkService(session, settings).create_link(
-        enlace(
-            entrada=pata("cash", entrada.id, "40.00"),
-            salida=pata("chain", salida.id, "40"),
-            tipo="own_transfer",
-            alias=None,
-        )
+        enlace(entrada=pata("cash", entrada.id), salida=pata("chain", salida.id))
     )
     despues = _resumen(session, settings)
 

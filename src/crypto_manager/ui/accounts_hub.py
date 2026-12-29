@@ -13,7 +13,7 @@ import html
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import ipywidgets as widgets
@@ -41,21 +41,17 @@ from crypto_manager.ui.theme import (
     table_html,
 )
 
-_LINK_KINDS = [("Transferencia propia", "own_transfer"), ("P2P con contraparte", "p2p")]
-_FEE_MODES = [("Importe fijo EUR", "fixed_eur"), ("Porcentaje de la salida", "pct_outgoing")]
 _SOURCE_LABEL = {"bank": "banco", "cash": "efectivo", "chain": "on-chain"}
 _PERIODS = [("Día", "day"), ("Semana ISO", "week"), ("Mes", "month"), ("Año", "year")]
-_DEFAULT_REASON = "Corrección de enlace de transferencia"
 _DEFAULT_CANCEL_REASON = "Baja de enlace de transferencia"
 _FORM_CODE = "ENLACE_NO_VALIDO"
 _FILTER_CODE = "FILTRO_NO_VALIDO"
 _HEADERS_LINKS = [
     "Id",
     "Fecha",
-    "Tipo",
     "Entrada EUR",
     "Salida EUR",
-    "Comisión %",
+    "Tanto efectivo %",
     "Beneficio EUR",
     "Estado",
 ]
@@ -71,7 +67,7 @@ _HEADERS_LEGS = [
     "Importe",
     "Activo",
     "Valor EUR",
-    "Tipo o precio aplicado",
+    "Tipo aplicado",
     "Fuente",
 ]
 _CANCEL_LABEL = "Dar de baja"
@@ -80,18 +76,16 @@ _ABORT_LABEL = "Cancelar"
 _HEADERS_SUMMARY = [
     "Id",
     "Fecha",
-    "Tipo",
-    "Contraparte",
-    "Comisión %",
+    "Tanto efectivo %",
     "Beneficio EUR",
     "Estado",
+    "Nota",
 ]
 _HEADERS_BALANCES = ["Cuenta", "Valor EUR"]
 _HEADERS_PERIODS = [
     "Periodo",
     "Recibido EUR",
     "Enviado EUR",
-    "Comisiones EUR",
     "Beneficio EUR",
     "Valorados",
     "Pendientes",
@@ -122,11 +116,6 @@ def _source(kind: str, source_id: int) -> str:
     return f"{_SOURCE_LABEL.get(kind, kind)} #{source_id}"
 
 
-def _optional(text: str) -> str | None:
-    stripped = text.strip()
-    return stripped or None
-
-
 def _parse_date(text: str, field: str) -> date | None:
     value = text.strip()
     if not value:
@@ -135,20 +124,6 @@ def _parse_date(text: str, field: str) -> date | None:
         return date.fromisoformat(value)
     except ValueError as exc:
         raise DomainError(f"{field}: fecha no válida, use AAAA-MM-DD", code=_FILTER_CODE) from exc
-
-
-def _parse_decimal(text: str, field: str) -> Decimal | None:
-    """Número con coma o punto decimal, siempre como ``Decimal``; vacío devuelve ``None``."""
-    value = text.strip().replace(",", ".")
-    if not value:
-        return None
-    try:
-        amount = Decimal(value)
-    except InvalidOperation as exc:
-        raise DomainError(f"{field}: número no válido", code=_FORM_CODE) from exc
-    if not amount.is_finite():
-        raise DomainError(f"{field}: número no válido", code=_FORM_CODE)
-    return amount
 
 
 def _wallet_cell(wallet: dict[str, Any]) -> str:
@@ -194,16 +169,14 @@ def render_balances(summary: dict[str, Any]) -> str:
 def _candidate_label(row: dict[str, Any]) -> str:
     return (
         f"{row['local_date'].isoformat()} · {_sentido(row['direction'])} · "
-        f"{row['asset_code']} · pendiente {_num(row['remaining'])} · "
+        f"{row['asset_code']} · importe {_num(row['amount'])} · "
         f"{_source(row['source_kind'], row['source_id'])}"
     )
 
 
 def _leg_detail(leg: dict[str, Any]) -> tuple[str, str]:
-    """Tipo o precio aplicado a una pata, con su origen; sin inventar valores."""
+    """Tipo aplicado a una pata, con su origen; sin inventar valores."""
     parts: list[str] = []
-    if leg["usd_price"] is not None:
-        parts.append(f"precio {_num(leg['usd_price'])} USD/ud")
     if leg["fx_rate_eur_usd"] is not None:
         parts.append(f"EUR/USD {_num(leg['fx_rate_eur_usd'])}")
     if leg["fx_rate_date"] is not None:
@@ -215,7 +188,7 @@ def _leg_detail(leg: dict[str, Any]) -> tuple[str, str]:
     return applied, source
 
 
-def _fee_pct(profit: Decimal | None, eur_out: Decimal | None) -> str:
+def _efectivo_pct(profit: Decimal | None, eur_out: Decimal | None) -> str:
     """Tanto efectivo del enlace: beneficio ÷ salida EUR × 100, dos decimales, negativo en pérdida."""
     if profit is None or eur_out is None:
         return "pendiente"
@@ -245,7 +218,7 @@ def render_link_legs(link: dict[str, Any]) -> str:
                     _sentido(leg["side"]),
                     _SOURCE_LABEL.get(leg["source_kind"], leg["source_kind"]),
                     f"#{leg['source_id']}",
-                    _num(leg["amount_linked"]),
+                    _num(leg["amount"]),
                     leg["asset_code"],
                     _num(leg["eur_value"]) if leg["valuation_status"] == "ok" else "pendiente",
                     applied,
@@ -259,18 +232,16 @@ def render_link_legs(link: dict[str, Any]) -> str:
 
 
 def render_link_summary(link: dict[str, Any]) -> str:
-    """Resumen del enlace elegido: id, fecha, tipo, contraparte (solo P2P), comisión, beneficio y estado."""
-    is_p2p = link["link_kind"] == "p2p"
+    """Resumen del enlace elegido: id, fecha, tanto efectivo, beneficio, estado y nota."""
     status = _link_status(link)
     row = _row(
         [
             link["id"],
             link["link_date"].isoformat(),
-            "P2P" if is_p2p else "propia",
-            (link["counterparty_alias"] or "—") if is_p2p else "—",
-            _fee_pct(link["profit_eur"], link["eur_out"]),
+            _efectivo_pct(link["profit_eur"], link["eur_out"]),
             _num(link["profit_eur"]),
             status,
+            link["notes"] or "—",
         ]
     )
     reason = _STATUS_REASON.get(status)
@@ -306,10 +277,9 @@ def render_links(
         values = [
             link["id"],
             link["link_date"].isoformat(),
-            "P2P" if link["link_kind"] == "p2p" else "propia",
             _num(link["eur_in"]),
             _num(link["eur_out"]),
-            _fee_pct(link["profit_eur"], link["eur_out"]),
+            _efectivo_pct(link["profit_eur"], link["eur_out"]),
             _num(link["profit_eur"]),
             _link_status(link),
         ]
@@ -333,7 +303,6 @@ def render_periods(period: str, result: dict[str, Any]) -> str:
             bucket["key"],
             _num(bucket["eur_in"]),
             _num(bucket["eur_out"]),
-            _num(bucket["fee_eur"]),
             _num(bucket["profit_eur"]),
             bucket["links"],
             bucket["pending"],
@@ -369,9 +338,6 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     balance_view = widgets.HTML(value="")
     filter_from = widgets.Text(description="Desde", placeholder="AAAA-MM-DD")
     filter_to = widgets.Text(description="Hasta", placeholder="AAAA-MM-DD")
-    filter_kind = widgets.Dropdown(
-        options=[("Todos", None), *_LINK_KINDS], value=None, description="Tipo"
-    )
     filter_pending = widgets.Checkbox(value=False, description="Solo pendientes")
     filter_inactive = widgets.Checkbox(value=False, description="Incluir dados de baja")
     btn_apply = widgets.Button(
@@ -399,21 +365,12 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     action_view = widgets.HTML(value="")
 
     form_title = widgets.HTML(value="<h4>Nuevo enlace</h4>")
-    form_kind = widgets.Dropdown(options=_LINK_KINDS, value="own_transfer", description="Tipo")
-    form_alias = widgets.Text(description="Alias", placeholder="Solo para P2P")
-    form_fee_mode = widgets.Dropdown(options=_FEE_MODES, value="fixed_eur", description="Comisión")
-    form_fee_value = widgets.Text(description="Valor", placeholder="0.00")
-    form_date = widgets.Text(description="Fecha", placeholder="AAAA-MM-DD, vacío = la más tardía")
-    form_reason = widgets.Text(description="Motivo", placeholder="Opcional, solo en corrección")
+    form_notes = widgets.Text(
+        description="Nota", placeholder="Opcional, sin NIF, DNI, NIE ni IBAN (máx. 500)"
+    )
 
     in_select = widgets.Dropdown(options=[], description="Entrada")
-    in_amount = widgets.Text(description="Importe", placeholder="0.00")
-    in_fx = widgets.Text(description="EUR/USD", placeholder="solo stablecoin sin tipo")
-    in_price = widgets.Text(description="Precio USD", placeholder="solo cripto no stablecoin")
     out_select = widgets.Dropdown(options=[], description="Salida")
-    out_amount = widgets.Text(description="Importe", placeholder="0.00")
-    out_fx = widgets.Text(description="EUR/USD", placeholder="solo stablecoin sin tipo")
-    out_price = widgets.Text(description="Precio USD", placeholder="solo cripto no stablecoin")
 
     btn_save = widgets.Button(
         description="Guardar enlace", icon="save", style=button_style("primary")
@@ -452,7 +409,6 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
 
     def _refresh_links() -> None:
         flt = TransferLinkFilter(
-            link_kind=filter_kind.value,
             date_from=_parse_date(filter_from.value, "Desde"),
             date_to=_parse_date(filter_to.value, "Hasta"),
             only_pending=filter_pending.value,
@@ -527,61 +483,22 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     def _clear_form() -> None:
         state["editing"] = None
         form_title.value = "<h4>Nuevo enlace</h4>"
-        form_kind.value = "own_transfer"
-        form_alias.value = ""
-        form_fee_mode.value = "fixed_eur"
-        form_fee_value.value = ""
-        form_date.value = ""
-        form_reason.value = ""
+        form_notes.value = ""
         in_select.value = None
-        in_amount.value = ""
-        in_fx.value = ""
-        in_price.value = ""
         out_select.value = None
-        out_amount.value = ""
-        out_fx.value = ""
-        out_price.value = ""
         btn_save.description = "Guardar enlace"
 
-    def _on_pick(side: str, amount_widget: widgets.Text) -> Any:
-        """Al elegir un movimiento, propone su importe pendiente; la persona puede cambiarlo."""
-
-        def handler(change: dict[str, Any]) -> None:
-            if change["name"] != "value" or change["new"] is None:
-                return
-            for row in state["candidates"][side]:
-                if (row["source_kind"], row["source_id"]) == change["new"]:
-                    amount_widget.value = _num(row["remaining"])
-                    return
-
-        return handler
-
-    def _leg(select_value: Any, amount: str, fx: str, price: str, field: str) -> LinkLegInput:
+    def _leg(select_value: Any, field: str) -> LinkLegInput:
         if select_value is None:
             raise DomainError(f"{field}: seleccione un movimiento", code=_FORM_CODE)
         kind, source_id = select_value
-        parsed_amount = _parse_decimal(amount, f"{field} importe")
-        if parsed_amount is None:
-            raise DomainError(f"{field}: importe obligatorio", code=_FORM_CODE)
-        return LinkLegInput(
-            source_kind=kind,
-            source_id=source_id,
-            amount=parsed_amount,
-            manual_fx_rate=_parse_decimal(fx, f"{field} EUR/USD"),
-            manual_usd_price=_parse_decimal(price, f"{field} precio USD"),
-        )
+        return LinkLegInput(source_kind=kind, source_id=source_id)
 
     def _form_data() -> TransferLinkCreate:
         return TransferLinkCreate(
-            link_kind=form_kind.value,
-            counterparty_alias=_optional(form_alias.value),
-            fee_mode=form_fee_mode.value,
-            fee_value=_parse_decimal(form_fee_value.value, "Comisión") or Decimal("0"),
-            link_date=_parse_date(form_date.value, "Fecha"),
-            incoming=_leg(in_select.value, in_amount.value, in_fx.value, in_price.value, "Entrada"),
-            outgoing=_leg(
-                out_select.value, out_amount.value, out_fx.value, out_price.value, "Salida"
-            ),
+            incoming=_leg(in_select.value, "Entrada"),
+            outgoing=_leg(out_select.value, "Salida"),
+            notes=form_notes.value,
         )
 
     def _on_save(_button: widgets.Button) -> None:
@@ -593,8 +510,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
                     service.create_link(data)
                     done = "Enlace registrado."
                 else:
-                    reason = _optional(form_reason.value) or _DEFAULT_REASON
-                    service.update_link(state["editing"], data, reason)
+                    service.update_link(state["editing"], data)
                     done = "Corrección registrada."
         except Exception as exc:
             form_view.value = render_error(exc, "guardar el enlace")
@@ -617,22 +533,11 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         legs = {leg["side"]: leg for leg in link["legs"]}
         state["editing"] = link_id
         form_title.value = f"<h4>Corregir enlace {_esc(link_id)}</h4>"
-        form_kind.value = link["link_kind"]
-        form_alias.value = link["counterparty_alias"] or ""
-        form_fee_mode.value = link["fee_mode"]
-        form_fee_value.value = _num(link["fee_value"])
-        form_date.value = link["link_date"].isoformat()
-        form_reason.value = ""
+        form_notes.value = link["notes"]
         in_select.options = _candidate_options("incoming", legs["incoming"])
         out_select.options = _candidate_options("outgoing", legs["outgoing"])
         in_select.value = (legs["incoming"]["source_kind"], legs["incoming"]["source_id"])
         out_select.value = (legs["outgoing"]["source_kind"], legs["outgoing"]["source_id"])
-        in_amount.value = _num(legs["incoming"]["amount_linked"])
-        out_amount.value = _num(legs["outgoing"]["amount_linked"])
-        in_fx.value = ""
-        in_price.value = ""
-        out_fx.value = ""
-        out_price.value = ""
         btn_save.description = "Guardar corrección"
         form_view.value = ""
 
@@ -678,8 +583,6 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         except Exception as exc:
             links_view.children = [widgets.HTML(value=render_error(exc, "aplicar los filtros"))]
 
-    in_select.observe(_on_pick("incoming", in_amount), names="value")
-    out_select.observe(_on_pick("outgoing", out_amount), names="value")
     btn_apply.on_click(_on_apply)
     btn_edit.on_click(_on_edit)
     btn_cancel.on_click(_on_cancel)
@@ -696,7 +599,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             widgets.HTML(value="<h4>Saldos</h4>"),
             balance_view,
             widgets.HTML(value="<h4>Enlaces de transferencia</h4>"),
-            widgets.HBox([filter_from, filter_to, filter_kind]),
+            widgets.HBox([filter_from, filter_to]),
             widgets.HBox([filter_pending, filter_inactive, btn_apply]),
             links_view,
             widgets.HTML(value="<h4>Detalle del enlace</h4>"),
@@ -706,15 +609,11 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             action_view,
             widgets.HTML(value="<h4>Alta y corrección</h4>"),
             form_title,
-            widgets.HBox([form_kind, form_alias]),
-            widgets.HBox([form_fee_mode, form_fee_value, form_date]),
             widgets.HTML(value="<p>Entrada</p>"),
-            widgets.HBox([in_select, in_amount]),
-            widgets.HBox([in_fx, in_price]),
+            in_select,
             widgets.HTML(value="<p>Salida</p>"),
-            widgets.HBox([out_select, out_amount]),
-            widgets.HBox([out_fx, out_price]),
-            form_reason,
+            out_select,
+            form_notes,
             widgets.HBox([btn_save, btn_new]),
             form_view,
             widgets.HTML(value="<h4>Resultado por periodo</h4>"),

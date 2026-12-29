@@ -1,7 +1,8 @@
 """Resultado operativo de los enlaces por periodo (caja, no cálculo fiscal FIFO).
 
 Agrupa los enlaces activos por su fecha local (Europe/Madrid) en día, semana ISO, mes o año.
-Un enlace con alguna pata o comisión pendiente cuenta en ``pending`` y no suma importes.
+El beneficio de un enlace es entrada EUR menos salida EUR. Un enlace con alguna pata pendiente
+cuenta en ``pending`` y no suma importes.
 Solo lee la base local.
 """
 
@@ -41,7 +42,6 @@ def _empty_bucket(key: str) -> dict[str, Any]:
         "key": key,
         "eur_in": Decimal("0.00"),
         "eur_out": Decimal("0.00"),
-        "fee_eur": Decimal("0.00"),
         "profit_eur": Decimal("0.00"),
         "links": 0,
         "pending": 0,
@@ -49,12 +49,12 @@ def _empty_bucket(key: str) -> dict[str, Any]:
 
 
 def _add(target: dict[str, Any], source: dict[str, Any]) -> None:
-    for field in ("eur_in", "eur_out", "fee_eur", "profit_eur", "links", "pending"):
+    for field in ("eur_in", "eur_out", "profit_eur", "links", "pending"):
         target[field] += source[field]
 
 
 def _link_figures(link: TransferLink) -> dict[str, Any] | None:
-    """Importes de un enlace valorado a céntimos; ``None`` si queda alguna pata o comisión."""
+    """Importes de un enlace valorado a céntimos; ``None`` si queda alguna pata pendiente."""
     by_side = {leg.side: leg for leg in link.legs}
     incoming = by_side.get("incoming")
     outgoing = by_side.get("outgoing")
@@ -62,16 +62,14 @@ def _link_figures(link: TransferLink) -> dict[str, Any] | None:
         return None
     if incoming.valuation_status != "ok" or outgoing.valuation_status != "ok":
         return None
-    if link.fee_eur is None or incoming.eur_value is None or outgoing.eur_value is None:
+    if incoming.eur_value is None or outgoing.eur_value is None:
         return None
     eur_in = Decimal(incoming.eur_value)
     eur_out = Decimal(outgoing.eur_value)
-    fee = Decimal(link.fee_eur)
     return {
         "eur_in": eur_in,
         "eur_out": eur_out,
-        "fee_eur": fee,
-        "profit_eur": (eur_in - eur_out - fee).quantize(_CENT),
+        "profit_eur": (eur_in - eur_out).quantize(_CENT),
     }
 
 

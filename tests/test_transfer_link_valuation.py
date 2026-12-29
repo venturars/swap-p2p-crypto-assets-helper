@@ -1,7 +1,8 @@
-"""Valoración de patas (RF-04), tipo vigente (RF-13) y validaciones de tipos manuales.
+"""Valoración de patas (RF-38), tipo vigente (RF-13) y reglas sin campos manuales.
 
-Cubre los escenarios 5, 6, 14, 15 y 16 de la spec y los casos CB-08, CB-09, CB-10 y CB-17. El
-cliente real de Frankfurter se prueba con un ``http`` falso; ninguna prueba sale a la red.
+Cubre RF-38 y RNF-06: EUR se valora a sí mismo, una stablecoin USD usa el EUR/USD diario y el
+resto queda pendiente sin valor. El cliente real de Frankfurter se prueba con un ``http`` falso;
+ninguna prueba sale a la red.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from link_helpers import (  # noqa: F401 - fixtures autouse y tipos de prueba
     bloquear_red,
     cadena,
     cartera,
+    efectivo,
     enlace,
     fijar_tipos,
     pata,
@@ -33,8 +35,8 @@ from crypto_manager.accounting.valuation import (
     value_leg,
 )
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import ExchangeRate, TransferLink
-from crypto_manager.operations.errors import DomainError, ExternalError
+from crypto_manager.models import ExchangeRate
+from crypto_manager.operations.errors import ExternalError
 from crypto_manager.operations.schemas import LinkLegInput
 from crypto_manager.operations.transfer_links import TransferLinkService
 
@@ -93,11 +95,17 @@ class _FuenteFija:
         }
 
 
+def _ahora() -> Any:
+    from datetime import UTC, datetime
+
+    return datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
+
+
 def _valorar(session: Session, settings: Settings, fuente: Any, **kwargs: Any) -> Any:
     return value_leg(session, settings, fx_client=fuente, **kwargs)
 
 
-# ----- funciones puras y casos del valor de cada pata ----------------------------------------
+# ----- funciones puras y valor de cada pata -------------------------------------------------
 
 
 def test_usd_amount_to_eur_redondea_a_centimos_medio_hacia_arriba() -> None:
@@ -111,7 +119,9 @@ def test_stablecoins_del_catalogo_y_no_stablecoins(session: Session, settings: S
     assert "TKN_BASE" not in codigos
 
 
-def test_pata_en_eur_vale_su_importe(session: Session, settings: Settings) -> None:
+def test_pata_en_eur_vale_su_importe_redondeado_a_centimos(
+    session: Session, settings: Settings
+) -> None:
     valor = _valorar(
         session, settings, None, asset_code="EUR", amount=Decimal("60"), local_date=JUNIO_10
     )
@@ -119,25 +129,135 @@ def test_pata_en_eur_vale_su_importe(session: Session, settings: Settings) -> No
     assert valor.fx_source == "eur"
     assert valor.valuation_status == "ok"
 
+    medio = _valorar(
+        session, settings, None, asset_code="EUR", amount=Decimal("0.125"), local_date=JUNIO_10
+    )
+    assert medio.eur_value == Decimal("0.13")
 
-def test_tipo_manual_no_aplica_a_una_pata_en_eur(session: Session, settings: Settings) -> None:
-    with pytest.raises(DomainError) as exc:
-        _valorar(
+
+def test_stablecoin_usa_el_tipo_diario_del_movimiento(session: Session, settings: Settings) -> None:
+    """RF-38: 100 USDC con EUR/USD 1,08 de la fecha local valen 92,59 EUR."""
+    valor = _valorar(
+        session,
+        settings,
+        _FuenteFija({JUNIO_10: ("1.08", JUNIO_10)}),
+        asset_code="USDC_BASE",
+        amount=Decimal("100"),
+        local_date=JUNIO_10,
+    )
+
+    assert valor.valuation_status == "ok"
+    assert valor.eur_value == Decimal("92.59")
+    assert valor.fx_rate_eur_usd == Decimal("1.08")
+    assert valor.fx_rate_date == JUNIO_10
+    assert valor.fx_source == "frankfurter"
+    assert valor.fx_provider == "ecb"
+
+
+def test_stablecoin_sin_tipo_de_la_fecha_queda_pendiente_sin_valor(
+    session: Session, settings: Settings
+) -> None:
+    """RF-38: sin tipo para la fecha no se inventa ninguno; la pata queda pendiente."""
+    valor = _valorar(
+        session,
+        settings,
+        _FuenteFija({}),
+        asset_code="USDC_BASE",
+        amount=Decimal("100"),
+        local_date=JUNIO_10,
+    )
+
+    assert valor.valuation_status == "pending"
+    assert valor.eur_value is None
+    assert valor.fx_rate_eur_usd is None
+    assert valor.fx_source is None
+
+
+def test_tipo_no_positivo_de_la_fuente_deja_la_pata_pendiente(
+    session: Session, settings: Settings
+) -> None:
+    """Un tipo que redondea a cero no sirve para valorar: la pata queda pendiente."""
+    valor = _valorar(
+        session,
+        settings,
+        _FuenteFija({JUNIO_10: ("0.00001", JUNIO_10)}),
+        asset_code="USDC_BASE",
+        amount=Decimal("100"),
+        local_date=JUNIO_10,
+    )
+
+    assert valor.valuation_status == "pending"
+    assert valor.eur_value is None
+
+
+def test_tipo_de_la_fuente_se_redondea_antes_de_valorar(
+    session: Session, settings: Settings
+) -> None:
+    """RF-26: el tipo 1,08559 de la fuente se valora como 1,0856: 100 USDC valen 92,11 EUR."""
+    valor = _valorar(
+        session,
+        settings,
+        _FuenteFija({JUNIO_10: ("1.08559", JUNIO_10)}),
+        asset_code="USDC_BASE",
+        amount=Decimal("100"),
+        local_date=JUNIO_10,
+    )
+
+    assert valor.fx_rate_eur_usd == Decimal("1.0856")
+    assert valor.eur_value == Decimal("92.11")
+
+
+@pytest.mark.parametrize("asset_code", ["TKN_BASE", "BTC_BASE"])
+def test_cripto_que_no_es_stablecoin_queda_pendiente_aunque_haya_tipo(
+    session: Session, settings: Settings, asset_code: str
+) -> None:
+    """RF-38: cualquier otra cripto queda pendiente; no hay precio USD manual que la complete."""
+    valor = _valorar(
+        session,
+        settings,
+        _FuenteFija({JUNIO_10: ("1.08", JUNIO_10)}),
+        asset_code=asset_code,
+        amount=Decimal("50"),
+        local_date=JUNIO_10,
+    )
+
+    assert valor.valuation_status == "pending"
+    assert valor.eur_value is None
+    assert valor.fx_rate_eur_usd is None
+
+
+def test_valor_no_admite_tipos_ni_precios_manuales(session: Session, settings: Settings) -> None:
+    with pytest.raises(TypeError):
+        value_leg(  # type: ignore[call-arg]
             session,
             settings,
-            None,
-            asset_code="EUR",
+            asset_code="USDC_BASE",
             amount=Decimal("1"),
             local_date=JUNIO_10,
             manual_fx_rate=Decimal("1.1"),
         )
-    assert exc.value.code == "TIPO_MANUAL_NO_APLICA"
 
 
-def test_sin_tipo_queda_pendiente_y_acepta_manual(
+def test_pata_no_acepta_campos_manuales_en_el_esquema() -> None:
+    with pytest.raises(ValidationError):
+        LinkLegInput(
+            source_kind="chain",
+            source_id=1,
+            manual_usd_price=Decimal("2"),  # type: ignore[call-arg]
+        )
+    with pytest.raises(ValidationError):
+        LinkLegInput(
+            source_kind="bank",
+            source_id=1,
+            manual_fx_rate=Decimal("1.1"),  # type: ignore[call-arg]
+        )
+
+
+def test_sin_tipo_queda_pendiente_y_se_completa_al_llegar_el_tipo(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    """Escenario 5, con la fuente sin red: pata pendiente; luego, el tipo manual la valora."""
+    """Sin tipo en la fuente, el enlace queda pendiente; al corregirlo con la fuente disponible
+    se valora con el tipo de la fecha del movimiento."""
     instalar_tipos({})
     salida = cadena(
         session,
@@ -151,43 +271,30 @@ def test_sin_tipo_queda_pendiente_y_acepta_manual(
     session.commit()
     servicio = TransferLinkService(session, settings)
     link = servicio.create_link(
-        enlace(entrada=pata("bank", entrada.id, "60.00"), salida=pata("chain", salida.id, "50"))
+        enlace(entrada=pata("bank", entrada.id), salida=pata("chain", salida.id))
     )
     assert link["status"] == "pendiente"
     assert link["profit_eur"] is None
     pendiente = next(leg for leg in link["legs"] if leg["side"] == "outgoing")
     assert pendiente["valuation_status"] == "pending"
+    assert pendiente["amount"] == Decimal("50")
 
+    instalar_tipos({JUNIO_10: ("1.10", JUNIO_10)})
     corregido = servicio.update_link(
         link["id"],
-        enlace(
-            entrada=pata("bank", entrada.id, "60.00"),
-            salida=pata("chain", salida.id, "50", tipo="1.10"),
-        ),
+        enlace(entrada=pata("bank", entrada.id), salida=pata("chain", salida.id)),
     )
 
     assert corregido["status"] == "ok"
+    valorada = next(leg for leg in corregido["legs"] if leg["side"] == "outgoing")
+    assert valorada["fx_source"] == "frankfurter"
+    assert valorada["eur_value"] == Decimal("45.45")
+    assert valorada["fx_rate_date"] == JUNIO_10
     assert corregido["profit_eur"] == Decimal("14.55")
-    manual = next(leg for leg in corregido["legs"] if leg["side"] == "outgoing")
-    assert manual["fx_source"] == "manual"
-    assert manual["eur_value"] == Decimal("45.45")
-    assert manual["fx_rate_date"] == JUNIO_10
 
 
-def test_manual_en_stablecoin_con_fuente_que_ofrece_tipo_se_rechaza(
-    session: Session, settings: Settings
-) -> None:
-    with pytest.raises(DomainError) as exc:
-        _valorar(
-            session,
-            settings,
-            _FuenteFija({JUNIO_10: ("1.08", JUNIO_10)}),
-            asset_code="USDC_BASE",
-            amount=Decimal("50"),
-            local_date=JUNIO_10,
-            manual_fx_rate=Decimal("1.10"),
-        )
-    assert exc.value.code == "TIPO_MANUAL_NO_NECESARIO"
+def test_eur_usd_para_fecha_sin_fuente_devuelve_none(session: Session, settings: Settings) -> None:
+    assert eur_usd_for_date(session, settings, JUNIO_10, _FuenteFija({})) is None
 
 
 def test_fecha_efectiva_de_fin_de_semana_viene_de_la_fuente(
@@ -271,249 +378,3 @@ def test_tipo_con_fecha_no_cambia_y_usa_cache_primero(session: Session, settings
 
     assert resultado["rate"] == Decimal("1.08")
     assert http.calls == 0
-
-
-def test_precio_usd_manual_convierte_con_eur_usd_de_la_fecha(
-    session: Session, settings: Settings
-) -> None:
-    """Escenario 15: 50 unidades a 2,00 USD con EUR/USD 1,08 valen 92,59 EUR."""
-    valor = _valorar(
-        session,
-        settings,
-        _FuenteFija({JUNIO_10: ("1.08", JUNIO_10)}),
-        asset_code="TKN_BASE",
-        amount=Decimal("50"),
-        local_date=JUNIO_10,
-        manual_usd_price=Decimal("2.00"),
-    )
-
-    assert valor.valuation_status == "ok"
-    assert valor.eur_value == Decimal("92.59")
-    assert valor.usd_price == Decimal("2.00")
-    assert valor.fx_rate_eur_usd == Decimal("1.08")
-    assert valor.fx_rate_date == JUNIO_10
-    assert valor.fx_source == "manual"
-    assert valor.fx_provider == "ecb"
-
-
-def test_precio_manual_sin_eur_usd_queda_pendiente(session: Session, settings: Settings) -> None:
-    """Escenario 16: sin EUR/USD para la fecha no se inventa tipo; la pata queda pendiente."""
-    valor = _valorar(
-        session,
-        settings,
-        _FuenteFija({}),
-        asset_code="TKN_BASE",
-        amount=Decimal("50"),
-        local_date=JUNIO_10,
-        manual_usd_price=Decimal("2.00"),
-    )
-
-    assert valor.valuation_status == "pending"
-    assert valor.eur_value is None
-    assert valor.fx_rate_eur_usd is None
-    assert valor.usd_price == Decimal("2.00")
-
-
-def test_cripto_sin_precio_manual_queda_pendiente(session: Session, settings: Settings) -> None:
-    """CB-10: sin precio manual, la cripto que no es stablecoin queda pendiente."""
-    valor = _valorar(
-        session,
-        settings,
-        _FuenteFija({JUNIO_10: ("1.08", JUNIO_10)}),
-        asset_code="TKN_BASE",
-        amount=Decimal("50"),
-        local_date=JUNIO_10,
-    )
-    assert valor.valuation_status == "pending"
-    assert valor.eur_value is None
-
-
-def test_stablecoin_con_manual_sin_fuente_usa_fecha_del_movimiento(
-    session: Session, settings: Settings
-) -> None:
-    valor = _valorar(
-        session,
-        settings,
-        _FuenteFija({}),
-        asset_code="USDC_BASE",
-        amount=Decimal("50"),
-        local_date=JUNIO_10,
-        manual_fx_rate=Decimal("1.10"),
-    )
-
-    assert valor.eur_value == Decimal("45.45")
-    assert valor.fx_source == "manual"
-    assert valor.fx_rate_date == JUNIO_10
-
-
-@pytest.mark.parametrize(
-    "asset, kwargs",
-    [
-        ("TKN_BASE", {"manual_fx_rate": Decimal("1.1")}),
-        ("USDC_BASE", {"manual_usd_price": Decimal("1.0")}),
-    ],
-)
-def test_manual_que_no_corresponde_a_la_pata_se_rechaza(
-    session: Session, settings: Settings, asset: str, kwargs: dict[str, Decimal]
-) -> None:
-    """CB-17: un tipo EUR/USD en cripto no USD, o un precio USD en stablecoin, se rechazan."""
-    with pytest.raises(DomainError) as exc:
-        _valorar(
-            session,
-            settings,
-            _FuenteFija({JUNIO_10: ("1.08", JUNIO_10)}),
-            asset_code=asset,
-            amount=Decimal("1"),
-            local_date=JUNIO_10,
-            **kwargs,
-        )
-    assert exc.value.code == "TIPO_MANUAL_NO_APLICA"
-
-
-def test_fuente_manual_sin_fila_queda_pendiente_sin_excepcion(
-    session: Session, settings: Settings
-) -> None:
-    """CB-08: con FX_RATE_SOURCE=manual y sin fila en exchange_rates, la pata queda pendiente."""
-    cfg = settings.model_copy(update={"fx_rate_source": "manual"})
-
-    valor = value_leg(
-        session, cfg, asset_code="USDC_BASE", amount=Decimal("50"), local_date=JUNIO_10
-    )
-
-    assert valor.valuation_status == "pending"
-    assert eur_usd_for_date(session, cfg, JUNIO_10) is None
-
-
-def test_tipo_manual_cero_o_negativo_o_float_se_rechaza_en_el_esquema() -> None:
-    """CB-09: el tipo y el precio manuales son Decimal mayor que cero."""
-    with pytest.raises(ValidationError):
-        LinkLegInput(
-            source_kind="bank", source_id=1, amount=Decimal("1"), manual_fx_rate=Decimal("0")
-        )
-    with pytest.raises(ValidationError):
-        LinkLegInput(
-            source_kind="chain", source_id=1, amount=Decimal("1"), manual_usd_price=Decimal("-2")
-        )
-    with pytest.raises(ValidationError):
-        LinkLegInput(source_kind="chain", source_id=1, amount=Decimal("1"), manual_usd_price=2.0)  # type: ignore[arg-type]
-
-
-def _ahora() -> Any:
-    from datetime import UTC, datetime
-
-    return datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
-
-
-def test_precio_usd_manual_se_redondea_a_cuatro_decimales_antes_de_valorar(
-    session: Session, settings: Settings
-) -> None:
-    """RF-26: 1,23455 USD se usa como 1,2346; 1000 unidades a 1,08 valen 1143,15 EUR."""
-    valor = _valorar(
-        session,
-        settings,
-        _FuenteFija({JUNIO_10: ("1.08", JUNIO_10)}),
-        asset_code="TKN_BASE",
-        amount=Decimal("1000"),
-        local_date=JUNIO_10,
-        manual_usd_price=Decimal("1.23455"),
-    )
-
-    assert valor.usd_price == Decimal("1.2346")
-    assert valor.eur_value == Decimal("1143.15")
-
-
-def test_tipo_de_la_fuente_se_redondea_antes_de_valorar(
-    session: Session, settings: Settings
-) -> None:
-    """RF-26: el tipo 1,08559 de la fuente se valora como 1,0856: 100 USDC valen 92,11 EUR."""
-    valor = _valorar(
-        session,
-        settings,
-        _FuenteFija({JUNIO_10: ("1.08559", JUNIO_10)}),
-        asset_code="USDC_BASE",
-        amount=Decimal("100"),
-        local_date=JUNIO_10,
-    )
-
-    assert valor.fx_rate_eur_usd == Decimal("1.0856")
-    assert valor.eur_value == Decimal("92.11")
-
-
-def test_tipo_manual_se_redondea_a_cuatro_decimales(session: Session, settings: Settings) -> None:
-    """RF-26: el tipo manual 1,08559 se guarda como 1,0856 y el valor EUR sigue a céntimos."""
-    valor = _valorar(
-        session,
-        settings,
-        _FuenteFija({}),
-        asset_code="USDC_BASE",
-        amount=Decimal("100"),
-        local_date=JUNIO_10,
-        manual_fx_rate=Decimal("1.08559"),
-    )
-
-    assert valor.fx_rate_eur_usd == Decimal("1.0856")
-    assert valor.eur_value == Decimal("92.11")
-
-
-def test_pata_en_eur_redondea_su_valor_a_centimos_medio_hacia_arriba(
-    session: Session, settings: Settings
-) -> None:
-    """RF-26: el importe EUR de una pata sigue a céntimos con ROUND_HALF_UP."""
-    valor = _valorar(
-        session, settings, None, asset_code="EUR", amount=Decimal("0.125"), local_date=JUNIO_10
-    )
-
-    assert valor.eur_value == Decimal("0.13")
-
-
-@pytest.mark.parametrize(
-    "asset, kwargs",
-    [
-        ("USDC_BASE", {"manual_fx_rate": Decimal("0.00001")}),
-        ("TKN_BASE", {"manual_usd_price": Decimal("0.00004")}),
-    ],
-)
-def test_valor_que_redondea_a_cero_se_rechaza_como_no_positivo(
-    session: Session, settings: Settings, asset: str, kwargs: dict[str, Decimal]
-) -> None:
-    """RF-26: un tipo o precio que da cero tras redondear falla con VALOR_NO_POSITIVO."""
-    with pytest.raises(DomainError) as exc:
-        _valorar(
-            session,
-            settings,
-            _FuenteFija({}),
-            asset_code=asset,
-            amount=Decimal("1"),
-            local_date=JUNIO_10,
-            **kwargs,
-        )
-    assert exc.value.code == "VALOR_NO_POSITIVO"
-
-
-def test_enlace_con_tipo_que_redondea_a_cero_no_se_crea(
-    session: Session, settings: Settings, instalar_tipos: Any
-) -> None:
-    """RF-26: el servicio rechaza el enlace y no deja ninguna valoración guardada."""
-    instalar_tipos({})
-    salida = cadena(
-        session,
-        cartera(session),
-        code="USDC_BASE",
-        dia=JUNIO_10,
-        importe="50",
-        direccion="outgoing",
-    )
-    entrada = banco(session, dia=JUNIO_10, importe="50.00", direccion="incoming")
-    session.commit()
-
-    with pytest.raises(DomainError) as exc:
-        TransferLinkService(session, settings).create_link(
-            enlace(
-                entrada=pata("bank", entrada.id, "50.00"),
-                salida=pata("chain", salida.id, "50", tipo="0.00001"),
-            )
-        )
-
-    assert exc.value.code == "VALOR_NO_POSITIVO"
-    session.rollback()
-    assert session.scalars(select(TransferLink)).all() == []

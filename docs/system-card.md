@@ -22,7 +22,7 @@ Fuente: docs/CONSTITUTION.md, secciones «Objetivo», «Alcance» y «Datos pers
 
 ## Modelos y datos
 
-No hay modelos propios ni de terceros, pesos de modelo ni datos de entrenamiento; por eso no se generan `model-card.md` ni `data-card.md`. Los datos proceden de registros manuales del titular, justificantes locales, contrapartes como alias sin NIF, direcciones públicas propias en Base y Polygon PoS, tipos EUR/USD de Frankfurter/BCE cacheados y lectura AIS de solo lectura de Revolut mediante Enable Banking. Todo permanece en el equipo salvo las consultas de solo lectura a RPC y a la API de tipos de cambio, sin envío de datos personales a IA externa ni a la nube.
+No hay modelos propios ni de terceros, pesos de modelo ni datos de entrenamiento; por eso no se generan `model-card.md` ni `data-card.md`. Los datos proceden de registros manuales del titular, justificantes locales, contrapartes como alias sin NIF, notas de texto local de los enlaces, con validación de NIF, DNI, NIE e IBAN español (no sustituye la responsabilidad del titular de no escribir otros datos identificativos), direcciones públicas propias en Base y Polygon PoS, tipos EUR/USD de Frankfurter/BCE cacheados y lectura AIS de solo lectura de Revolut mediante Enable Banking. Todo permanece en el equipo salvo las consultas de solo lectura a RPC y a la API de tipos de cambio, sin envío de datos personales a IA externa ni a la nube.
 
 Fuente: README.md; docs/CONSTITUTION.md, sección «Alcance» y «Principios»; docs/SECURITY.md; detect de setup-compliance (2026-12-25), `aiSignals: []`, `datasetFiles: []`; entrevista (2026-12-25)
 

@@ -1,9 +1,8 @@
-"""Valoración en EUR de las patas de un enlace, con Decimal y tipos de la fecha del movimiento.
+"""Valoración en EUR de las patas de un enlace, con Decimal y el tipo de la fecha del movimiento.
 
-Reglas (RF-04): EUR se valora a sí mismo; una stablecoin USD usa el EUR/USD de la fuente o un
-tipo manual si la fuente no lo ofrece; cualquier otra cripto usa el precio USD manual de la
-persona convertido con el EUR/USD de la fecha del movimiento. Si falta un dato, la pata queda
-``pending`` sin valor: no se inventa ningún tipo.
+Reglas (RF-38): EUR se valora a sí mismo; una stablecoin USD usa el EUR/USD diario de la fuente
+(caché o red) de la fecha local del movimiento. Cualquier otra cripto, o una stablecoin sin tipo,
+queda ``pending`` sin valor: no hay tipo ni precio manual que lo complete.
 """
 
 from __future__ import annotations
@@ -20,28 +19,16 @@ from crypto_manager.accounting.fx import FrankfurterFxClient, round_rate
 from crypto_manager.config.constants import ASSET_EUR
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import CatalogToken
-from crypto_manager.operations.errors import DomainError, ExternalError
+from crypto_manager.operations.errors import ExternalError
 
 _CENT = Decimal("0.01")
 
 
-def _positive_rate(value: Decimal) -> Decimal:
-    """Tipo o precio a cuatro decimales; rechaza el valor que da cero o menos."""
-    rounded = round_rate(value)
-    if rounded <= 0:
-        raise DomainError(
-            "El tipo o el precio debe ser positivo con cuatro decimales",
-            code="VALOR_NO_POSITIVO",
-        )
-    return rounded
-
-
 @dataclass(frozen=True)
 class LegValuation:
-    """Resultado de valorar una pata: valor EUR y tipo o precio aplicado con su origen."""
+    """Resultado de valorar una pata: valor EUR y tipo aplicado con su origen."""
 
     eur_value: Decimal | None
-    usd_price: Decimal | None
     fx_rate_eur_usd: Decimal | None
     fx_rate_date: date | None
     fx_source: str | None
@@ -75,10 +62,9 @@ def eur_usd_for_date(
         return None
 
 
-def _pending(usd_price: Decimal | None = None) -> LegValuation:
+def _pending() -> LegValuation:
     return LegValuation(
         eur_value=None,
-        usd_price=usd_price,
         fx_rate_eur_usd=None,
         fx_rate_date=None,
         fx_source=None,
@@ -94,20 +80,12 @@ def value_leg(
     asset_code: str,
     amount: Decimal,
     local_date: date,
-    manual_fx_rate: Decimal | None = None,
-    manual_usd_price: Decimal | None = None,
     fx_client: FrankfurterFxClient | None = None,
 ) -> LegValuation:
-    """Valora una pata con el tipo de su fecha local; rechaza manuales que no le corresponden."""
+    """Valora el importe completo de una pata con el tipo de su fecha local."""
     if asset_code == ASSET_EUR:
-        if manual_fx_rate is not None or manual_usd_price is not None:
-            raise DomainError(
-                "Un tipo o precio manual no aplica a una pata en EUR",
-                code="TIPO_MANUAL_NO_APLICA",
-            )
         return LegValuation(
             eur_value=amount.quantize(_CENT, rounding=ROUND_HALF_UP),
-            usd_price=None,
             fx_rate_eur_usd=None,
             fx_rate_date=None,
             fx_source="eur",
@@ -115,62 +93,21 @@ def value_leg(
             valuation_status="ok",
         )
 
-    if asset_code in usd_stablecoin_codes(session, settings):
-        if manual_usd_price is not None:
-            raise DomainError(
-                "Un precio USD manual no aplica a una stablecoin USD",
-                code="TIPO_MANUAL_NO_APLICA",
-            )
-        rate = eur_usd_for_date(session, settings, local_date, fx_client)
-        if rate is not None:
-            if manual_fx_rate is not None:
-                raise DomainError(
-                    "La fuente ofrece tipo EUR/USD para esta fecha; no se admite tipo manual",
-                    code="TIPO_MANUAL_NO_NECESARIO",
-                )
-            source_rate = _positive_rate(rate["rate"])
-            return LegValuation(
-                eur_value=usd_amount_to_eur(amount, source_rate),
-                usd_price=None,
-                fx_rate_eur_usd=source_rate,
-                fx_rate_date=rate["date"],
-                fx_source=rate["source"],
-                fx_provider=rate["provider"],
-                valuation_status="ok",
-            )
-        if manual_fx_rate is not None:
-            manual_rate = _positive_rate(manual_fx_rate)
-            return LegValuation(
-                eur_value=usd_amount_to_eur(amount, manual_rate),
-                usd_price=None,
-                fx_rate_eur_usd=manual_rate,
-                fx_rate_date=local_date,
-                fx_source="manual",
-                fx_provider=None,
-                valuation_status="ok",
-            )
+    if asset_code not in usd_stablecoin_codes(session, settings):
         return _pending()
 
-    # Cripto que no es stablecoin USD: precio USD manual convertido con EUR/USD de la fecha.
-    if manual_fx_rate is not None:
-        raise DomainError(
-            "Un tipo EUR/USD manual no aplica a una cripto que no es stablecoin USD",
-            code="TIPO_MANUAL_NO_APLICA",
-        )
-    if manual_usd_price is None:
-        return _pending()
-    usd_price = _positive_rate(manual_usd_price)
     rate = eur_usd_for_date(session, settings, local_date, fx_client)
     if rate is None:
-        return _pending(usd_price=usd_price)
-    source_rate = _positive_rate(rate["rate"])
-    usd_value = amount * usd_price
+        return _pending()
+    source_rate = round_rate(Decimal(str(rate["rate"])))
+    if source_rate <= 0:
+        # Un tipo no positivo de la fuente no sirve para valorar: la pata queda pendiente.
+        return _pending()
     return LegValuation(
-        eur_value=usd_amount_to_eur(usd_value, source_rate),
-        usd_price=usd_price,
+        eur_value=usd_amount_to_eur(amount, source_rate),
         fx_rate_eur_usd=source_rate,
         fx_rate_date=rate["date"],
-        fx_source="manual",
+        fx_source=rate["source"],
         fx_provider=rate["provider"],
         valuation_status="ok",
     )

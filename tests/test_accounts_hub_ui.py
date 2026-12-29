@@ -297,11 +297,9 @@ def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
     enlace = {
         "id": 7,
         "link_date": date(2026, 6, 10),
-        "link_kind": "p2p",
-        "counterparty_alias": "Ana <script>",
+        "notes": "Pago <script>",
         "eur_in": Decimal("100.00"),
         "eur_out": Decimal("92.59"),
-        "fee_eur": Decimal("0.00"),
         "profit_eur": Decimal("7.41"),
         "status": "ok",
         "is_active": True,
@@ -312,10 +310,9 @@ def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
                 "source_kind": "bank",
                 "source_id": 1,
                 "asset_code": "EUR",
-                "amount_linked": Decimal("100.00"),
+                "amount": Decimal("100.00"),
                 "eur_value": Decimal("100.00"),
                 "valuation_status": "ok",
-                "usd_price": None,
                 "fx_rate_eur_usd": None,
                 "fx_rate_date": None,
                 "fx_source": "eur",
@@ -326,10 +323,9 @@ def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
                 "source_kind": "chain",
                 "source_id": 2,
                 "asset_code": "USDC_BASE",
-                "amount_linked": Decimal("100"),
+                "amount": Decimal("100"),
                 "eur_value": Decimal("92.59"),
                 "valuation_status": "ok",
-                "usd_price": None,
                 "fx_rate_eur_usd": Decimal("1.08"),
                 "fx_rate_date": date(2026, 6, 10),
                 "fx_source": "frankfurter",
@@ -342,15 +338,17 @@ def test_render_links_y_patas_muestran_beneficio_estado_y_origen() -> None:
     resumen = render_link_summary(enlace)
     patas = render_link_legs(enlace)
 
-    # RF-30: el listado no muestra la contraparte.
-    assert "Contraparte" not in listado and "script" not in listado
+    # RF-32 y RF-36: el listado no muestra tipo, contraparte ni nota.
+    assert "Tipo" not in listado and "Contraparte" not in listado
+    assert "script" not in listado and "Pago" not in listado
     assert "7.41" in listado and "ok" in listado
-    # RF-29: el resumen del enlace seleccionado muestra la contraparte escapada y el beneficio.
-    assert "Contraparte" in resumen
-    assert "&lt;script&gt;" in resumen and "<script>" not in resumen
+    # RF-35 y RF-36: el resumen muestra la nota escapada y el tanto efectivo, sin contraparte.
+    assert "Contraparte" not in resumen and "<td>propia</td>" not in resumen
+    assert "Pago &lt;script&gt;" in resumen and "<script>" not in resumen
     assert "8.00" in resumen and "7.41" in resumen and "ok" in resumen
     assert "EUR/USD 1.08" in patas and "fecha efectiva 2026-06-10" in patas
     assert "frankfurter (ecb)" in patas
+    assert "Tipo o precio" not in patas and "precio " not in patas
 
 
 def test_render_listado_vacio_y_periodos() -> None:
@@ -363,7 +361,6 @@ def test_render_listado_vacio_y_periodos() -> None:
                 "key": "2026-W53",
                 "eur_in": Decimal("20.00"),
                 "eur_out": Decimal("15.00"),
-                "fee_eur": Decimal("0.00"),
                 "profit_eur": Decimal("5.00"),
                 "links": 2,
                 "pending": 0,
@@ -373,7 +370,6 @@ def test_render_listado_vacio_y_periodos() -> None:
             "key": "total",
             "eur_in": Decimal("20.00"),
             "eur_out": Decimal("15.00"),
-            "fee_eur": Decimal("0.00"),
             "profit_eur": Decimal("5.00"),
             "links": 2,
             "pending": 0,
@@ -381,6 +377,8 @@ def test_render_listado_vacio_y_periodos() -> None:
     }
     html = render_periods("week", resultado)
     assert "2026-W53" in html and "Semana ISO" in html and "Total" in html
+    assert "Comisiones" not in html
+    assert "<th>Beneficio EUR</th>" in html
 
 
 def test_error_se_muestra_saneado_sin_importes() -> None:
@@ -390,18 +388,10 @@ def test_error_se_muestra_saneado_sin_importes() -> None:
     assert "Error al guardar" in html
 
 
-@pytest.mark.parametrize("texto, valor", [("12,5", Decimal("12.5")), ("", None)])
-def test_importes_del_formulario_son_decimal(texto: str, valor: Any) -> None:
-    assert accounts_hub._parse_decimal(texto, "Importe") == valor
-
-
-def test_importe_del_formulario_no_numerico_se_rechaza() -> None:
-    with pytest.raises(DomainError):
-        accounts_hub._parse_decimal("abc", "Importe")
-    with pytest.raises(DomainError):
-        accounts_hub._parse_decimal("NaN", "Importe")
+def test_fecha_del_filtro_no_valida_se_rechaza() -> None:
     with pytest.raises(DomainError):
         accounts_hub._parse_date("2026-13-01", "Fecha")
+    assert accounts_hub._parse_date("", "Fecha") is None
 
 
 # ----- RF-19 a RF-21: comisión en porcentaje, estado unificado y selección por fila ----------
@@ -414,11 +404,9 @@ def _enlace_listado(**cambios: Any) -> dict[str, Any]:
     fila: dict[str, Any] = {
         "id": 1,
         "link_date": JUNIO_10,
-        "link_kind": "p2p",
-        "counterparty_alias": "Ana",
+        "notes": "",
         "eur_in": Decimal("596.48"),
         "eur_out": Decimal("600.00"),
-        "fee_eur": Decimal("0.00"),
         "profit_eur": Decimal("-3.52"),
         "status": "ok",
         "is_active": True,
@@ -429,19 +417,19 @@ def _enlace_listado(**cambios: Any) -> dict[str, Any]:
     return fila
 
 
-def test_fee_pct_es_tanto_efectivo_con_signo_y_redondeo_half_up() -> None:
-    """RF-19: beneficio ÷ salida × 100, dos decimales ROUND_HALF_UP; negativo en pérdida."""
-    assert accounts_hub._fee_pct(Decimal("-3.52"), Decimal("600.00")) == "-0.59"
-    assert accounts_hub._fee_pct(Decimal("7.41"), Decimal("92.59")) == "8.00"
-    assert accounts_hub._fee_pct(Decimal("2.345"), Decimal("100")) == "2.35"
-    assert accounts_hub._fee_pct(Decimal("0"), Decimal("100")) == "0.00"
+def test_tanto_efectivo_es_con_signo_y_redondeo_half_up() -> None:
+    """RF-36: beneficio ÷ salida × 100, dos decimales ROUND_HALF_UP; negativo en pérdida."""
+    assert accounts_hub._efectivo_pct(Decimal("-3.52"), Decimal("600.00")) == "-0.59"
+    assert accounts_hub._efectivo_pct(Decimal("7.41"), Decimal("92.59")) == "8.00"
+    assert accounts_hub._efectivo_pct(Decimal("2.345"), Decimal("100")) == "2.35"
+    assert accounts_hub._efectivo_pct(Decimal("0"), Decimal("100")) == "0.00"
 
 
-def test_fee_pct_pendiente_sin_beneficio_y_sin_valor_con_salida_cero() -> None:
-    """RF-19: beneficio o salida ausentes dan «pendiente»; salida cero, «sin valor»."""
-    assert accounts_hub._fee_pct(None, Decimal("100")) == "pendiente"
-    assert accounts_hub._fee_pct(Decimal("5"), None) == "pendiente"
-    assert accounts_hub._fee_pct(Decimal("5"), Decimal("0")) == "sin valor"
+def test_tanto_efectivo_pendiente_sin_beneficio_y_sin_valor_con_salida_cero() -> None:
+    """RF-36: beneficio o salida ausentes dan «pendiente»; salida cero, «sin valor»."""
+    assert accounts_hub._efectivo_pct(None, Decimal("100")) == "pendiente"
+    assert accounts_hub._efectivo_pct(Decimal("5"), None) == "pendiente"
+    assert accounts_hub._efectivo_pct(Decimal("5"), Decimal("0")) == "sin valor"
 
 
 def test_link_status_aplica_el_primero_que_corresponda() -> None:
@@ -460,12 +448,13 @@ def test_link_status_aplica_el_primero_que_corresponda() -> None:
     ) == ("ok")
 
 
-def test_listado_muestra_comision_porcentaje_y_no_aviso_ni_comision_eur() -> None:
-    """RF-19 y RF-20: cabecera «Comisión %», sin «Aviso» ni «Comisión EUR»; el enlace 2 da -0.59."""
+def test_listado_muestra_tanto_efectivo_y_no_campos_retirados() -> None:
+    """RF-36: cabecera «Tanto efectivo %»; sin «Tipo», «Comisión» ni «Aviso»."""
     texto = _textos_html(render_links([_enlace_listado()]))
 
-    assert "Comisión %" in texto
-    assert "Comisión EUR" not in texto
+    assert "Tanto efectivo %" in texto
+    assert "Comisión" not in texto
+    assert ">Tipo</strong>" not in texto
     assert "Aviso" not in texto
     assert ">-0.59</div>" in texto
     assert ">-3.52</div>" in texto
@@ -536,7 +525,7 @@ def _casilla(raiz: widgets.Widget, descripcion: str) -> widgets.Checkbox:
 
 
 def _dos_enlaces(session: Session, settings: Settings, instalar_tipos: Any) -> tuple[int, int]:
-    """Dos enlaces p2p de USDC en USDC_BASE, de 100 y 50 unidades, con tipo 1.08 el 10 de junio."""
+    """Dos enlaces de USDC en USDC_BASE, de 100 y 50 unidades, con tipo 1.08 el 10 de junio."""
     instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
     servicio = TransferLinkService(session, settings)
     ids: list[int] = []
@@ -553,9 +542,9 @@ def _dos_enlaces(session: Session, settings: Settings, instalar_tipos: Any) -> t
         session.commit()
         creado = servicio.create_link(
             enlace(
-                entrada=pata("bank", entrada.id, importe),
-                salida=pata("chain", salida.id, importe.removesuffix(".00")),
-                alias=f"Contraparte {importe}",
+                entrada=pata("bank", entrada.id),
+                salida=pata("chain", salida.id),
+                notas=f"Nota {importe}",
             )
         )
         ids.append(creado["id"])
@@ -590,7 +579,7 @@ def test_seleccion_por_fila_resalta_y_actualiza_el_detalle(
 def _detalle(raiz: widgets.Widget) -> str:
     """Texto del panel de detalle: el ``widgets.HTML`` con la tabla de patas del enlace."""
     for widget in _recorrer(raiz):
-        if isinstance(widget, widgets.HTML) and "Tipo o precio aplicado" in widget.value:
+        if isinstance(widget, widgets.HTML) and "Tipo aplicado" in widget.value:
             return widget.value
     raise AssertionError("No hay detalle de patas")
 
@@ -659,7 +648,6 @@ def _patas_de_ejemplo() -> dict[str, Any]:
     """Enlace con una pata de entrada en banco y una de salida on-chain, para la tabla de patas."""
     comun = {
         "valuation_status": "ok",
-        "usd_price": None,
         "fx_rate_eur_usd": None,
         "fx_rate_date": None,
         "fx_source": "eur",
@@ -673,7 +661,7 @@ def _patas_de_ejemplo() -> dict[str, Any]:
                 "source_kind": "bank",
                 "source_id": 1,
                 "asset_code": "EUR",
-                "amount_linked": Decimal("100.00"),
+                "amount": Decimal("100.00"),
                 "eur_value": Decimal("100.00"),
             },
             {
@@ -682,7 +670,7 @@ def _patas_de_ejemplo() -> dict[str, Any]:
                 "source_kind": "chain",
                 "source_id": 2,
                 "asset_code": "USDC_BASE",
-                "amount_linked": Decimal("100"),
+                "amount": Decimal("100"),
                 "eur_value": Decimal("92.59"),
                 "fx_source": "frankfurter",
             },
@@ -690,6 +678,7 @@ def _patas_de_ejemplo() -> dict[str, Any]:
         "status": "ok",
         "is_active": True,
         "wallet_inactive": False,
+        "notes": "",
     }
 
 
@@ -700,7 +689,7 @@ def test_patas_muestran_sentido_y_columnas_separadas() -> None:
     assert "<th>Sentido</th>" in patas and "<th>Pata</th>" not in patas
     assert (
         "<th>Sentido</th><th>Origen</th><th>Identificador</th><th>Importe</th>"
-        "<th>Activo</th><th>Valor EUR</th><th>Tipo o precio aplicado</th><th>Fuente</th>"
+        "<th>Activo</th><th>Valor EUR</th><th>Tipo aplicado</th><th>Fuente</th>"
     ) in patas
 
 
@@ -837,37 +826,32 @@ def test_sin_enlace_seleccionado_muestra_el_resumen_vacio(
     assert "Sin enlace seleccionado." in _html(viewer)
 
 
-def test_resumen_p2p_muestra_contraparte_comision_y_la_misma_que_el_listado() -> None:
-    """RF-29 y RF-30: el resumen de un P2P trae id, fecha, tipo, contraparte, comisión, beneficio
-    y estado; la comisión coincide con la del listado."""
-    enlace = _enlace_listado()
+def test_resumen_muestra_tanto_efectivo_estado_y_nota_y_coincide_con_el_listado() -> None:
+    """RF-29, RF-35 y RF-36: el resumen trae id, fecha, tanto efectivo, beneficio, estado y nota;
+    el tanto efectivo coincide con el del listado."""
+    enlace = _enlace_listado(notes="Cena de grupo")
 
     resumen = render_link_summary(enlace)
     listado = _textos_html(render_links([enlace]))
 
     assert (
-        "<th>Id</th><th>Fecha</th><th>Tipo</th><th>Contraparte</th>"
-        "<th>Comisión %</th><th>Beneficio EUR</th><th>Estado</th>"
+        "<th>Id</th><th>Fecha</th><th>Tanto efectivo %</th><th>Beneficio EUR</th>"
+        "<th>Estado</th><th>Nota</th>"
     ) in resumen
     assert (
-        "<td>1</td><td>2026-06-10</td><td>P2P</td><td>Ana</td><td>-0.59</td><td>-3.52</td><td>ok</td>"
-        in resumen
-    )
+        "<td>1</td><td>2026-06-10</td><td>-0.59</td><td>-3.52</td><td>ok</td><td>Cena de grupo</td>"
+    ) in resumen
+    assert "Contraparte" not in resumen
     assert ">-0.59</div>" in listado
 
 
-def test_resumen_propia_sin_contraparte_y_de_baja_con_motivo() -> None:
-    """RF-29: en una transferencia propia la contraparte es «—»; dado de baja, da el motivo."""
-    enlace = _enlace_listado(
-        link_kind="own_transfer",
-        counterparty_alias=None,
-        is_active=False,
-        wallet_inactive=True,
-    )
+def test_resumen_sin_nota_muestra_guion_y_de_baja_da_el_motivo() -> None:
+    """RF-29: sin nota, la celda es «—»; dado de baja, el resumen da el motivo."""
+    enlace = _enlace_listado(is_active=False, wallet_inactive=True)
 
     resumen = render_link_summary(enlace)
 
-    assert "<td>propia</td><td>—</td>" in resumen
+    assert "<td>—</td>" in resumen
     assert "<td>dado de baja</td>" in resumen
     assert "Dado de baja: no suma en los periodos." in resumen
 
@@ -890,10 +874,64 @@ def test_resumen_va_entre_acciones_y_detalle_y_sigue_al_seleccionado(
     )
 
     assert "<th>Id</th>" in hijos[indice + 1].value
-    assert "Tipo o precio aplicado" in hijos[indice + 2].value
+    assert "Tipo aplicado" in hijos[indice + 2].value
 
     _boton_de_fila(_rejilla(viewer), segundo).click()
 
-    assert f"<td>{segundo}</td><td>2026-06-10</td><td>P2P</td><td>Contraparte 50.00</td>" in _html(
-        viewer
+    assert f"<td>{segundo}</td><td>2026-06-10</td>" in _html(viewer)
+    assert "Nota 50.00" in _html(viewer)
+
+
+# ----- RF-32: formulario mínimo, nota y corrección -----------------------------------------
+
+
+def _campos_del_formulario(raiz: widgets.Widget) -> set[str]:
+    return {
+        w.description
+        for w in _recorrer(raiz)
+        if isinstance(w, (widgets.Text, widgets.Dropdown, widgets.Checkbox)) and w.description
+    }
+
+
+def test_formulario_solo_tiene_entrada_salida_y_nota(settings: Settings) -> None:
+    """RF-32: el alta tiene selector de entrada, de salida y el campo «Nota»; sin los campos
+    retirados (tipo, alias, comisión, fecha, importes, tipos manuales y motivo)."""
+    viewer = build_accounts_hub(settings)
+    campos = _campos_del_formulario(viewer)
+
+    assert {"Entrada", "Salida", "Nota"} <= campos
+    retirados = {
+        "Tipo",
+        "Alias",
+        "Comisión",
+        "Valor",
+        "Fecha",
+        "Motivo",
+        "Importe",
+        "EUR/USD",
+        "Precio USD",
+    }
+    assert retirados.isdisjoint(campos)
+    botones = {w.description for w in _recorrer(viewer) if isinstance(w, widgets.Button)}
+    assert {"Guardar enlace", "Nuevo"} <= botones
+
+
+def test_corregir_carga_la_nota_y_guardar_la_actualiza(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-32 y RF-35: corregir muestra la nota del enlace y guardar la corrige."""
+    primero, _segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    _boton_de_fila(_rejilla(viewer), primero).click()
+    _boton(viewer, "Corregir seleccionado").click()
+
+    nota = next(
+        w for w in _recorrer(viewer) if isinstance(w, widgets.Text) and w.description == "Nota"
     )
+    assert nota.value == "Nota 100.00"
+    nota.value = "Pago corregido"
+    _boton(viewer, "Guardar corrección").click()
+
+    session.expire_all()
+    assert TransferLinkService(session, settings).get_link(primero)["notes"] == "Pago corregido"
+    assert _boton_de_fila(_rejilla(viewer), primero).description == "Seleccionado"
