@@ -927,6 +927,74 @@ def test_formulario_solo_tiene_entrada_salida_y_nota(settings: Settings) -> None
     assert {"Guardar enlace", "Nuevo"} <= botones
 
 
+# ----- RF-51 y RF-52: entrada y salida en una fila; nota junto a los botones -----------------
+
+
+def _fila_que_contiene(raiz: widgets.Widget, hijo: widgets.Widget) -> widgets.HBox:
+    return next(
+        w
+        for w in _recorrer(raiz)
+        if isinstance(w, widgets.HBox) and any(c is hijo for c in w.children)
+    )
+
+
+def test_entrada_y_salida_van_en_una_misma_fila_con_su_descripcion(settings: Settings) -> None:
+    """RF-51: «Entrada» y «Salida» son selectores de una misma fila, con su etiqueta propia y sin
+    encabezados separados."""
+    viewer = build_accounts_hub(settings)
+    entrada = next(
+        w
+        for w in _recorrer(viewer)
+        if isinstance(w, widgets.Dropdown) and w.description == "Entrada"
+    )
+    salida = next(
+        w
+        for w in _recorrer(viewer)
+        if isinstance(w, widgets.Dropdown) and w.description == "Salida"
+    )
+
+    fila = _fila_que_contiene(viewer, entrada)
+
+    assert isinstance(fila, widgets.HBox)
+    assert list(fila.children) == [entrada, salida]
+    for encabezado in ("<p>Entrada</p>", "<p>Salida</p>"):
+        assert encabezado not in _html(viewer)
+    assert not any(
+        isinstance(w, widgets.HTML) and w.value.strip() in {"Entrada", "Salida"}
+        for w in _recorrer(viewer)
+    )
+
+
+def test_nota_guardar_y_nuevo_van_en_la_misma_fila(settings: Settings) -> None:
+    """RF-52: «Nota», «Guardar enlace» y «Nuevo» van en la misma fila, y esa fila no tiene más."""
+    viewer = build_accounts_hub(settings)
+    nota = next(
+        w for w in _recorrer(viewer) if isinstance(w, widgets.Text) and w.description == "Nota"
+    )
+    guardar = _boton(viewer, "Guardar enlace")
+    nuevo = _boton(viewer, "Nuevo")
+
+    fila = _fila_que_contiene(viewer, nota)
+
+    assert isinstance(fila, widgets.HBox)
+    assert list(fila.children) == [nota, guardar, nuevo]
+    assert not any(c is nota for c in viewer.children)
+
+
+def test_entrada_salida_y_nota_no_comparten_fila_con_otros_elementos(settings: Settings) -> None:
+    """RF-51 y RF-52: la fila de entrada y salida no contiene la nota ni los botones."""
+    viewer = build_accounts_hub(settings)
+    entrada = next(
+        w
+        for w in _recorrer(viewer)
+        if isinstance(w, widgets.Dropdown) and w.description == "Entrada"
+    )
+    fila = _fila_que_contiene(viewer, entrada)
+
+    assert all(not (isinstance(c, widgets.Text) and c.description == "Nota") for c in fila.children)
+    assert all(not (isinstance(c, widgets.Button)) for c in fila.children)
+
+
 def test_corregir_carga_la_nota_y_guardar_la_actualiza(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
