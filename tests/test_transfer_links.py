@@ -8,7 +8,7 @@ con ``instalar_tipos``; ninguna prueba sale a la red (``sin_red`` lo impide).
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -29,7 +29,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from crypto_manager.config.settings import Settings
-from crypto_manager.models import AuditLog, Counterparty, TransferLink, TransferLinkLeg
+from crypto_manager.models import (
+    AuditLog,
+    Counterparty,
+    ExchangeRate,
+    TransferLink,
+    TransferLinkLeg,
+)
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import (
     LinkLegInput,
@@ -38,6 +44,7 @@ from crypto_manager.operations.schemas import (
 )
 from crypto_manager.operations.transfer_links import TransferLinkService
 
+JUNIO_9 = date(2026, 6, 9)
 JUNIO_10 = date(2026, 6, 10)
 JUNIO_11 = date(2026, 6, 11)
 JUNIO_12 = date(2026, 6, 12)
@@ -905,3 +912,269 @@ def test_alta_de_sabado_guarda_la_fecha_efectiva_del_viernes(
     assert salida["fx_rate_date"] == JUNIO_12
     assert salida["eur_value"] == Decimal("100.00")
     assert link["profit_eur"] == Decimal("0.00")
+
+
+# ----- RF-53 a RF-55 y CB-01 a CB-05: detalle y resolución de candidatos ----------------------
+
+
+def test_detalle_de_candidatos_ordena_por_fecha_descendente_y_limita_a_diez(
+    session: Session, settings: Settings
+) -> None:
+    """RF-54: los recomendados son los 10 no enlazados más recientes del lado, más recientes primero."""
+    movimientos = [
+        banco(
+            session,
+            dia=JUNIO_10 + timedelta(days=n),
+            importe=f"{10 + n}.00",
+            direccion="incoming",
+        )
+        for n in range(12)
+    ]
+    session.commit()
+    servicio = _servicio(session, settings)
+
+    filas = servicio.list_candidate_details("incoming")
+
+    assert [fila["id"] for fila in filas] == [f"banco:{tx.id}" for tx in reversed(movimientos[2:])]
+    assert [fila["cuenta"] for fila in filas] == ["Banco"] * 10
+    assert [fila["origen"] for fila in filas] == ["banco"] * 10
+    assert [fila["valor_eur"] for fila in filas] == [
+        Decimal(f"{10 + n}.00") for n in reversed(range(2, 12))
+    ]
+    assert all(
+        {"id", "cuenta", "origen", "valor_eur", "source_kind", "source_id", "local_date"}
+        <= set(fila)
+        for fila in filas
+    )
+
+
+def test_detalle_de_candidatos_incluye_cuenta_origen_y_valor_local(
+    session: Session, settings: Settings
+) -> None:
+    """RF-54: banco, efectivo, alias de wallet y dirección abreviada; valor local o «sin tipo»."""
+    banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
+    efectivo(session, dia=JUNIO_10, importe="25.50", direccion="incoming")
+    cartera_alias = cartera(session)
+    wallet_sin_alias = cartera(session)
+    wallet_sin_alias.alias = ""
+    con_tipo = cadena(
+        session, cartera_alias, code="USDC_BASE", dia=JUNIO_10, importe="54", direccion="incoming"
+    )
+    sin_tipo = cadena(
+        session, wallet_sin_alias, code="USDC_BASE", dia=JUNIO_9, importe="10", direccion="incoming"
+    )
+    cachear_tipo(session, JUNIO_10, "1.08")
+    session.commit()
+    servicio = _servicio(session, settings)
+
+    por_id = {fila["id"]: fila for fila in servicio.list_candidate_details("incoming")}
+
+    assert por_id["banco:1"]["cuenta"] == "Banco"
+    assert por_id["banco:1"]["origen"] == "banco"
+    assert por_id["banco:1"]["valor_eur"] == Decimal("100.00")
+    assert por_id["efectivo:1"]["cuenta"] == "Efectivo"
+    assert por_id["efectivo:1"]["origen"] == "efectivo"
+    assert por_id["efectivo:1"]["valor_eur"] == Decimal("25.50")
+    assert por_id[f"on-chain:{con_tipo.id}"]["cuenta"] == cartera_alias.alias
+    assert por_id[f"on-chain:{con_tipo.id}"]["origen"] == "on-chain"
+    assert por_id[f"on-chain:{con_tipo.id}"]["valor_eur"] == Decimal("50.00")
+    abreviada = f"{wallet_sin_alias.address[:6]}…{wallet_sin_alias.address[-4:]}"
+    assert por_id[f"on-chain:{sin_tipo.id}"]["cuenta"] == abreviada
+    assert por_id[f"on-chain:{sin_tipo.id}"]["valor_eur"] is None
+
+
+def test_resolucion_de_id_con_prefijo_y_numero_unico(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-53: acepta ids con prefijo de origen y números sueltos únicos entre los candidatos del lado."""
+    instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
+    entrada = banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
+    salida = cadena(
+        session,
+        cartera(session),
+        code="USDC_BASE",
+        dia=JUNIO_10,
+        importe="108",
+        direccion="outgoing",
+    )
+    session.commit()
+    servicio = _servicio(session, settings)
+
+    assert servicio.resolve_candidate_id("incoming", f"banco:{entrada.id}") == {
+        "resolution": ("bank", entrada.id),
+        "id": f"banco:{entrada.id}",
+        "matches": [],
+    }
+    assert servicio.resolve_candidate_id("outgoing", f"on-chain:{salida.id}") == {
+        "resolution": ("chain", salida.id),
+        "id": f"on-chain:{salida.id}",
+        "matches": [],
+    }
+    assert servicio.resolve_candidate_id("incoming", str(entrada.id))["resolution"] == (
+        "bank",
+        entrada.id,
+    )
+    link = servicio.create_link(
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id),
+            salida=movimiento_enlace("chain", salida.id),
+        )
+    )
+    assert link["profit_eur"] == Decimal("0.00")
+    assert servicio.list_candidate_details("incoming") == []
+    assert servicio.list_candidate_details("outgoing") == []
+
+
+def test_resolucion_de_numero_suelto_ambiguo_ofrece_coincidencias(
+    session: Session, settings: Settings
+) -> None:
+    """RF-53: un número compartido por dos orígenes no elige ninguno y devuelve los ids completos."""
+    banco_tx = banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
+    efectivo_mov = efectivo(session, dia=JUNIO_10, importe="50.00", direccion="incoming")
+    session.commit()
+    servicio = _servicio(session, settings)
+
+    resultado = servicio.resolve_candidate_id("incoming", str(banco_tx.id))
+
+    assert resultado["resolution"] is None
+    assert resultado["id"] is None
+    assert {fila["id"] for fila in resultado["matches"]} == {
+        f"banco:{banco_tx.id}",
+        f"efectivo:{efectivo_mov.id}",
+    }
+    assert all(
+        "cuenta" in fila and "origen" in fila and "valor_eur" in fila
+        for fila in resultado["matches"]
+    )
+
+
+@pytest.mark.parametrize(
+    "texto",
+    ["", "   ", "desconocido:3", "banco:", "banco:0", "banco:-3", "3abc", "banco:3:4"],
+)
+def test_resolucion_rechaza_ids_invalidos(session: Session, settings: Settings, texto: str) -> None:
+    """CB-01: prefijo desconocido, id sin número o número no positivo no se resuelve."""
+    banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
+    session.commit()
+
+    resultado = _servicio(session, settings).resolve_candidate_id("incoming", texto)
+
+    assert resultado == {"resolution": None, "id": None, "matches": []}
+
+
+def test_resolucion_de_numero_sin_coincidencia_queda_sin_resolver(
+    session: Session, settings: Settings
+) -> None:
+    """CB-02: un número suelto sin coincidencias no elige ningún movimiento."""
+    banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
+    session.commit()
+
+    resultado = _servicio(session, settings).resolve_candidate_id("incoming", "999")
+
+    assert resultado == {"resolution": None, "id": None, "matches": []}
+
+
+def test_id_con_prefijo_fuera_de_candidatos_se_rechaza_al_guardar(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """CB-03: ya enlazado, de otro sentido o no elegible se resuelve por sintaxis y rechaza el
+    servicio al guardar, con el error de dominio de siempre y sin estado pendiente."""
+    instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
+    enlazada = banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
+    otra = banco(session, dia=JUNIO_10, importe="60.00", direccion="incoming")
+    libre = banco(session, dia=JUNIO_10, importe="70.00", direccion="incoming")
+    salida = cadena(
+        session,
+        cartera(session),
+        code="USDC_BASE",
+        dia=JUNIO_10,
+        importe="108",
+        direccion="outgoing",
+    )
+    pendiente = banco(
+        session, dia=JUNIO_10, importe="20.00", direccion="incoming", estado="pending"
+    )
+    session.commit()
+    servicio = _servicio(session, settings)
+    servicio.create_link(
+        enlace(
+            entrada=movimiento_enlace("bank", enlazada.id),
+            salida=movimiento_enlace("chain", salida.id),
+        )
+    )
+    session.commit()
+
+    assert servicio.resolve_candidate_id("incoming", f"banco:{enlazada.id}")["resolution"] == (
+        "bank",
+        enlazada.id,
+    )
+    with pytest.raises(DomainError) as ya_enlazado:
+        servicio.create_link(
+            enlace(
+                entrada=movimiento_enlace("bank", enlazada.id),
+                salida=movimiento_enlace("chain", salida.id),
+            )
+        )
+    assert _codigo(ya_enlazado) == "MOVIMIENTO_YA_ENLAZADO"
+
+    assert servicio.resolve_candidate_id("outgoing", f"banco:{otra.id}")["resolution"] == (
+        "bank",
+        otra.id,
+    )
+    with pytest.raises(DomainError) as sentido:
+        servicio.create_link(
+            enlace(
+                entrada=movimiento_enlace("bank", libre.id),
+                salida=movimiento_enlace("bank", otra.id),
+            )
+        )
+    assert _codigo(sentido) == "MOVIMIENTO_NO_VALIDO"
+
+    assert servicio.resolve_candidate_id("incoming", f"banco:{pendiente.id}")["resolution"] == (
+        "bank",
+        pendiente.id,
+    )
+    with pytest.raises(DomainError) as no_valido:
+        servicio.create_link(
+            enlace(
+                entrada=movimiento_enlace("bank", pendiente.id),
+                salida=movimiento_enlace("chain", salida.id),
+            )
+        )
+    assert _codigo(no_valido) == "MOVIMIENTO_NO_VALIDO"
+    assert len(session.scalars(select(TransferLink)).all()) == 1
+
+
+def test_detalle_sin_tipo_no_escribe_tipos_y_el_alta_lo_rechaza(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """CB-04: «sin tipo» sin red ni fila nueva en exchange_rates; el alta sigue rechazando."""
+    instalar_tipos({})
+    entrada = banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
+    sin_tipo = cadena(
+        session,
+        cartera(session),
+        code="USDC_BASE",
+        dia=JUNIO_10,
+        importe="100",
+        direccion="outgoing",
+    )
+    session.commit()
+    antes = session.scalars(select(ExchangeRate)).all()
+    servicio = _servicio(session, settings)
+
+    filas = servicio.list_candidate_details("outgoing")
+
+    assert len(filas) == 1
+    assert filas[0]["valor_eur"] is None
+    assert session.scalars(select(ExchangeRate)).all() == antes
+
+    with pytest.raises(DomainError) as exc:
+        servicio.create_link(
+            enlace(
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("chain", sin_tipo.id),
+            )
+        )
+    assert _codigo(exc) == "SIN_TIPO_EUR"
+    assert session.scalars(select(TransferLink)).all() == []

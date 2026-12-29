@@ -82,6 +82,9 @@ _HEADERS_SUMMARY = [
     "Nota",
 ]
 _HEADERS_BALANCES = ["Cuenta", "Valor EUR"]
+_HEADERS_CANDIDATES = ["Id", "Cuenta", "Origen", "Valor EUR"]
+_ID_PLACEHOLDER = "banco:3 · efectivo:3 · on-chain:46 · o solo el número"
+_NO_TYPE = "sin tipo"
 _HEADERS_PERIODS = [
     "Periodo",
     "Recibido EUR",
@@ -110,10 +113,6 @@ def _row(cells: list[Any]) -> str:
 
 def _sentido(direction: str) -> str:
     return "entrada" if direction == "incoming" else "salida"
-
-
-def _source(kind: str, source_id: int) -> str:
-    return f"{_SOURCE_LABEL.get(kind, kind)} #{source_id}"
 
 
 def _parse_date(text: str, field: str) -> date | None:
@@ -166,11 +165,78 @@ def render_balances(summary: dict[str, Any]) -> str:
     return f"{table}{fx_line}{total}{incomplete}"
 
 
-def _candidate_label(row: dict[str, Any]) -> str:
-    return (
-        f"{row['local_date'].isoformat()} · {_sentido(row['direction'])} · "
-        f"{row['asset_code']} · importe {_num(row['amount'])} · "
-        f"{_source(row['source_kind'], row['source_id'])}"
+def _eur_cell(value: Decimal | None) -> str:
+    """Valor EUR de un candidato; «sin tipo» cuando no hay tipo local disponible."""
+    return _NO_TYPE if value is None else _num(value)
+
+
+def _full_id(leg: dict[str, Any]) -> str:
+    """Identificador completo de un movimiento de un enlace, con el prefijo de origen."""
+    return f"{_SOURCE_LABEL.get(leg['source_kind'], leg['source_kind'])}:{leg['source_id']}"
+
+
+def _candidate_table(
+    rows: list[dict[str, Any]],
+    on_choose: Callable[[str, str], None] | None,
+    side: str,
+    empty_text: str,
+) -> widgets.GridBox:
+    """Tabla de candidatos con un botón por fila que rellena el campo de id con su id completo."""
+    if not rows:
+        empty = widgets.HTML(value=empty_state(empty_text))
+        return widgets.GridBox([empty], layout=widgets.Layout(grid_template_columns="auto"))
+    children: list[widgets.Widget] = [widgets.HTML(value="")]
+    children += [widgets.HTML(value=f"<strong>{_esc(h)}</strong>") for h in _HEADERS_CANDIDATES]
+    for row in rows:
+        button = widgets.Button(
+            description=str(row["id"]),
+            style=button_style("neutral"),
+            layout=widgets.Layout(width="max-content"),
+        )
+        if on_choose is not None:
+            button.on_click(lambda _b, ident=row["id"], s=side: on_choose(s, ident))
+        children.append(button)
+        values = (row["cuenta"], row["origen"], _eur_cell(row["valor_eur"]))
+        children += [
+            widgets.HTML(value=f'<div style="padding: 6px 8px;">{_esc(cell)}</div>')
+            for cell in values
+        ]
+    return widgets.GridBox(
+        children,
+        layout=widgets.Layout(
+            grid_template_columns=" ".join(["auto"] * (len(_HEADERS_CANDIDATES) + 1)),
+            grid_gap="0 8px",
+        ),
+    )
+
+
+def render_recommendations(
+    rows: list[dict[str, Any]],
+    on_choose: Callable[[str, str], None] | None,
+    side: str,
+) -> widgets.VBox:
+    """Recomendados de un lado: hasta 10 movimientos no enlazados, más recientes primero."""
+    title = "Entrada" if side == "incoming" else "Salida"
+    return widgets.VBox(
+        [
+            widgets.HTML(value=f"<h5>Recomendados · {title}</h5>"),
+            _candidate_table(rows, on_choose, side, "No hay candidatos recomendados."),
+        ]
+    )
+
+
+def render_matches(
+    rows: list[dict[str, Any]],
+    on_choose: Callable[[str, str], None] | None,
+    side: str,
+) -> widgets.VBox:
+    """Coincidencias con id completo para elegir cuando un número suelto es ambiguo."""
+    title = "Entrada" if side == "incoming" else "Salida"
+    return widgets.VBox(
+        [
+            widgets.HTML(value=f"<h5>Coincidencias · {title}</h5>"),
+            _candidate_table(rows, on_choose, side, "No hay coincidencias."),
+        ]
     )
 
 
@@ -378,8 +444,10 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         description="Nota", placeholder="Opcional, sin NIF, DNI, NIE ni IBAN (máx. 500)"
     )
 
-    in_select = widgets.Dropdown(options=[], description="Entrada")
-    out_select = widgets.Dropdown(options=[], description="Salida")
+    in_id = widgets.Text(description="Entrada", placeholder=_ID_PLACEHOLDER)
+    out_id = widgets.Text(description="Salida", placeholder=_ID_PLACEHOLDER)
+    recommendations_view = widgets.HBox()
+    matches_view = widgets.VBox()
 
     btn_save = widgets.Button(
         description="Guardar enlace", icon="save", style=button_style("primary")
@@ -389,32 +457,73 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
 
     state: dict[str, Any] = {
         "editing": None,
-        "candidates": {"incoming": [], "outgoing": []},
+        "recommended": {"incoming": [], "outgoing": []},
+        "matches": {"incoming": [], "outgoing": []},
         "rows": [],
         "selected": None,
         "cancel_armed": False,
+        "loading": False,
     }
 
-    def _candidate_options(side: str, extra: dict[str, Any] | None = None) -> list[tuple[str, Any]]:
-        options = [
-            (_candidate_label(row), (row["source_kind"], row["source_id"]))
-            for row in state["candidates"][side]
+    def _render_recommendations() -> None:
+        recommendations_view.children = [
+            render_recommendations(state["recommended"][side], _choose_id, side)
+            for side in ("incoming", "outgoing")
         ]
-        if extra is not None:
-            key = (extra["source_kind"], extra["source_id"])
-            if key not in [value for _label, value in options]:
-                options.append((f"En este enlace · {_source(*key)}", key))
-        return options
+
+    def _render_matches() -> None:
+        matches_view.children = [
+            render_matches(state["matches"][side], _choose_id, side)
+            for side in ("incoming", "outgoing")
+            if state["matches"][side]
+        ]
+
+    def _choose_id(side: str, ident: str) -> None:
+        """Rellena el campo de id del lado con el id completo del candidato elegido."""
+        field = in_id if side == "incoming" else out_id
+        state["matches"][side] = []
+        _render_matches()
+        form_view.value = ""
+        _set_id(field, ident)
+
+    def _on_id_change(side: str, change: dict[str, Any]) -> None:
+        """Muestra las coincidencias con id completo cuando el número suelto es ambiguo."""
+        if state["loading"]:
+            return
+        text = change["new"]
+        if not text.strip():
+            state["matches"][side] = []
+            _render_matches()
+            form_view.value = ""
+            return
+        with _session() as session:
+            result = TransferLinkService(session, settings).resolve_candidate_id(side, text)
+        state["matches"][side] = result["matches"]
+        _render_matches()
+        form_view.value = (
+            status_banner(
+                "Varios movimientos coinciden con ese número: elija un id completo.", "warning"
+            )
+            if result["matches"]
+            else ""
+        )
+
+    def _set_id(field: widgets.Text, value: str) -> None:
+        """Asigna el campo sin disparar la resolución interactiva."""
+        state["loading"] = True
+        try:
+            field.value = value
+        finally:
+            state["loading"] = False
 
     def _refresh_candidates() -> None:
         with _session() as session:
             service = TransferLinkService(session, settings)
-            state["candidates"] = {
-                "incoming": service.list_candidates("incoming"),
-                "outgoing": service.list_candidates("outgoing"),
+            state["recommended"] = {
+                "incoming": service.list_candidate_details("incoming"),
+                "outgoing": service.list_candidate_details("outgoing"),
             }
-        in_select.options = _candidate_options("incoming")
-        out_select.options = _candidate_options("outgoing")
+        _render_recommendations()
 
     def _refresh_links() -> None:
         flt = TransferLinkFilter(
@@ -492,20 +601,28 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         state["editing"] = None
         form_title.value = "<h4>Nuevo enlace</h4>"
         form_notes.value = ""
-        in_select.value = None
-        out_select.value = None
+        _set_id(in_id, "")
+        _set_id(out_id, "")
+        state["matches"] = {"incoming": [], "outgoing": []}
+        _render_matches()
         btn_save.description = "Guardar enlace"
 
-    def _leg(select_value: Any, field: str) -> LinkLegInput:
-        if select_value is None:
-            raise DomainError(f"{field}: seleccione un movimiento", code=_FORM_CODE)
-        kind, source_id = select_value
+    def _leg(text: str, field: str, side: str) -> LinkLegInput:
+        with _session() as session:
+            result = TransferLinkService(session, settings).resolve_candidate_id(side, text)
+        resolution = result["resolution"]
+        if resolution is None:
+            raise DomainError(
+                f"{field}: escriba un id válido o elija un movimiento de la lista",
+                code=_FORM_CODE,
+            )
+        kind, source_id = resolution
         return LinkLegInput(source_kind=kind, source_id=source_id)
 
     def _form_data() -> TransferLinkCreate:
         return TransferLinkCreate(
-            incoming=_leg(in_select.value, "Entrada"),
-            outgoing=_leg(out_select.value, "Salida"),
+            incoming=_leg(in_id.value, "Entrada", "incoming"),
+            outgoing=_leg(out_id.value, "Salida", "outgoing"),
             notes=form_notes.value,
         )
 
@@ -542,10 +659,10 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         state["editing"] = link_id
         form_title.value = f"<h4>Corregir enlace {_esc(link_id)}</h4>"
         form_notes.value = link["notes"]
-        in_select.options = _candidate_options("incoming", legs["incoming"])
-        out_select.options = _candidate_options("outgoing", legs["outgoing"])
-        in_select.value = (legs["incoming"]["source_kind"], legs["incoming"]["source_id"])
-        out_select.value = (legs["outgoing"]["source_kind"], legs["outgoing"]["source_id"])
+        _set_id(in_id, _full_id(legs["incoming"]))
+        _set_id(out_id, _full_id(legs["outgoing"]))
+        state["matches"] = {"incoming": [], "outgoing": []}
+        _render_matches()
         btn_save.description = "Guardar corrección"
         form_view.value = ""
 
@@ -593,6 +710,8 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
 
     btn_apply.on_click(_on_apply)
     period_select.observe(_on_period, names="value")
+    in_id.observe(lambda change: _on_id_change("incoming", change), names="value")
+    out_id.observe(lambda change: _on_id_change("outgoing", change), names="value")
     btn_edit.on_click(_on_edit)
     btn_cancel.on_click(_on_cancel)
     btn_abort.on_click(_on_abort)
@@ -621,7 +740,9 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             widgets.HTML(value="<h4>Alta y corrección</h4>"),
             candidates_error,
             form_title,
-            widgets.HBox([in_select, out_select]),
+            widgets.HBox([in_id, out_id]),
+            recommendations_view,
+            matches_view,
             widgets.HBox([form_notes, btn_save, btn_new]),
             form_view,
             widgets.HTML(value="<h4>Resultado por periodo</h4>"),

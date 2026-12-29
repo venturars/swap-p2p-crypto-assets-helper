@@ -11,14 +11,17 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from crypto_manager.accounting.fx import MANUAL_SOURCE, latest_rate_row, round_rate
 from crypto_manager.accounting.valuation import (
     LegValuation,
+    has_local_rate,
+    usd_amount_to_eur,
     usd_stablecoin_codes,
     value_leg,
 )
@@ -50,6 +53,10 @@ _LEG_COLUMN = {
     "cash": "cash_movement_id",
     "chain": "blockchain_transaction_id",
 }
+_SOURCE_PREFIX = {"bank": "banco", "cash": "efectivo", "chain": "on-chain"}
+_PREFIX_TO_KIND = {label: kind for kind, label in _SOURCE_PREFIX.items()}
+_PREFIXED_ID = re.compile(r"^(banco|efectivo|on-chain):([1-9]\d*)$", re.IGNORECASE)
+_BARE_ID = re.compile(r"^[1-9]\d*$")
 # Identificadores personales que no pueden ir en una nota: NIF, DNI, NIE e IBAN español.
 _PERSONAL_ID = re.compile(
     r"\b(?:\d{8}[A-Z]|[XYZ]\d{7}[A-Z]|[A-HJNP-TVW]\d{7}[A-Z]|\d{9})\b"
@@ -311,6 +318,117 @@ class TransferLinkService:
             )
         candidates.sort(key=lambda c: (c["local_date"], c["source_kind"], c["source_id"]))
         return candidates
+
+    # ----- detalle y resolución de candidatos ---------------------------------------------
+
+    def _local_rate(self, local_date: date) -> Decimal | None:
+        """Último tipo EUR/USD local de la fecha, sin consultar la red ni escribir en la base."""
+        if not has_local_rate(self.session, self.settings, local_date):
+            return None
+        sources = [self.settings.fx_rate_source, MANUAL_SOURCE]
+        for source in dict.fromkeys(sources):
+            row = latest_rate_row(self.session, source, local_date)
+            if row is None:
+                continue
+            rate = round_rate(Decimal(row.rate))
+            if rate.is_finite() and rate > 0:
+                return rate
+        return None
+
+    def _account_label(self, kind: str, source_id: int) -> str:
+        """Cuenta del candidato: Banco, Efectivo o alias de la wallet y, si falta, dirección abreviada."""
+        if kind == "bank":
+            return "Banco"
+        if kind == "cash":
+            return "Efectivo"
+        tx = self.session.get(BlockchainTransaction, source_id)
+        wallet = tx.wallet
+        alias = (wallet.alias or "").strip()
+        if alias:
+            return alias
+        address = wallet.address or wallet.display_address
+        return f"{address[:6]}…{address[-4:]}"
+
+    def _detail_rows(self, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Añade a cada candidato su id completo, cuenta, origen y valor EUR local."""
+        stablecoins = usd_stablecoin_codes(self.session, self.settings)
+        rows: list[dict[str, Any]] = []
+        for candidate in candidates:
+            kind = candidate["source_kind"]
+            source_id = candidate["source_id"]
+            asset_code = candidate["asset_code"]
+            amount = candidate["amount"]
+            if asset_code == ASSET_EUR:
+                value: Decimal | None = amount.quantize(_CENT, rounding=ROUND_HALF_UP)
+            elif asset_code in stablecoins:
+                rate = self._local_rate(candidate["local_date"])
+                value = None if rate is None else usd_amount_to_eur(amount, rate)
+            else:
+                value = None
+            rows.append(
+                {
+                    "id": f"{_SOURCE_PREFIX[kind]}:{source_id}",
+                    "cuenta": self._account_label(kind, source_id),
+                    "origen": _SOURCE_PREFIX[kind],
+                    "valor_eur": value,
+                    "source_kind": kind,
+                    "source_id": source_id,
+                    "local_date": candidate["local_date"],
+                }
+            )
+        return rows
+
+    def list_candidate_details(
+        self, side: Literal["incoming", "outgoing"], limit: int | None = 10
+    ) -> list[dict[str, Any]]:
+        """Hasta ``limit`` candidatos no enlazados del lado, más recientes primero y valor local."""
+        candidates = self.list_candidates(side)
+        candidates.sort(
+            key=lambda c: (-c["local_date"].toordinal(), c["source_kind"], c["source_id"])
+        )
+        if limit is not None:
+            candidates = candidates[: max(limit, 0)]
+        return self._detail_rows(candidates)
+
+    def resolve_candidate_id(
+        self, side: Literal["incoming", "outgoing"], text: str
+    ) -> dict[str, Any]:
+        """Resuelve un id con prefijo o un número suelto entre los candidatos del lado.
+
+        El prefijo se resuelve por su sintaxis; si el movimiento no está entre los candidatos, la
+        validación al guardar lo rechaza con el error de dominio habitual. El número suelto solo
+        resuelve si es único entre los candidatos del lado; con varias coincidencias devuelve sus
+        filas con el id completo para elegir sin ambigüedad.
+        """
+        if side not in _SIDES:
+            raise DomainError("El lado debe ser incoming u outgoing", code="MOVIMIENTO_NO_VALIDO")
+        raw = (text or "").strip()
+        prefixed = _PREFIXED_ID.fullmatch(raw)
+        if prefixed is not None:
+            prefix = prefixed.group(1).lower()
+            source_id = int(prefixed.group(2))
+            kind = _PREFIX_TO_KIND[prefix]
+            return {
+                "resolution": (kind, source_id),
+                "id": f"{_SOURCE_PREFIX[kind]}:{source_id}",
+                "matches": [],
+            }
+        if _BARE_ID.fullmatch(raw) is None:
+            return {"resolution": None, "id": None, "matches": []}
+        source_id = int(raw)
+        hits = [c for c in self.list_candidates(side) if c["source_id"] == source_id]
+        if len(hits) == 1:
+            kind = hits[0]["source_kind"]
+            return {
+                "resolution": (kind, source_id),
+                "id": f"{_SOURCE_PREFIX[kind]}:{source_id}",
+                "matches": [],
+            }
+        return {
+            "resolution": None,
+            "id": None,
+            "matches": self._detail_rows(hits) if len(hits) > 1 else [],
+        }
 
     # ----- alta y corrección --------------------------------------------------------------
 
