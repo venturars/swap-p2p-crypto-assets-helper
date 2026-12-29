@@ -47,6 +47,12 @@ UI = ROOT / "src/crypto_manager/ui"
 PROHIBIDOS = {"models", "banking", "blockchain", "web3"}
 
 
+@pytest.fixture(autouse=True)
+def _fuente_sin_tipo(instalar_tipos: Any) -> None:
+    """La fuente de tipos no responde: el cuaderno muestra «sin tipo» en vez de salir a la red."""
+    instalar_tipos({})
+
+
 def _importados(ruta: Path) -> set[str]:
     arbol = ast.parse(ruta.read_text(encoding="utf-8"))
     nombres: set[str] = set()
@@ -425,24 +431,21 @@ def test_tanto_efectivo_es_con_signo_y_redondeo_half_up() -> None:
     assert accounts_hub._efectivo_pct(Decimal("0"), Decimal("100")) == "0.00"
 
 
-def test_tanto_efectivo_pendiente_sin_beneficio_y_sin_valor_con_salida_cero() -> None:
-    """RF-36: beneficio o salida ausentes dan «pendiente»; salida cero, «sin valor»."""
-    assert accounts_hub._efectivo_pct(None, Decimal("100")) == "pendiente"
-    assert accounts_hub._efectivo_pct(Decimal("5"), None) == "pendiente"
+def test_tanto_efectivo_sin_valor_sin_beneficio_o_con_salida_cero() -> None:
+    """RF-36 y RF-45: sin beneficio o sin salida no hay cifra; salida cero, «sin valor»."""
+    assert accounts_hub._efectivo_pct(None, Decimal("100")) == "sin valor"
+    assert accounts_hub._efectivo_pct(Decimal("5"), None) == "sin valor"
     assert accounts_hub._efectivo_pct(Decimal("5"), Decimal("0")) == "sin valor"
 
 
 def test_link_status_aplica_el_primero_que_corresponda() -> None:
-    """RF-20: dado de baja gana a cartera inactiva; luego pendiente u ok según el enlace."""
+    """RF-20 y RF-45: dado de baja gana a cartera inactiva; si no, ok. No hay estado pendiente."""
     assert accounts_hub._link_status(
         {"is_active": False, "wallet_inactive": True, "status": "ok"}
     ) == ("dado de baja")
     assert accounts_hub._link_status(
-        {"is_active": True, "wallet_inactive": True, "status": "pendiente"}
+        {"is_active": True, "wallet_inactive": True, "status": "ok"}
     ) == ("cartera inactiva")
-    assert accounts_hub._link_status(
-        {"is_active": True, "wallet_inactive": False, "status": "pendiente"}
-    ) == ("pendiente")
     assert accounts_hub._link_status(
         {"is_active": True, "wallet_inactive": False, "status": "ok"}
     ) == ("ok")
@@ -461,20 +464,20 @@ def test_listado_muestra_tanto_efectivo_y_no_campos_retirados() -> None:
 
 
 def test_listado_estado_unificado_en_una_sola_celda() -> None:
-    """RF-20: la celda Estado muestra un solo valor: dado de baja, cartera inactiva, pendiente u ok."""
+    """RF-20 y RF-45: la celda Estado muestra un solo valor: dado de baja, cartera inactiva u ok."""
     filas = [
         _enlace_listado(id=1, is_active=False, wallet_inactive=True),
         _enlace_listado(id=2, wallet_inactive=True),
-        _enlace_listado(id=3, status="pendiente", profit_eur=None),
+        _enlace_listado(id=3, profit_eur=None),
         _enlace_listado(id=4),
     ]
     texto = _textos_html(render_links(filas))
 
-    for estado in ("dado de baja", "cartera inactiva", "pendiente", "ok"):
+    for estado in ("dado de baja", "cartera inactiva", "ok"):
         assert f">{estado}</div>" in texto
     assert texto.count(">dado de baja</div>") == 1
     assert texto.count(">cartera inactiva</div>") == 1
-    assert ">pendiente</div>" in texto
+    assert "pendiente" not in texto
 
 
 def test_detalle_explica_el_motivo_de_baja_y_de_cartera_inactiva() -> None:
@@ -508,6 +511,12 @@ def _rejilla(raiz: widgets.Widget) -> widgets.GridBox:
         ):
             return widget
     raise AssertionError("No hay rejilla de enlaces")
+
+
+def _hay_boton(raiz: widgets.Widget, descripcion: str) -> bool:
+    return any(
+        isinstance(w, widgets.Button) and w.description == descripcion for w in _recorrer(raiz)
+    )
 
 
 def _boton(raiz: widgets.Widget, descripcion: str) -> widgets.Button:
@@ -937,3 +946,153 @@ def test_corregir_carga_la_nota_y_guardar_la_actualiza(
     session.expire_all()
     assert TransferLinkService(session, settings).get_link(primero)["notes"] == "Pago corregido"
     assert _boton_de_fila(_rejilla(viewer), primero).description == "Seleccionado"
+
+
+# ----- RF-44: resultado por periodo con selector, columnas y fila Total ----------------------
+
+
+def _resultado_periodos() -> dict[str, Any]:
+    return {
+        "buckets": [
+            {
+                "key": "2026-06",
+                "eur_in": Decimal("100.00"),
+                "eur_out": Decimal("92.59"),
+                "profit_eur": Decimal("7.41"),
+                "links": 2,
+            },
+            {
+                "key": "2026-07",
+                "eur_in": Decimal("50.00"),
+                "eur_out": Decimal("0.00"),
+                "profit_eur": Decimal("50.00"),
+                "links": 1,
+            },
+        ],
+        "totals": {
+            "key": "total",
+            "eur_in": Decimal("150.00"),
+            "eur_out": Decimal("92.59"),
+            "profit_eur": Decimal("57.41"),
+            "links": 3,
+        },
+    }
+
+
+def test_periodo_tiene_solo_las_columnas_de_rf_44_y_fila_total() -> None:
+    """RF-44: Periodo, Recibido, Enviado, Beneficio EUR, Beneficio % y Transacciones; sin
+    comisiones, valorados ni pendientes; la fila Total agrega importes, porcentaje y enlaces."""
+    texto = render_periods("month", _resultado_periodos())
+
+    cabeceras = re.findall(r"<th>(.*?)</th>", texto)
+    assert cabeceras == [
+        "Periodo",
+        "Recibido EUR",
+        "Enviado EUR",
+        "Beneficio EUR",
+        "Beneficio %",
+        "Transacciones",
+    ]
+    assert "Valorados" not in texto and "Pendientes" not in texto and "Comisiones" not in texto
+    filas = [
+        "<td>2026-06</td><td>100.00</td><td>92.59</td><td>7.41</td><td>8.00</td><td>2</td>",
+        "<td>2026-07</td><td>50.00</td><td>0.00</td><td>50.00</td><td>sin valor</td><td>1</td>",
+        "<td>Total</td><td>150.00</td><td>92.59</td><td>57.41</td><td>62.00</td><td>3</td>",
+    ]
+    for fila in filas:
+        assert fila in texto
+
+
+def test_selector_de_periodicidad_empieza_en_mes_y_solo_muestra_el_elegido(
+    session: Session, settings: Settings
+) -> None:
+    """RF-44: el selector tiene Día, Semana ISO, Mes y Año; «Mes» por defecto; al cambiarlo, la
+    tabla muestra solo el periodo elegido."""
+    raiz = build_accounts_hub(settings)
+    selector = next(
+        w
+        for w in _recorrer(raiz)
+        if isinstance(w, widgets.Dropdown) and w.description == "Periodicidad"
+    )
+
+    assert [label for label, _valor in selector.options] == ["Día", "Semana ISO", "Mes", "Año"]
+    assert selector.value == "month"
+    assert "<h4>Mes</h4>" in _html(raiz) or "Sin enlaces activos" in _html(raiz)
+
+    selector.value = "year"
+
+    texto = _html(raiz)
+    assert "<h4>Día</h4>" not in texto and "<h4>Semana ISO</h4>" not in texto
+    assert "<h4>Mes</h4>" not in texto
+
+
+def test_no_hay_casilla_solo_pendientes_en_el_cuaderno(settings: Settings) -> None:
+    """RF-45: se retira el filtro «Solo pendientes»."""
+    raiz = build_accounts_hub(settings)
+
+    assert not any(
+        isinstance(w, widgets.Checkbox) and w.description == "Solo pendientes"
+        for w in _recorrer(raiz)
+    )
+
+
+# ----- aislamiento de fallos por sección (decisión del titular, ronda 3) --------------------
+
+
+def test_fallo_de_saldos_no_detiene_enlaces_ni_periodos(
+    session: Session, settings: Settings, instalar_tipos: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Si los saldos fallan, el aviso sale en su sección y el listado y los periodos cargan."""
+    from crypto_manager.operations.account_overview import AccountOverviewService
+
+    _dos_enlaces(session, settings, instalar_tipos)
+
+    def falla(_self: Any) -> None:
+        raise RuntimeError("consulta de saldos rota")
+
+    monkeypatch.setattr(AccountOverviewService, "summary", falla)
+    raiz = build_accounts_hub(settings)
+
+    texto = _html(raiz)
+    assert "Error al cargar los saldos" in texto
+    assert "consulta de saldos rota" not in texto
+    assert _hay_boton(_rejilla(raiz), "Seleccionar")
+    assert "<th>Transacciones</th>" in texto
+    assert "Error al cargar los enlaces" not in texto
+
+
+def test_fallo_de_enlaces_no_detiene_saldos_ni_periodos(
+    session: Session, settings: Settings, instalar_tipos: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Si el listado de enlaces falla, su aviso sale en su sección y saldos y periodos cargan."""
+    _dos_enlaces(session, settings, instalar_tipos)
+
+    def falla(_self: Any, _flt: Any = None) -> None:
+        raise RuntimeError("listado roto")
+
+    monkeypatch.setattr(TransferLinkService, "list_links", falla)
+    raiz = build_accounts_hub(settings)
+
+    texto = _html(raiz)
+    assert "Error al cargar los enlaces" in texto
+    assert "listado roto" not in texto
+    assert "Total EUR:" in texto
+    assert "<th>Transacciones</th>" in texto
+
+
+def test_fallo_de_periodos_no_detiene_saldos_ni_enlaces(
+    session: Session, settings: Settings, instalar_tipos: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Si el resultado por periodo falla, su aviso sale en su sección y el resto carga."""
+    _dos_enlaces(session, settings, instalar_tipos)
+
+    def falla(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("periodo roto")
+
+    monkeypatch.setattr(accounts_hub, "aggregate_profit", falla)
+    raiz = build_accounts_hub(settings)
+
+    texto = _html(raiz)
+    assert "Error al calcular el resultado por periodo" in texto
+    assert _hay_boton(_rejilla(raiz), "Seleccionar")
+    assert "Total EUR:" in texto

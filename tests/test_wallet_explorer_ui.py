@@ -30,11 +30,13 @@ from crypto_manager.config.settings import Settings
 from crypto_manager.models import (
     Asset,
     BlockchainTransaction,
+    ExchangeRate,
     SyncHistory,
     Token,
     Wallet,
     WalletNetwork,
 )
+from crypto_manager.operations.errors import ExternalError
 from crypto_manager.operations.service import WalletService
 from crypto_manager.ui import clipboard, theme, wallet_explorer
 from crypto_manager.ui.theme import JOIN_CLASS, LINK_CLASS
@@ -48,6 +50,20 @@ from crypto_manager.ui.wallet_explorer import (
 
 CHAIN_BASE = 8453
 CHAIN_POLYGON = 137
+UI_EXPLORADOR = Path(__file__).resolve().parents[1] / "src/crypto_manager/ui/wallet_explorer.py"
+
+
+def _importados(ruta: Path) -> set[str]:
+    """Módulos importados por un fichero: los de ``from`` y los de ``import``."""
+    import ast
+
+    nombres: set[str] = set()
+    for nodo in ast.walk(ast.parse(ruta.read_text(encoding="utf-8"))):
+        if isinstance(nodo, ast.ImportFrom) and nodo.module:
+            nombres.add(nodo.module)
+        elif isinstance(nodo, ast.Import):
+            nombres.update(alias.name for alias in nodo.names)
+    return nombres
 
 
 @pytest.fixture(autouse=True)
@@ -1382,3 +1398,187 @@ def test_filtros_de_moneda_y_red_estan_acoplados(session: Session, settings: Set
     opciones_red = {o[1] for o in red.options}
     assert None in opciones_red and 8453 in opciones_red
     assert 137 not in opciones_red
+
+
+# ----- RF-49: conciliación de tipos EUR/USD en el cuaderno de carteras ----------------------
+
+
+def _sin_tipo(session: Session) -> None:
+    """Una cartera propia con un cobro de USDC_BASE el 10 de marzo, sin tipo para esa fecha."""
+    alfa = _wallet(session, WALLET_A, "Alfa")
+    _tx(
+        session,
+        alfa,
+        code="USDC_BASE",
+        direction="incoming",
+        amount="5",
+        frm=EXTERNAL,
+        to=WALLET_A,
+        day=10,
+    )
+    session.commit()
+
+
+@pytest.fixture(name="fuente_caida")
+def _fuente_caida(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La fuente de tipos no responde: no hay tipo en ninguna fecha (RF-49)."""
+
+    def falla(self: FrankfurterFxClient, *_args: object, **_kwargs: object) -> None:
+        raise ExternalError("La fuente de tipos no responde")
+
+    monkeypatch.setattr(FrankfurterFxClient, "get_rate", falla)
+
+
+@pytest.fixture(name="fuente_responde")
+def _fuente_responde(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La fuente tiene tipo para cualquier fecha pedida: no hay movimientos sin tipo."""
+
+    def responde(
+        self: FrankfurterFxClient, rate_date: date | None = None, **_kwargs: object
+    ) -> dict:
+        return {
+            "date": rate_date,
+            "base": "EUR",
+            "quote": "USD",
+            "rate": Decimal("1.08"),
+            "source": "frankfurter",
+            "provider": "ecb",
+            "cached": False,
+        }
+
+    monkeypatch.setattr(FrankfurterFxClient, "get_rate", responde)
+
+
+def _tabla_conciliacion(widget: widgets.Widget) -> str:
+    return next(
+        w.value
+        for w in _descendientes(widget)
+        if isinstance(w, widgets.HTML) and "<th>Activo</th>" in w.value
+    )
+
+
+def test_conciliacion_lista_fecha_red_activo_e_importe_y_rellena_la_fecha(
+    session: Session, settings: Settings, fuente_caida: None
+) -> None:
+    """RF-49: la lista muestra fecha, red, activo e importe; el formulario parte de la primera."""
+    _sin_tipo(session)
+    session.close()
+    widget = _abrir(settings)
+
+    tabla = _tabla_conciliacion(widget)
+    assert "<td>2026-03-10</td>" in tabla
+    assert "<td>USDC_BASE</td>" in tabla
+    assert "<td>5</td>" in tabla
+    assert _ctl(widget, widgets.Text, "Fecha").value == "2026-03-10"
+
+
+def test_guardar_tipo_quita_el_movimiento_de_la_lista(
+    session: Session, settings: Settings, fuente_caida: None
+) -> None:
+    """RF-49: guardar el tipo redondea a cuatro decimales, lo registra como manual y refresca."""
+    _sin_tipo(session)
+    session.close()
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Text, "EUR/USD").value = "1,085449"
+
+    _ctl(widget, widgets.Button, "Guardar tipo").click()
+
+    assert "Tipo guardado para el 2026-03-10." in _textos(widget)
+    assert "No hay movimientos de stablecoin sin tipo EUR/USD." in _textos(widget)
+    assert _ctl(widget, widgets.Text, "EUR/USD").value == ""
+    session.expire_all()
+    manual = session.scalars(select(ExchangeRate).where(ExchangeRate.source == "manual")).one()
+    assert manual.rate == Decimal("1.0854")
+    assert manual.rate_date == date(2026, 3, 10)
+    assert manual.provider is None
+
+
+def test_fuente_caida_avisa_de_la_fecha_y_deja_el_movimiento_sin_tipo(
+    session: Session, settings: Settings, fuente_caida: None
+) -> None:
+    """RF-49: si la fuente no responde, el movimiento sigue en la lista sin tipo y el aviso nombra
+    la fecha; no se inventa ningún tipo."""
+    _sin_tipo(session)
+    session.close()
+    widget = _abrir(settings)
+
+    assert "<td>2026-03-10</td>" in _tabla_conciliacion(widget)
+    assert "La fuente de tipos no respondió para 2026-03-10" in _textos(widget)
+
+
+def test_fuente_que_responde_quita_el_movimiento_sin_aviso(
+    session: Session, settings: Settings, fuente_responde: None
+) -> None:
+    """RF-49: con tipo de la fuente para su fecha, el movimiento no aparece y no hay aviso."""
+    _sin_tipo(session)
+    session.close()
+    widget = _abrir(settings)
+
+    assert "No hay movimientos de stablecoin sin tipo EUR/USD." in _textos(widget)
+    assert "La fuente de tipos no respondió" not in _textos(widget)
+
+
+@pytest.mark.parametrize(
+    ("fecha", "tipo", "esperado"),
+    [
+        ("2026-03-10", "0", "positivo"),
+        ("2026-03-10", "no es numero", "EUR/USD no es un número válido"),
+        ("2026-13-01", "1.08", "fecha no válida"),
+        ("", "1.08", "indique una fecha"),
+    ],
+)
+def test_tipo_o_fecha_no_validos_muestran_error_saneado(
+    session: Session, settings: Settings, fecha: str, tipo: str, esperado: str, fuente_caida: None
+) -> None:
+    _sin_tipo(session)
+    session.close()
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Text, "Fecha").value = fecha
+    _ctl(widget, widgets.Text, "EUR/USD").value = tipo
+
+    _ctl(widget, widgets.Button, "Guardar tipo").click()
+
+    assert esperado in _textos(widget)
+    session.expire_all()
+    assert session.scalars(select(ExchangeRate).where(ExchangeRate.source == "manual")).all() == []
+
+
+def test_segundo_tipo_manual_de_la_misma_fecha_se_rechaza_en_pantalla(
+    session: Session, settings: Settings, fuente_caida: None
+) -> None:
+    _sin_tipo(session)
+    session.close()
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Text, "EUR/USD").value = "1.08"
+    _ctl(widget, widgets.Button, "Guardar tipo").click()
+    _ctl(widget, widgets.Text, "Fecha").value = "2026-03-10"
+    _ctl(widget, widgets.Text, "EUR/USD").value = "1.09"
+
+    _ctl(widget, widgets.Button, "Guardar tipo").click()
+
+    assert "Ya hay un tipo manual para el 2026-03-10" in _textos(widget)
+
+
+def test_conciliacion_sin_movimientos_muestra_estado_vacio(
+    session: Session, settings: Settings
+) -> None:
+    _wallet(session, WALLET_A, "Alfa")
+    session.commit()
+    session.close()
+    widget = _abrir(settings)
+
+    assert "No hay movimientos de stablecoin sin tipo EUR/USD." in _textos(widget)
+    assert _ctl(widget, widgets.Text, "Fecha").value == ""
+
+
+def test_explorador_no_importa_modelos_blockchain_banking_ni_web3() -> None:
+    """RF-49: el apartado usa solo el servicio de conciliación; no importa modelos ni Web3."""
+    capas = _importados(UI_EXPLORADOR)
+
+    assert not any(
+        m.startswith(
+            ("web3", "crypto_manager.models", "crypto_manager.blockchain", "crypto_manager.banking")
+        )
+        for m in capas
+    )
+    assert "crypto_manager.operations.fx_conciliation" in capas

@@ -1,10 +1,10 @@
 # Modelo entidad-relación
 
-El esquema tiene 23 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py`, `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`) y `src/crypto_manager/migrations/versions/a9d3e6f1c825_network_token_catalog.py` (catálogo de redes y tokens, tras `f3a8c1d5e902`), y `src/crypto_manager/migrations/versions/e7c4b2a9d310_bank_transaction_documents.py` (`documents.bank_transaction_id`, tras `a9d3e6f1c825`) y `src/crypto_manager/migrations/versions/b1d9f4e6a720_bank_transactions_drop_origin.py` (retira de `bank_transactions` las columnas de origen, tras `e7c4b2a9d310`) y `src/crypto_manager/migrations/versions/c5a2e8d1f473_cash_movement_drop_receipt_notes.py` (retira de `cash_movements` `receipt_number` y `notes`, y limpia sus claves en `audit_log`, tras `b1d9f4e6a720`) y `src/crypto_manager/migrations/versions/e2b7d4a9c318_transfer_links.py` (crea `transfer_links` y `transfer_link_legs`, tras `c5a2e8d1f473`), y `src/crypto_manager/migrations/versions/a4c9e1f7b230_transfer_link_cleanup.py` (limpieza de enlaces: añade `transfer_links.notes` y retira las columnas sin uso de `transfer_links` y `transfer_link_legs`, tras `e2b7d4a9c318`), que se aplican con `uv run alembic upgrade head`. SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
+El esquema tiene 23 tablas definidas en `src/crypto_manager/models/entities.py` y creadas por las migraciones `src/crypto_manager/migrations/versions/238fe829d9b3_initial_schema.py`, `src/crypto_manager/migrations/versions/b7c4e91a2d05_generic_asset_amounts.py`, `src/crypto_manager/migrations/versions/c2f8a10b4e71_rename_native_issuance.py`, `src/crypto_manager/migrations/versions/d4e7b91c3a20_operation_commission_pct.py`, `src/crypto_manager/migrations/versions/f3a8c1d5e902_unified_wallets.py` (carteras unificadas, tras `d4e7b91c3a20`) y `src/crypto_manager/migrations/versions/a9d3e6f1c825_network_token_catalog.py` (catálogo de redes y tokens, tras `f3a8c1d5e902`), y `src/crypto_manager/migrations/versions/e7c4b2a9d310_bank_transaction_documents.py` (`documents.bank_transaction_id`, tras `a9d3e6f1c825`) y `src/crypto_manager/migrations/versions/b1d9f4e6a720_bank_transactions_drop_origin.py` (retira de `bank_transactions` las columnas de origen, tras `e7c4b2a9d310`) y `src/crypto_manager/migrations/versions/c5a2e8d1f473_cash_movement_drop_receipt_notes.py` (retira de `cash_movements` `receipt_number` y `notes`, y limpia sus claves en `audit_log`, tras `b1d9f4e6a720`) y `src/crypto_manager/migrations/versions/e2b7d4a9c318_transfer_links.py` (crea `transfer_links` y `transfer_link_legs`, tras `c5a2e8d1f473`), y `src/crypto_manager/migrations/versions/a4c9e1f7b230_transfer_link_cleanup.py` (limpieza de enlaces: añade `transfer_links.notes` y retira las columnas sin uso de `transfer_links` y `transfer_link_legs`, tras `e2b7d4a9c318`) y `src/crypto_manager/migrations/versions/d8f3a6c2e917_transfer_link_valuation_required.py` (retira `valuation_status` y hace obligatoria la valoración de los movimientos de enlace, tras `a4c9e1f7b230`), que se aplican con `uv run alembic upgrade head`. SQLite activa `PRAGMA foreign_keys=ON` y `PRAGMA journal_mode=WAL` en cada conexión (`src/crypto_manager/database/session.py`).
 
 ## Diagrama Mermaid
 
-El diagrama refleja las 23 tablas tras las once migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `transfer_links` y `transfer_link_legs` tienen escritura desde el servicio de enlaces (`operations/transfer_links.py`), que usa el cuaderno `ui/accounts_hub.ipynb`; un enlace guarda dos movimientos, uno de entrada y otro de salida, que apuntan cada uno a un único movimiento de origen bancario, de efectivo o on-chain. `wallets`, `wallet_networks`, `wallet_tokens`, `blockchain_transactions` y `sync_history` tienen escritura desde el registro de carteras (`wallet_registry`) y la sincronización on-chain (Fase 2, implementada). `catalog_networks` y `catalog_tokens` tienen escritura desde el servicio de catálogo (`operations/catalog.py`), que usa el cuaderno `ui/catalog.ipynb`. `bank_accounts`, `counterparties`, `bank_transactions`, `import_batches` y la parte bancaria de `sync_history` se escriben desde la sincronización AIS (Fase 3, implementada). Las tablas `tax_lots`, `tax_events` y `exchange_rates` se poblarán en Fase 5; hoy forman parte del esquema sin escritura desde la aplicación.
+El diagrama refleja las 23 tablas tras las doce migraciones con sus columnas clave; el catálogo completo de columnas, tipos, índices y restricciones está en las secciones siguientes y en `entities.py`. `transfer_links` y `transfer_link_legs` tienen escritura desde el servicio de enlaces (`operations/transfer_links.py`), que usa el cuaderno `ui/accounts_hub.ipynb`; un enlace guarda dos movimientos, uno de entrada y otro de salida, que apuntan cada uno a un único movimiento de origen bancario, de efectivo o on-chain. `wallets`, `wallet_networks`, `wallet_tokens`, `blockchain_transactions` y `sync_history` tienen escritura desde el registro de carteras (`wallet_registry`) y la sincronización on-chain (Fase 2, implementada). `catalog_networks` y `catalog_tokens` tienen escritura desde el servicio de catálogo (`operations/catalog.py`), que usa el cuaderno `ui/catalog.ipynb`. `bank_accounts`, `counterparties`, `bank_transactions`, `import_batches` y la parte bancaria de `sync_history` se escriben desde la sincronización AIS (Fase 3, implementada). `exchange_rates` se escribe desde la consulta a la fuente de tipos EUR/USD (con la fecha efectiva que devuelve) y desde la conciliación manual de `wallet_explorer` (fuente `manual`). Las tablas `tax_lots` y `tax_events` se poblarán en Fase 5.
 
 ```mermaid
 erDiagram
@@ -289,7 +289,6 @@ erDiagram
         int cash_movement_id FK
         int blockchain_transaction_id FK
         string asset_code
-        string valuation_status
         decimal eur_value
         decimal fx_rate_eur_usd
         date fx_rate_date
@@ -656,6 +655,7 @@ La sesión AIS de Enable Banking escribe además filas con `source_type` `bank`,
 
 - Única: `uq_rate_day_pair_source (rate_date, base_currency, quote_currency, source)`.
 - Check: `ck_exchange_rates_rate_positive`.
+- Fuentes: la configurada (`frankfurter` por defecto) y `manual`. Hay como mucho una fila `manual` por fecha; se guarda desde el apartado «Conciliación de tipos» del cuaderno de carteras, con cuatro decimales y `ROUND_HALF_UP`. Se usa cuando la fuente no responde o no tiene tipo, con la fecha igual o anterior, y sin red si `FX_RATE_SOURCE=manual`.
 
 ### 17. `import_batches`
 
@@ -749,17 +749,16 @@ Cada enlace tiene dos movimientos: uno de entrada (`incoming`) y otro de salida 
 | `cash_movement_id` | `Integer` | `FK → cash_movements.id`, nullable |
 | `blockchain_transaction_id` | `Integer` | `FK → blockchain_transactions.id`, nullable |
 | `asset_code` | `String(32)` | `NOT NULL`; instantánea del activo del movimiento |
-| `valuation_status` | `String(16)` | `NOT NULL`, `IN ('ok','pending')` |
-| `eur_value` | `Numeric(20,2)` | nullable |
-| `fx_rate_eur_usd` | `Numeric(20,10)` | nullable, `> 0`; tipo EUR/USD redondeado a cuatro decimales |
-| `fx_rate_date` | `Date` | nullable; fecha del tipo aplicado |
-| `fx_source` | `String(32)` | nullable: `eur` o la fuente configurada |
+| `eur_value` | `Numeric(20,2)` | `NOT NULL` |
+| `fx_rate_eur_usd` | `Numeric(20,10)` | `NOT NULL`, `> 0`; tipo EUR/USD redondeado a cuatro decimales (1 para EUR) |
+| `fx_rate_date` | `Date` | `NOT NULL`; fecha del tipo aplicado (fecha local del movimiento para EUR) |
+| `fx_source` | `String(32)` | `NOT NULL`: `eur`, `manual` o la fuente configurada |
 | `fx_provider` | `String(64)` | nullable; proveedor del tipo EUR/USD |
 
 - Única: `uq_transfer_link_legs_link_side (link_id, side)`: un enlace tiene como mucho un movimiento por sentido.
-- Checks: `ck_transfer_link_legs_side_valid`, `ck_transfer_link_legs_valuation_status_valid`, `ck_transfer_link_legs_ok_has_eur_value` (`valuation_status = 'pending'` o `eur_value` informado), `ck_transfer_link_legs_one_source` (exactamente una de las tres referencias informada) y `ck_transfer_link_legs_fx_rate_positive`.
-- La valoración sale solo del tipo diario de una stablecoin USD; sin tipo o sin stablecoin, el movimiento queda `pending`.
-- Un movimiento `pending` no tiene `eur_value`; el enlace queda fuera de los totales hasta que se revalore.
+- Checks: `ck_transfer_link_legs_side_valid`, `ck_transfer_link_legs_one_source` (exactamente una de las tres referencias informada) y `ck_transfer_link_legs_fx_rate_positive`.
+- Cada movimiento queda valorado al crear el enlace: el EUR vale por sí mismo con tipo 1 y `fx_source` `eur`; una stablecoin USD usa el tipo de su fecha (fuente configurada o manual). Sin tipo, la operación se rechaza con `SIN_TIPO_EUR` y no se guarda nada.
+- No hay estado pendiente: el enlace solo existe con sus dos movimientos valorados y queda dentro de los totales desde su alta.
 
 **Convenciones de tipo**
 

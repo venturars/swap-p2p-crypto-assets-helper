@@ -24,6 +24,7 @@ from crypto_manager.models import (
     BlockchainTransaction,
     CashMovement,
     CatalogToken,
+    ExchangeRate,
     Token,
     Wallet,
     WalletNetwork,
@@ -176,6 +177,28 @@ def cadena(
     session.add(tx)
     session.flush()
     return tx
+
+
+def cachear_tipo(
+    session: Session, dia: date, tipo: str, fuente: str = "frankfurter"
+) -> ExchangeRate:
+    """Guarda en caché el EUR/USD de una fecha, como lo deja una valoración anterior.
+
+    Los candidatos y la conciliación leen solo la base local: un tipo que existe solo en la
+    fuente no cuenta hasta que está en caché o como tipo manual.
+    """
+    fila = ExchangeRate(
+        rate_date=dia,
+        base_currency="EUR",
+        quote_currency="USD",
+        rate=Decimal(tipo),
+        source=fuente,
+        provider="ecb" if fuente == "frankfurter" else None,
+        fetched_at=datetime(2026, 6, 10, tzinfo=UTC),
+    )
+    session.add(fila)
+    session.flush()
+    return fila
 
 
 def movimiento_enlace(fuente: str, identificador: int) -> LinkLegInput:

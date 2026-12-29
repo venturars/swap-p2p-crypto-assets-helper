@@ -17,7 +17,7 @@ SessionLocal: sessionmaker[Session]
 
 # Cabeza de las migraciones de Alembic: la revisión con la que se sella una base nueva.
 # Debe coincidir con la última revisión de src/crypto_manager/migrations/versions/.
-SCHEMA_REVISION = "a4c9e1f7b230"
+SCHEMA_REVISION = "d8f3a6c2e917"
 VERSION_TABLE = "alembic_version"
 CODE_NO_VERSION = "BASE_SIN_VERSION"
 CODE_NOT_MIGRATED = "BASE_SIN_MIGRAR"

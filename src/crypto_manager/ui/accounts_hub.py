@@ -87,8 +87,8 @@ _HEADERS_PERIODS = [
     "Recibido EUR",
     "Enviado EUR",
     "Beneficio EUR",
-    "Valorados",
-    "Pendientes",
+    "Beneficio %",
+    "Transacciones",
 ]
 
 
@@ -189,9 +189,12 @@ def _leg_detail(leg: dict[str, Any]) -> tuple[str, str]:
 
 
 def _efectivo_pct(profit: Decimal | None, eur_out: Decimal | None) -> str:
-    """Tanto efectivo del enlace: beneficio ÷ salida EUR × 100, dos decimales, negativo en pérdida."""
+    """Tanto efectivo: beneficio ÷ salida EUR × 100, dos decimales, negativo en pérdida.
+
+    Sin beneficio o sin salida no hay cifra («sin valor»); una salida cero tampoco la tiene.
+    """
     if profit is None or eur_out is None:
-        return "pendiente"
+        return "sin valor"
     if eur_out == 0:
         return "sin valor"
     pct = (Decimal(profit) / Decimal(eur_out) * 100).quantize(Decimal("0.01"), ROUND_HALF_UP)
@@ -199,12 +202,12 @@ def _efectivo_pct(profit: Decimal | None, eur_out: Decimal | None) -> str:
 
 
 def _link_status(link: dict[str, Any]) -> str:
-    """Estado de una celda: el primero que aplique entre dado de baja, cartera inactiva, pendiente u ok."""
+    """Estado de una celda: dado de baja, cartera inactiva u ok (RF-45: sin estado pendiente)."""
     if not link["is_active"]:
         return "dado de baja"
     if link["wallet_inactive"]:
         return "cartera inactiva"
-    return "pendiente" if link["status"] == "pendiente" else "ok"
+    return "ok"
 
 
 def render_link_legs(link: dict[str, Any]) -> str:
@@ -220,7 +223,7 @@ def render_link_legs(link: dict[str, Any]) -> str:
                     f"#{leg['source_id']}",
                     _num(leg["amount"]),
                     leg["asset_code"],
-                    _num(leg["eur_value"]) if leg["valuation_status"] == "ok" else "pendiente",
+                    _num(leg["eur_value"]),
                     applied,
                     source,
                 ]
@@ -294,22 +297,23 @@ def render_links(
 
 
 def render_periods(period: str, result: dict[str, Any]) -> str:
-    """Tabla de un periodo con sus buckets y una fila de totales."""
+    """Tabla de un periodo (RF-44): una fila por bucket y una fila «Total» con los agregados."""
     if not result["buckets"]:
         return empty_state("Sin enlaces activos en este periodo.")
 
-    def cells(bucket: dict[str, Any]) -> list[Any]:
+    def cells(row: dict[str, Any]) -> list[Any]:
         return [
-            bucket["key"],
-            _num(bucket["eur_in"]),
-            _num(bucket["eur_out"]),
-            _num(bucket["profit_eur"]),
-            bucket["links"],
-            bucket["pending"],
+            row["key"],
+            _num(row["eur_in"]),
+            _num(row["eur_out"]),
+            _num(row["profit_eur"]),
+            _efectivo_pct(row["profit_eur"], row["eur_out"]),
+            row["links"],
         ]
 
     rows = [_row(cells(bucket)) for bucket in result["buckets"]]
-    rows.append(_row(["Total"] + cells(result["totals"])[1:]))
+    totals = dict(result["totals"], key="Total")
+    rows.append(_row(cells(totals)))
     labels = {key: label for label, key in _PERIODS}
     label = labels.get(period, period)
     return f"<h4>{_esc(label)}</h4>{table_html(_HEADERS_PERIODS, rows)}"
@@ -336,14 +340,19 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             session.commit()
 
     balance_view = widgets.HTML(value="")
+    # Un aviso por sección: si una falla, las demás siguen cargando (RF-44, aislamiento).
+    balance_error = widgets.HTML(value="")
+    candidates_error = widgets.HTML(value="")
+    links_error = widgets.HTML(value="")
+    periods_error = widgets.HTML(value="")
     filter_from = widgets.Text(description="Desde", placeholder="AAAA-MM-DD")
     filter_to = widgets.Text(description="Hasta", placeholder="AAAA-MM-DD")
-    filter_pending = widgets.Checkbox(value=False, description="Solo pendientes")
     filter_inactive = widgets.Checkbox(value=False, description="Incluir dados de baja")
     btn_apply = widgets.Button(
         description="Aplicar filtros", icon="filter", style=button_style("primary")
     )
     links_view = widgets.VBox()
+    period_select = widgets.Dropdown(options=_PERIODS, value="month", description="Periodicidad")
     periods_view = widgets.HTML(value="")
     link_summary_view = widgets.HTML(value="")
     detail_view = widgets.HTML(value="")
@@ -411,7 +420,6 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         flt = TransferLinkFilter(
             date_from=_parse_date(filter_from.value, "Desde"),
             date_to=_parse_date(filter_to.value, "Hasta"),
-            only_pending=filter_pending.value,
             include_inactive=filter_inactive.value,
         )
         with _session() as session:
@@ -452,33 +460,33 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         detail_view.value = render_link_legs(link)
 
     def _refresh_periods() -> None:
+        """Tabla del periodo elegido en el selector (RF-44); solo ese periodo."""
+        period = period_select.value
         date_from = _parse_date(filter_from.value, "Desde")
         date_to = _parse_date(filter_to.value, "Hasta")
         with _session() as session:
-            results = [
-                (
-                    label,
-                    period,
-                    aggregate_profit(session, period, date_from=date_from, date_to=date_to),
-                )
-                for label, period in _PERIODS
-            ]
-        periods_view.value = "".join(render_periods(period, res) for _l, period, res in results)
+            result = aggregate_profit(session, period, date_from=date_from, date_to=date_to)
+        periods_view.value = render_periods(period, result)
 
     def _refresh_balances() -> None:
         with _session() as session:
             summary = AccountOverviewService(session, settings).summary()
         balance_view.value = render_balances(summary)
 
-    def _refresh_all() -> None:
-        """Recalcula saldos, candidatos, listado y periodos desde la base local."""
+    def _seccion(aviso: widgets.HTML, accion: str, recargar: Callable[[], None]) -> None:
+        """Ejecuta una sección con su propio aviso; un fallo no detiene las demás."""
+        aviso.value = ""
         try:
-            _refresh_balances()
-            _refresh_candidates()
-            _refresh_links()
-            _refresh_periods()
+            recargar()
         except Exception as exc:
-            action_view.value = render_error(exc, "actualizar el cuaderno")
+            aviso.value = render_error(exc, accion)
+
+    def _refresh_all() -> None:
+        """Recalcula cada sección por separado: saldos, candidatos, listado y periodos."""
+        _seccion(balance_error, "cargar los saldos", _refresh_balances)
+        _seccion(candidates_error, "cargar los candidatos", _refresh_candidates)
+        _seccion(links_error, "cargar los enlaces", _refresh_links)
+        _seccion(periods_error, "calcular el resultado por periodo", _refresh_periods)
 
     def _clear_form() -> None:
         state["editing"] = None
@@ -577,13 +585,14 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         form_view.value = ""
 
     def _on_apply(_button: widgets.Button) -> None:
-        try:
-            _refresh_links()
-            _refresh_periods()
-        except Exception as exc:
-            links_view.children = [widgets.HTML(value=render_error(exc, "aplicar los filtros"))]
+        _seccion(links_error, "aplicar los filtros", _refresh_links)
+        _seccion(periods_error, "aplicar los filtros", _refresh_periods)
+
+    def _on_period(_change: dict[str, Any]) -> None:
+        _seccion(periods_error, "calcular el periodo", _refresh_periods)
 
     btn_apply.on_click(_on_apply)
+    period_select.observe(_on_period, names="value")
     btn_edit.on_click(_on_edit)
     btn_cancel.on_click(_on_cancel)
     btn_abort.on_click(_on_abort)
@@ -598,16 +607,19 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             widgets.HTML(value=header("Cuentas", "EUR · cripto · enlaces · caja operativa")),
             widgets.HTML(value="<h4>Saldos</h4>"),
             balance_view,
+            balance_error,
             widgets.HTML(value="<h4>Enlaces de transferencia</h4>"),
             widgets.HBox([filter_from, filter_to]),
-            widgets.HBox([filter_pending, filter_inactive, btn_apply]),
+            widgets.HBox([filter_inactive, btn_apply]),
             links_view,
+            links_error,
             widgets.HTML(value="<h4>Detalle del enlace</h4>"),
             link_actions,
             link_summary_view,
             detail_view,
             action_view,
             widgets.HTML(value="<h4>Alta y corrección</h4>"),
+            candidates_error,
             form_title,
             widgets.HTML(value="<p>Entrada</p>"),
             in_select,
@@ -617,7 +629,9 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             widgets.HBox([btn_save, btn_new]),
             form_view,
             widgets.HTML(value="<h4>Resultado por periodo</h4>"),
+            period_select,
             periods_view,
+            periods_error,
         ],
         layout={"padding": "8px"},
     )

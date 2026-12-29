@@ -180,7 +180,7 @@ def test_error_no_deja_la_base_en_estado_intermedio(settings: Settings) -> None:
 def test_constante_coincide_con_la_cabeza_de_alembic() -> None:
     script = ScriptDirectory.from_config(_config())
 
-    assert script.get_current_head() == SCHEMA_REVISION == "a4c9e1f7b230"
+    assert script.get_current_head() == SCHEMA_REVISION == "d8f3a6c2e917"
 
 
 def test_paso_previo_sobre_base_temporal_deja_la_base_migrada(settings: Settings) -> None:

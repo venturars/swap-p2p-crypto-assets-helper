@@ -59,8 +59,74 @@ def quote_commission(
     }
 
 
+MANUAL_SOURCE = "manual"
+
+
+def latest_rate_row(
+    session: Session, source: str, on_or_before: date | None = None
+) -> ExchangeRate | None:
+    """Último tipo EUR/USD de una fuente con fecha igual o anterior a ``on_or_before``.
+
+    Resuelve la fecha efectiva de un día sin publicar (fin de semana o festivo): el último día
+    con tipo publicado. Sin fecha, devuelve el más reciente de la fuente. Solo lee la base.
+    """
+    query = select(ExchangeRate).where(
+        ExchangeRate.base_currency == "EUR",
+        ExchangeRate.quote_currency == "USD",
+        ExchangeRate.source == source,
+    )
+    if on_or_before is not None:
+        query = query.where(ExchangeRate.rate_date <= on_or_before)
+    return session.scalars(query.order_by(ExchangeRate.rate_date.desc()).limit(1)).first()
+
+
+def manual_rate_row(session: Session, rate_date: date) -> ExchangeRate | None:
+    """Fila de tipo manual EUR/USD de esa fecha exacta (para no repetir el mismo día)."""
+    return session.scalars(
+        select(ExchangeRate).where(
+            ExchangeRate.rate_date == rate_date,
+            ExchangeRate.base_currency == "EUR",
+            ExchangeRate.quote_currency == "USD",
+            ExchangeRate.source == MANUAL_SOURCE,
+        )
+    ).first()
+
+
+def save_manual_rate(session: Session, rate_date: date, rate: Decimal | str) -> ExchangeRate:
+    """Guarda el tipo EUR/USD manual de una fecha, a cuatro decimales y sin proveedor.
+
+    Rechaza un tipo que no sea decimal o no sea positivo tras redondear (``TIPO_NO_VALIDO``) y
+    una fecha que ya tiene tipo manual (``TIPO_YA_EXISTE``). Una fila de la fuente configurada
+    para la misma fecha no impide ni sustituye el tipo manual.
+    """
+    if isinstance(rate, float):
+        raise DomainError("El tipo debe ser un decimal, no un float", code="TIPO_NO_VALIDO")
+    try:
+        value = round_rate(Decimal(str(rate)))
+    except (ArithmeticError, ValueError) as exc:
+        raise DomainError("El tipo EUR/USD no es un número válido", code="TIPO_NO_VALIDO") from exc
+    if not value.is_finite() or value <= 0:
+        raise DomainError("El tipo EUR/USD debe ser positivo", code="TIPO_NO_VALIDO")
+    if manual_rate_row(session, rate_date) is not None:
+        raise DomainError(
+            f"Ya hay un tipo manual para el {rate_date.isoformat()}", code="TIPO_YA_EXISTE"
+        )
+    row = ExchangeRate(
+        rate_date=rate_date,
+        base_currency="EUR",
+        quote_currency="USD",
+        rate=value,
+        source=MANUAL_SOURCE,
+        provider=None,
+        fetched_at=utcnow(),
+    )
+    session.add(row)
+    session.flush()
+    return row
+
+
 class FrankfurterFxClient:
-    """Consulta `api.frankfurter.dev/v2` (MIT, sin clave) y cachea en `exchange_rates`."""
+    """Consulta `api.frankfurter.dev/v2` (MIT, sin clave) y guarda en `exchange_rates` con fecha efectiva."""
 
     def __init__(
         self,
@@ -72,44 +138,6 @@ class FrankfurterFxClient:
         self.session = session
         self.http = http or requests.Session()
 
-    def _cached_rate(
-        self, rate_date: date | None, base: str, quote: str, source: str
-    ) -> dict[str, Any] | None:
-        """Devuelve la fila más reciente de ``exchange_rates`` para esa fuente y par."""
-        if self.session is None:
-            return None
-        cached = self.session.scalars(
-            select(ExchangeRate).where(
-                ExchangeRate.rate_date == rate_date,
-                ExchangeRate.base_currency == base,
-                ExchangeRate.quote_currency == quote,
-                ExchangeRate.source == source,
-            )
-            if rate_date is not None
-            else select(ExchangeRate)
-            .where(
-                ExchangeRate.base_currency == base,
-                ExchangeRate.quote_currency == quote,
-                ExchangeRate.source == source,
-            )
-            .order_by(ExchangeRate.rate_date.desc())
-            .limit(1)
-        ).first()
-        if cached is None:
-            return None
-        rate = round_rate(cached.rate)
-        if rate <= 0:
-            return None
-        return {
-            "date": cached.rate_date,
-            "base": cached.base_currency,
-            "quote": cached.quote_currency,
-            "rate": rate,
-            "source": cached.source,
-            "provider": cached.provider,
-            "cached": True,
-        }
-
     def get_rate(
         self,
         rate_date: date | None = None,
@@ -117,22 +145,16 @@ class FrankfurterFxClient:
         base: str = "EUR",
         quote: str = "USD",
     ) -> dict[str, Any]:
-        """Devuelve tipo de referencia con fecha, fuente y proveedor, sin inventar valores.
+        """Tipo EUR/USD de la fecha consultando siempre la fuente configurada (RF-13).
 
-        Sin fecha consulta primero la fuente; si no responde, devuelve la última fila cacheada
-        de esa fuente con su fecha efectiva (RF-13). Con fecha, la caché va primero.
+        La fuente manda: sin red o sin tipo, lanza ``ExternalError`` y no devuelve la última
+        fila cacheada. Con fuente ``manual`` no hay red: lee el último tipo manual con fecha
+        igual o anterior. La fila que devuelve la fuente se guarda con su fecha efectiva.
         """
         source = self.settings.fx_rate_source
         provider = self.settings.fx_rate_provider
-        if rate_date is not None or source == "manual":
-            cached = self._cached_rate(rate_date, base, quote, source)
-            if cached is not None:
-                return cached
-        if source == "manual":
-            raise ExternalError(
-                "Sin tipo de cambio manual en exchange_rates: introduce un tipo con su fecha "
-                "y fuente, o configura FX_RATE_SOURCE=frankfurter"
-            )
+        if source == MANUAL_SOURCE:
+            return self._manual_rate(rate_date, base, quote)
 
         params: dict[str, str] = {"providers": provider}
         if rate_date is not None:
@@ -145,16 +167,12 @@ class FrankfurterFxClient:
             rate = round_rate(Decimal(str(payload["rate"])))
             resolved_date = date.fromisoformat(payload["date"])
         except (requests.RequestException, KeyError, ValueError) as exc:
-            if rate_date is None:
-                cached = self._cached_rate(None, base, quote, source)
-                if cached is not None:
-                    return cached
             raise ExternalError(
-                "No se pudo obtener el tipo de cambio de Frankfurter; "
-                "introduce un tipo manual con su fecha y fuente"
+                "No se pudo obtener el tipo de cambio de la fuente configurada; "
+                "introduce un tipo manual para esa fecha desde el cuaderno de carteras"
             ) from exc
-        if rate <= 0:
-            raise ExternalError("Frankfurter devolvió un tipo de cambio no positivo")
+        if not rate.is_finite() or rate <= 0:
+            raise ExternalError("La fuente devolvió un tipo de cambio no positivo")
 
         if self.session is not None:
             existing = self.session.scalars(
@@ -186,4 +204,26 @@ class FrankfurterFxClient:
             "source": source,
             "provider": provider,
             "cached": False,
+        }
+
+    def _manual_rate(self, rate_date: date | None, base: str, quote: str) -> dict[str, Any]:
+        """Tipo manual más reciente con fecha igual o anterior; sin red."""
+        row = (
+            None
+            if self.session is None or base != "EUR" or quote != "USD"
+            else latest_rate_row(self.session, MANUAL_SOURCE, rate_date)
+        )
+        if row is None:
+            raise ExternalError(
+                "Sin tipo de cambio manual para esa fecha: introdúcelo en el cuaderno de carteras "
+                "o configura FX_RATE_SOURCE=frankfurter"
+            )
+        return {
+            "date": row.rate_date,
+            "base": row.base_currency,
+            "quote": row.quote_currency,
+            "rate": round_rate(Decimal(row.rate)),
+            "source": MANUAL_SOURCE,
+            "provider": None,
+            "cached": True,
         }

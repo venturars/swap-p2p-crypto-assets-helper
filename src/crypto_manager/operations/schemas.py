@@ -428,5 +428,4 @@ class TransferLinkFilter(BaseModel):
 
     date_from: date | None = None
     date_to: date | None = None
-    only_pending: bool = False
     include_inactive: bool = False

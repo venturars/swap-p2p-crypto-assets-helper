@@ -1,6 +1,7 @@
 """Enlaces de transferencia: una entrada completa y una salida completa, con nota.
 
-El servicio valida, valora con ``accounting.valuation`` y audita cada alta, corrección y baja.
+Todo enlace queda valorado al guardarse (RF-45): el servicio valida, valora con
+``accounting.valuation`` antes de escribir y audita cada alta, corrección y baja.
 La nota no entra en la auditoría ni en los errores: la auditoría guarda ``notes_changed``.
 La lectura (candidatos, enlaces) usa solo la base local. La sesión la abre quien llama.
 """
@@ -16,7 +17,11 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from crypto_manager.accounting.valuation import LegValuation, value_leg
+from crypto_manager.accounting.valuation import (
+    LegValuation,
+    usd_stablecoin_codes,
+    value_leg,
+)
 from crypto_manager.config import get_settings
 from crypto_manager.config.constants import ASSET_EUR
 from crypto_manager.config.settings import Settings
@@ -65,6 +70,7 @@ class _Source:
     total: Decimal
     eligible: bool
     wallet_inactive: bool
+    label: str
 
 
 def check_notes(raw: str | None) -> str:
@@ -100,6 +106,7 @@ def _load_source(session: Session, kind: str, source_id: int) -> _Source:
             total=abs(Decimal(tx.amount_eur)),
             eligible=eligible,
             wallet_inactive=False,
+            label=f"movimiento bancario {tx.id} ({tx.booking_date.isoformat()})",
         )
     if kind == "cash":
         mov = session.get(CashMovement, source_id)
@@ -114,6 +121,7 @@ def _load_source(session: Session, kind: str, source_id: int) -> _Source:
             total=Decimal(mov.amount_eur),
             eligible=True,
             wallet_inactive=False,
+            label=f"movimiento de efectivo {mov.id}",
         )
     if kind == "chain":
         tx = session.get(BlockchainTransaction, source_id)
@@ -130,6 +138,10 @@ def _load_source(session: Session, kind: str, source_id: int) -> _Source:
             total=Decimal(tx.amount),
             eligible=eligible,
             wallet_inactive=not wallet_active,
+            label=(
+                f"movimiento on-chain {tx.id}, red {tx.chain_id}, activo {tx.asset.code}, "
+                f"referencia {tx.tx_hash}"
+            ),
         )
     raise DomainError("Tipo de movimiento no reconocido", code="MOVIMIENTO_NO_VALIDO")
 
@@ -162,7 +174,6 @@ def _snapshot_leg(leg: TransferLinkLeg) -> dict[str, Any]:
         "source_kind": kind,
         "source_id": source_id,
         "asset_code": leg.asset_code,
-        "valuation_status": leg.valuation_status,
         "eur_value": leg.eur_value,
         "fx_rate_eur_usd": leg.fx_rate_eur_usd,
         "fx_rate_date": leg.fx_rate_date,
@@ -201,7 +212,6 @@ def _leg_dict(session: Session, leg: TransferLinkLeg) -> dict[str, Any]:
         "asset_code": leg.asset_code,
         "amount": _load_source(session, kind, source_id).total,
         "eur_value": leg.eur_value,
-        "valuation_status": leg.valuation_status,
         "fx_rate_eur_usd": leg.fx_rate_eur_usd,
         "fx_rate_date": leg.fx_rate_date,
         "fx_source": leg.fx_source,
@@ -217,11 +227,8 @@ def _link_dict(session: Session, link: TransferLink) -> dict[str, Any]:
     by_side = {leg.side: leg for leg in legs}
     incoming = by_side.get("incoming")
     outgoing = by_side.get("outgoing")
-    pending = (
-        any(leg.valuation_status != "ok" for leg in legs) or incoming is None or outgoing is None
-    )
     profit: Decimal | None = None
-    if not pending:
+    if incoming is not None and outgoing is not None:
         profit = (Decimal(incoming.eur_value) - Decimal(outgoing.eur_value)).quantize(_CENT)
     return {
         "id": link.id,
@@ -232,7 +239,9 @@ def _link_dict(session: Session, link: TransferLink) -> dict[str, Any]:
         "eur_in": incoming.eur_value if incoming and incoming.eur_value is not None else None,
         "eur_out": outgoing.eur_value if outgoing and outgoing.eur_value is not None else None,
         "profit_eur": profit,
-        "status": "pendiente" if pending else "ok",
+        # Todo enlace está valorado (RF-45): el estado no admite «pendiente». La baja y la cartera
+        # inactiva se pintan a partir de ``is_active`` y ``wallet_inactive``.
+        "status": "ok",
         "legs": leg_rows,
         "wallet_inactive": any(row["wallet_inactive"] for row in leg_rows),
     }
@@ -248,10 +257,15 @@ class TransferLinkService:
     # ----- candidatos -------------------------------------------------------------------
 
     def list_candidates(self, side: Literal["incoming", "outgoing"]) -> list[dict[str, Any]]:
-        """Movimientos elegibles del sentido pedido que no están en un enlace activo."""
+        """Movimientos elegibles del sentido pedido que no están en un enlace activo.
+
+        Ofrece EUR y stablecoins USD configuradas completados y sin enlazar. No mira el tipo: el
+        alta lo comprueba contra la fuente (con red) o contra el manual (RF-46, RF-50).
+        """
         if side not in _SIDES:
             raise DomainError("El lado debe ser incoming u outgoing", code="MOVIMIENTO_NO_VALIDO")
         used = _linked_sources(self.session)
+        stablecoins = usd_stablecoin_codes(self.session, self.settings)
         rows: list[_Source] = []
         for tx in self.session.scalars(
             select(BankTransaction).where(
@@ -281,6 +295,8 @@ class TransferLinkService:
         candidates: list[dict[str, Any]] = []
         for src in rows:
             if not src.eligible or (src.kind, src.source_id) in used:
+                continue
+            if src.asset_code != ASSET_EUR and src.asset_code not in stablecoins:
                 continue
             candidates.append(
                 {
@@ -329,13 +345,7 @@ class TransferLinkService:
         notes = check_notes(data.notes)
 
         values = {
-            side: value_leg(
-                self.session,
-                self.settings,
-                asset_code=src.asset_code,
-                amount=src.total,
-                local_date=src.local_date,
-            )
+            side: self._value(src)
             for side, src in (("incoming", incoming_src), ("outgoing", outgoing_src))
         }
         link_date = max(incoming_src.local_date, outgoing_src.local_date)
@@ -366,6 +376,19 @@ class TransferLinkService:
         self.session.flush()
         return _link_dict(self.session, link)
 
+    def _value(self, src: _Source) -> LegValuation:
+        """Valora un movimiento; el error nombra el movimiento y dónde fijar el tipo (RF-46)."""
+        try:
+            return value_leg(
+                self.session,
+                self.settings,
+                asset_code=src.asset_code,
+                amount=src.total,
+                local_date=src.local_date,
+            )
+        except DomainError as exc:
+            raise DomainError(f"{src.label}: {exc.message}", code=exc.code) from exc
+
     def _write_leg(
         self,
         leg: TransferLinkLeg | None,
@@ -381,7 +404,6 @@ class TransferLinkService:
         leg.cash_movement_id = src.source_id if src.kind == "cash" else None
         leg.blockchain_transaction_id = src.source_id if src.kind == "chain" else None
         leg.asset_code = src.asset_code
-        leg.valuation_status = value.valuation_status
         leg.eur_value = value.eur_value
         leg.fx_rate_eur_usd = value.fx_rate_eur_usd
         leg.fx_rate_date = value.fx_rate_date
@@ -460,6 +482,4 @@ class TransferLinkService:
             query = query.where(TransferLink.link_date <= flt.date_to)
         links = self.session.scalars(query.order_by(TransferLink.link_date, TransferLink.id)).all()
         rows = [_link_dict(self.session, link) for link in links]
-        if flt.only_pending:
-            rows = [row for row in rows if row["status"] == "pendiente"]
         return rows

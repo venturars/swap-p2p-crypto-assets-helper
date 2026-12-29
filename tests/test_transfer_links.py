@@ -16,6 +16,7 @@ import pytest
 from link_helpers import (  # noqa: F401 - fixtures autouse y tipos de prueba
     banco,
     bloquear_red,
+    cachear_tipo,
     cadena,
     cartera,
     efectivo,
@@ -100,7 +101,7 @@ def test_enlace_eur_y_usdc_calcula_beneficio_sin_comision(
     assert salida["fx_rate_eur_usd"] == Decimal("1.08")
     assert salida["fx_rate_date"] == JUNIO_10
     assert salida["fx_source"] == "frankfurter"
-    assert salida["valuation_status"] == "ok"
+    assert salida["fx_source"] == "frankfurter"
     assert session.scalars(select(Counterparty)).all() == []
 
 
@@ -181,6 +182,7 @@ def test_baja_exige_confirmacion_y_libera_movimientos(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
     instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
+    cachear_tipo(session, JUNIO_10, "1.08")
     servicio = _servicio(session, settings)
     datos = _eur_usdc(session)
     link = servicio.create_link(datos)
@@ -494,10 +496,10 @@ def test_cartera_dada_de_baja_no_da_candidatos_y_su_enlace_avisa(
     assert listado[0]["wallet_inactive"] is True
 
 
-def test_cripto_que_no_es_stablecoin_queda_pendiente_sin_valor(
+def test_cripto_que_no_es_stablecoin_se_rechaza_sin_escribir(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    """RF-38: una cripto que no es stablecoin USD queda pendiente; no hay precio manual."""
+    """RF-46: una cripto que no es stablecoin USD se rechaza con ACTIVO_SIN_VALOR_EUR."""
     instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
     tx = cadena(
         session,
@@ -511,23 +513,24 @@ def test_cripto_que_no_es_stablecoin_queda_pendiente_sin_valor(
     entrada = banco(session, dia=JUNIO_10, importe="100.00", direccion="incoming")
     session.commit()
 
-    link = _servicio(session, settings).create_link(
-        enlace(
-            entrada=movimiento_enlace("bank", entrada.id), salida=movimiento_enlace("chain", tx.id)
+    with pytest.raises(DomainError) as exc:
+        _servicio(session, settings).create_link(
+            enlace(
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("chain", tx.id),
+            )
         )
-    )
 
-    assert link["status"] == "pendiente"
-    assert link["profit_eur"] is None
-    salida = next(leg for leg in link["legs"] if leg["side"] == "outgoing")
-    assert salida["valuation_status"] == "pending"
-    assert salida["eur_value"] is None
-    assert salida["fx_rate_eur_usd"] is None
+    assert _codigo(exc) == "ACTIVO_SIN_VALOR_EUR"
+    assert "movimiento on-chain" in exc.value.message
+    assert session.scalars(select(TransferLink)).all() == []
+    assert session.scalars(select(TransferLinkLeg)).all() == []
 
 
-def test_stablecoin_sin_tipo_de_la_fecha_queda_pendiente(
+def test_stablecoin_sin_tipo_de_la_fecha_rechaza_el_alta(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
+    """RF-46: sin tipo para la fecha el alta se rechaza con SIN_TIPO_EUR y no escribe nada."""
     instalar_tipos({})
     tx = cadena(
         session,
@@ -540,14 +543,17 @@ def test_stablecoin_sin_tipo_de_la_fecha_queda_pendiente(
     entrada = banco(session, dia=JUNIO_10, importe="10.00", direccion="incoming")
     session.commit()
 
-    link = _servicio(session, settings).create_link(
-        enlace(
-            entrada=movimiento_enlace("bank", entrada.id), salida=movimiento_enlace("chain", tx.id)
+    with pytest.raises(DomainError) as exc:
+        _servicio(session, settings).create_link(
+            enlace(
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("chain", tx.id),
+            )
         )
-    )
 
-    assert link["status"] == "pendiente"
-    assert link["profit_eur"] is None
+    assert _codigo(exc) == "SIN_TIPO_EUR"
+    assert "cuaderno de carteras" in exc.value.message
+    assert session.scalars(select(TransferLink)).all() == []
 
 
 def test_correccion_que_toma_movimiento_ya_enlazado_se_rechaza(
@@ -611,10 +617,12 @@ def test_movimiento_no_se_reparte_en_varios_enlaces(session: Session, settings: 
     assert _codigo(exc) == "MOVIMIENTO_YA_ENLAZADO"
 
 
-def test_listado_filtra_fecha_pendientes_e_inactivos(
+def test_listado_filtra_fecha_y_bajas_sin_estado_pendiente(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
-    instalar_tipos({})
+    """RF-45: todo enlace se lista valorado; el filtro de pendientes ya no existe."""
+    instalar_tipos({JUNIO_12: ("1.08", JUNIO_12)})
+    cachear_tipo(session, JUNIO_12, "1.08")
     entrada_a = banco(session, dia=JUNIO_10, importe="10.00", direccion="incoming")
     salida_a = efectivo(session, dia=JUNIO_10, importe="10.00", direccion="outgoing")
     tx = cadena(
@@ -636,7 +644,7 @@ def test_listado_filtra_fecha_pendientes_e_inactivos(
             salida=movimiento_enlace("cash", salida_a.id),
         )
     )
-    pendiente = servicio.create_link(
+    usdc = servicio.create_link(
         enlace(
             entrada=movimiento_enlace("bank", entrada_b.id),
             salida=movimiento_enlace("chain", tx.id),
@@ -651,14 +659,84 @@ def test_listado_filtra_fecha_pendientes_e_inactivos(
     servicio.deactivate_link(dada_de_baja["id"], confirm=True)
 
     activos = {row["id"] for row in servicio.list_links()}
-    assert activos == {ok["id"], pendiente["id"]}
+    assert activos == {ok["id"], usdc["id"]}
     assert {
         row["id"] for row in servicio.list_links(TransferLinkFilter(include_inactive=True))
-    } == {ok["id"], pendiente["id"], dada_de_baja["id"]}
-    solo_pendientes = servicio.list_links(TransferLinkFilter(only_pending=True))
-    assert [row["id"] for row in solo_pendientes] == [pendiente["id"]]
+    } == {ok["id"], usdc["id"], dada_de_baja["id"]}
+    assert {
+        row["status"] for row in servicio.list_links(TransferLinkFilter(include_inactive=True))
+    } == {"ok"}
     por_fecha = servicio.list_links(TransferLinkFilter(date_from=JUNIO_12))
-    assert [row["id"] for row in por_fecha] == [pendiente["id"]]
+    assert [row["id"] for row in por_fecha] == [usdc["id"]]
+    assert por_fecha[0]["profit_eur"] == Decimal("0.74")
+    assert "only_pending" not in TransferLinkFilter.model_fields
+
+
+def test_candidatos_solo_eur_y_stablecoins_sin_mirar_el_tipo(
+    session: Session, settings: Settings
+) -> None:
+    """RF-50 (decisión del titular): los candidatos son EUR y stablecoins USD configuradas, con
+    o sin tipo en caché; el tipo se comprueba al guardar. Una cripto que no es stablecoin no es
+    candidata."""
+    cartera_a = cartera(session)
+    cadena(
+        session,
+        cartera_a,
+        code="TKN_BASE",
+        dia=JUNIO_10,
+        importe="5",
+        direccion="outgoing",
+        simbolo="TKN",
+    )
+    sin_tipo = cadena(
+        session, cartera_a, code="USDC_BASE", dia=JUNIO_11, importe="7", direccion="outgoing"
+    )
+    con_tipo = cadena(
+        session, cartera_a, code="USDC_BASE", dia=JUNIO_12, importe="9", direccion="outgoing"
+    )
+    cachear_tipo(session, JUNIO_12, "1.08")
+    session.commit()
+    servicio = _servicio(session, settings)
+
+    ids = {(c["source_kind"], c["source_id"]) for c in servicio.list_candidates("outgoing")}
+    assert ids == {("chain", sin_tipo.id), ("chain", con_tipo.id)}
+
+    cachear_tipo(session, JUNIO_11, "1.09")
+    ids = {(c["source_kind"], c["source_id"]) for c in servicio.list_candidates("outgoing")}
+    assert ids == {("chain", sin_tipo.id), ("chain", con_tipo.id)}
+
+
+def test_correccion_sin_tipo_no_cambia_el_enlace_guardado(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-45 y RF-46: si la corrección no se puede valorar, el enlace guardado queda igual."""
+    instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
+    cachear_tipo(session, JUNIO_10, "1.08")
+    datos = _eur_usdc(session)
+    servicio = _servicio(session, settings)
+    link = servicio.create_link(datos)
+    antes = servicio.get_link(link["id"])
+    sin_tipo = cadena(
+        session,
+        cartera(session),
+        code="USDC_BASE",
+        dia=JUNIO_12,
+        importe="20",
+        direccion="outgoing",
+    )
+    session.commit()
+
+    with pytest.raises(DomainError) as exc:
+        servicio.update_link(
+            link["id"],
+            enlace(
+                entrada=movimiento_enlace("bank", datos.incoming.source_id),
+                salida=movimiento_enlace("chain", sin_tipo.id),
+            ),
+        )
+
+    assert _codigo(exc) == "SIN_TIPO_EUR"
+    assert servicio.get_link(link["id"]) == antes
 
 
 def test_enlace_inexistente_no_se_consulta(session: Session, settings: Settings) -> None:
@@ -727,3 +805,103 @@ def test_comando_de_creacion_usa_schema_sin_tipo_ni_comision() -> None:
             outgoing=LinkLegInput(source_kind="cash", source_id=1),
             link_kind="own_transfer",  # type: ignore[call-arg]
         )
+
+
+JUNIO_13 = date(2026, 6, 13)  # sábado: su tipo efectivo es el del viernes 12
+
+
+def test_sabado_es_candidato_con_el_tipo_del_viernes_en_cache(
+    session: Session, settings: Settings
+) -> None:
+    """Un sábado con el tipo del viernes en caché es candidato (la lista no mira el tipo)."""
+    tx = cadena(
+        session, cartera(session), code="USDC_BASE", dia=JUNIO_13, importe="9", direccion="outgoing"
+    )
+    cachear_tipo(session, JUNIO_12, "1.08")
+    session.commit()
+
+    ids = {
+        (c["source_kind"], c["source_id"])
+        for c in _servicio(session, settings).list_candidates("outgoing")
+    }
+
+    assert ids == {("chain", tx.id)}
+
+
+def test_sabado_sin_tipo_previo_es_candidato_y_el_alta_lo_valora_contra_la_fuente(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """Sin tipo en caché el sábado sigue siendo candidato: la lista no lee el tipo y el alta
+    consulta la fuente, que da el viernes."""
+    tx = cadena(
+        session, cartera(session), code="USDC_BASE", dia=JUNIO_13, importe="9", direccion="outgoing"
+    )
+    entrada = banco(session, dia=JUNIO_13, importe="8.33", direccion="incoming")
+    session.commit()
+    servicio = _servicio(session, settings)
+    assert [c["source_id"] for c in servicio.list_candidates("outgoing")] == [tx.id]
+
+    instalar_tipos({JUNIO_13: ("1.08", JUNIO_12)})
+    link = servicio.create_link(
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id), salida=movimiento_enlace("chain", tx.id)
+        )
+    )
+
+    salida = next(leg for leg in link["legs"] if leg["side"] == "outgoing")
+    assert salida["fx_rate_date"] == JUNIO_12
+    assert salida["eur_value"] == Decimal("8.33")
+
+
+def test_alta_sin_red_y_sin_manual_rechaza_stablecoin_candidata(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """Candidata sin tipo: sin red ni manual, el alta se rechaza con SIN_TIPO_EUR y no escribe."""
+    instalar_tipos({})  # la fuente no responde
+    tx = cadena(
+        session, cartera(session), code="USDC_BASE", dia=JUNIO_13, importe="9", direccion="outgoing"
+    )
+    entrada = banco(session, dia=JUNIO_13, importe="8.33", direccion="incoming")
+    session.commit()
+    servicio = _servicio(session, settings)
+    assert [c["source_id"] for c in servicio.list_candidates("outgoing")] == [tx.id]
+
+    with pytest.raises(DomainError) as exc:
+        servicio.create_link(
+            enlace(
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("chain", tx.id),
+            )
+        )
+
+    assert _codigo(exc) == "SIN_TIPO_EUR"
+    assert session.scalars(select(TransferLink)).all() == []
+
+
+def test_alta_de_sabado_guarda_la_fecha_efectiva_del_viernes(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """La valoración consulta la fuente para el sábado; la fuente devuelve el viernes y el
+    enlace guarda esa fecha efectiva."""
+    instalar_tipos({JUNIO_13: ("1.08", JUNIO_12)})
+    tx = cadena(
+        session,
+        cartera(session),
+        code="USDC_BASE",
+        dia=JUNIO_13,
+        importe="108",
+        direccion="outgoing",
+    )
+    entrada = banco(session, dia=JUNIO_13, importe="100.00", direccion="incoming")
+    session.commit()
+
+    link = _servicio(session, settings).create_link(
+        enlace(
+            entrada=movimiento_enlace("bank", entrada.id), salida=movimiento_enlace("chain", tx.id)
+        )
+    )
+
+    salida = next(leg for leg in link["legs"] if leg["side"] == "outgoing")
+    assert salida["fx_rate_date"] == JUNIO_12
+    assert salida["eur_value"] == Decimal("100.00")
+    assert link["profit_eur"] == Decimal("0.00")

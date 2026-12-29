@@ -22,6 +22,7 @@ from crypto_manager.config.logging import redact_text
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.errors import DomainError
+from crypto_manager.operations.fx_conciliation import FxConciliationService
 from crypto_manager.operations.schemas import WalletTransactionFilter
 from crypto_manager.operations.service import WalletService
 from crypto_manager.operations.wallets import WalletRegistryService
@@ -421,6 +422,24 @@ def _render_network_sync(result: dict[str, Any]) -> str:
     return "".join(lines)
 
 
+def render_fx_missing(rows: list[dict[str, Any]]) -> str:
+    """Movimientos de stablecoin sin tipo EUR/USD para su fecha: fecha, red, activo e importe."""
+    if not rows:
+        return empty_state("No hay movimientos de stablecoin sin tipo EUR/USD.")
+    body = [
+        _row(
+            [
+                row["local_date"].isoformat(),
+                row["network"] or f"chain {row['chain_id']}",
+                row["asset_code"],
+                _num(row["amount"]),
+            ]
+        )
+        for row in rows
+    ]
+    return table_html(["Fecha", "Red", "Activo", "Importe"], body)
+
+
 def render_error(exc: Exception, action: str = "cargar la cartera") -> str:
     """Muestra el error saneado: sin credenciales y con las direcciones abreviadas.
 
@@ -482,6 +501,12 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             yield WalletService(session, settings)
             session.commit()
 
+    @contextmanager
+    def _fx_session() -> Iterator[Session]:
+        with Session(engine) as session:
+            yield session
+            session.commit()
+
     with _service() as service:
         wallets = service.own_wallets()
 
@@ -519,6 +544,13 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     )
     copy_view = widgets.HTML(value="")
     summary_view = widgets.HTML(value="")
+
+    fx_view = widgets.HTML(value="")
+    fx_date = widgets.Text(description="Fecha", placeholder="AAAA-MM-DD")
+    fx_rate = widgets.Text(description="EUR/USD", placeholder="p. ej. 1.0850")
+    fx_save = widgets.Button(description="Guardar tipo", icon="save", style=button_style("primary"))
+    fx_message = widgets.HTML(value="")
+    fx_warning = widgets.HTML(value="")
 
     period = widgets.Dropdown(options=_PERIOD_OPTIONS, value="month", description="Periodo")
     volume_view = widgets.HTML(value="")
@@ -816,6 +848,47 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         if change["name"] == "value":
             _show_detail(change["new"])
 
+    def _refresh_fx() -> None:
+        """Lista de movimientos sin tipo; la fecha del formulario es la primera de la lista.
+
+        Si la fuente no responde para alguna fecha, el aviso lo dice y esos movimientos siguen en
+        la lista sin tipo: no se inventa ninguno.
+        """
+        with _fx_session() as session:
+            report = FxConciliationService(session, settings).missing_rate_report()
+        rows = report["rows"]
+        fx_view.value = render_fx_missing(rows)
+        fx_date.value = rows[0]["local_date"].isoformat() if rows else ""
+        fx_warning.value = (
+            status_banner(
+                "La fuente de tipos no respondió para "
+                f"{', '.join(report['source_errors'])}: esos movimientos quedan sin tipo "
+                "hasta que la fuente responda o fijes el tipo manual de su fecha.",
+                "warning",
+            )
+            if report["source_errors"]
+            else ""
+        )
+
+    def _on_save_rate(_button: widgets.Button) -> None:
+        """Guarda el tipo manual de la fecha del formulario y refresca la lista (RF-49)."""
+        try:
+            fecha = _parse_date(fx_date.value, "Fecha")
+            if fecha is None:
+                raise DomainError("Fecha: indique una fecha AAAA-MM-DD", code="TIPO_NO_VALIDO")
+            tipo = fx_rate.value.strip().replace(",", ".")
+            with _fx_session() as session:
+                FxConciliationService(session, settings).save_rate(fecha, tipo)
+        except Exception as exc:
+            fx_message.value = render_error(exc, "guardar el tipo")
+            return
+        fx_rate.value = ""
+        fx_message.value = status_banner(f"Tipo guardado para el {fecha.isoformat()}.", "ok")
+        try:
+            _refresh_fx()
+        except Exception as exc:
+            fx_message.value = render_error(exc, "actualizar la conciliación de tipos")
+
     def _on_period(change: dict[str, Any]) -> None:
         if change["name"] == "value" and change["new"] is not None:
             _render_volume()
@@ -832,12 +905,17 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     sort_by.observe(lambda _c: _apply_filters(), names="value")
     sort_desc.observe(lambda _c: _apply_filters(), names="value")
     tx_select.observe(_on_tx, names="value")
+    fx_save.on_click(_on_save_rate)
     sync_button.on_click(_on_sync)
     copy_button.on_click(_on_copy)
     apply_button.on_click(lambda _b: _apply_filters())
     clear_button.on_click(_on_clear)
 
     _load_wallet(selector.value)
+    try:
+        _refresh_fx()
+    except Exception as exc:
+        fx_message.value = render_error(exc, "cargar la conciliación de tipos")
     return widgets.VBox(
         [
             style_tag(),
@@ -854,6 +932,11 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             volume_view,
             volume_pagination_box,
             volume_page_view,
+            widgets.HTML(value="<h4>Conciliación de tipos</h4>"),
+            fx_view,
+            fx_warning,
+            widgets.HBox([fx_date, fx_rate, fx_save]),
+            fx_message,
             widgets.HTML(value="<h4>Transacciones</h4>"),
             widgets.HBox([asset_filter, network_filter, direction_filter]),
             widgets.HBox([address_text, hash_text, amount_text]),

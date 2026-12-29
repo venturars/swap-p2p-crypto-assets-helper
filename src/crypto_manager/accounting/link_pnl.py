@@ -1,9 +1,8 @@
 """Resultado operativo de los enlaces por periodo (caja, no cálculo fiscal FIFO).
 
 Agrupa los enlaces activos por su fecha local (Europe/Madrid) en día, semana ISO, mes o año.
-El beneficio de un enlace es entrada EUR menos salida EUR. Un enlace con alguna movimiento pendiente
-cuenta en ``pending`` y no suma importes.
-Solo lee la base local.
+El beneficio de un enlace es entrada EUR menos salida EUR. Todo enlace activo está valorado (RF-45),
+así que el periodo no tiene estado pendiente (RF-48). Solo lee la base local.
 """
 
 from __future__ import annotations
@@ -44,26 +43,23 @@ def _empty_bucket(key: str) -> dict[str, Any]:
         "eur_out": Decimal("0.00"),
         "profit_eur": Decimal("0.00"),
         "links": 0,
-        "pending": 0,
     }
 
 
 def _add(target: dict[str, Any], source: dict[str, Any]) -> None:
-    for field in ("eur_in", "eur_out", "profit_eur", "links", "pending"):
+    for field in ("eur_in", "eur_out", "profit_eur", "links"):
         target[field] += source[field]
 
 
-def _link_figures(link: TransferLink) -> dict[str, Any] | None:
-    """Importes de un enlace valorado a céntimos; ``None`` si queda alguna movimiento pendiente."""
+def _link_figures(link: TransferLink) -> dict[str, Decimal]:
+    """Importes de un enlace activo a céntimos: entrada, salida y beneficio."""
     by_side = {leg.side: leg for leg in link.legs}
     incoming = by_side.get("incoming")
     outgoing = by_side.get("outgoing")
     if incoming is None or outgoing is None:
-        return None
-    if incoming.valuation_status != "ok" or outgoing.valuation_status != "ok":
-        return None
-    if incoming.eur_value is None or outgoing.eur_value is None:
-        return None
+        raise DomainError(
+            f"El enlace {link.id} no tiene los dos movimientos", code="ENLACE_INCOMPLETO"
+        )
     eur_in = Decimal(incoming.eur_value)
     eur_out = Decimal(outgoing.eur_value)
     return {
@@ -99,14 +95,10 @@ def aggregate_profit(
         key = period_key(link.link_date, period)
         bucket = buckets.setdefault(key, _empty_bucket(key))
         figures = _link_figures(link)
-        if figures is None:
-            bucket["pending"] += 1
-            totals["pending"] += 1
-            continue
         for field, value in figures.items():
             bucket[field] += value
         bucket["links"] += 1
-        _add(totals, {**figures, "links": 1, "pending": 0})
+        _add(totals, {**figures, "links": 1})
 
     return {
         "period": period,

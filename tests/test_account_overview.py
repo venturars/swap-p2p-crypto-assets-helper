@@ -441,7 +441,7 @@ def test_enlace_no_cambia_la_fila_de_cartera_y_apunta_a_su_movimiento(
     apuntando al movimiento de red concreto."""
     from crypto_manager.operations.transfer_links import TransferLinkService
 
-    instalar_tipos({HOY_TIPO: ("1.08", _DIA)})
+    instalar_tipos({_DIA: ("1.08", _DIA)})
     _saldo_banco(session, "0.00")
     billetera = cartera(session)
     _usdc_base(session, billetera, "100")

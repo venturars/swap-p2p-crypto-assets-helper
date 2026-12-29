@@ -50,7 +50,7 @@ class FakeHttp:
         return FakeResponse(self.payload)
 
 
-def test_tipo_cambiose_guarda_en_exchange_rates_y_se_reutiliza(
+def test_tipo_cambiose_guarda_en_exchange_rates_sin_reutilizarlo_como_sustituto(
     settings: Settings, session: Session
 ) -> None:
     http = FakeHttp()
@@ -61,9 +61,10 @@ def test_tipo_cambiose_guarda_en_exchange_rates_y_se_reutiliza(
     assert first["source"] == "frankfurter" and first["provider"] == "ecb"
     assert first["cached"] is False
     second = client.get_rate(date(2026, 6, 10))
-    assert second["cached"] is True and second["rate"] == first["rate"]
-    assert http.calls == 1
-    assert session.scalars(select(ExchangeRate)).first() is not None
+    assert second["cached"] is False and second["rate"] == first["rate"]
+    assert http.calls == 2  # la fuente manda en cada consulta (RF-13)
+    filas = session.scalars(select(ExchangeRate)).all()
+    assert len(filas) == 1 and filas[0].rate_date == date(2026, 6, 10)
 
 
 def test_sin_red_no_inventa_tipo_y_permite_manual(settings: Settings, session: Session) -> None:

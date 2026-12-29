@@ -602,17 +602,15 @@ class TransferLink(Base):
 
 
 class TransferLinkLeg(Base):
-    """Movimiento de un enlace: un movimiento completo de entrada o de salida y su valoración en EUR."""
+    """Movimiento de un enlace: un movimiento completo de entrada o de salida y su valoración en EUR.
+
+    Todo enlace queda valorado: no hay estado de valoración ni valor pendiente (RF-45).
+    """
 
     __tablename__ = "transfer_link_legs"
     __table_args__ = (
         UniqueConstraint("link_id", "side", name="uq_transfer_link_legs_link_side"),
         CheckConstraint("side IN ('incoming', 'outgoing')", name="side_valid"),
-        CheckConstraint("valuation_status IN ('ok', 'pending')", name="valuation_status_valid"),
-        CheckConstraint(
-            "valuation_status = 'pending' OR eur_value IS NOT NULL",
-            name="ok_has_eur_value",
-        ),
         CheckConstraint(
             "CASE WHEN bank_transaction_id IS NULL THEN 0 ELSE 1 END"
             " + CASE WHEN cash_movement_id IS NULL THEN 0 ELSE 1 END"
@@ -638,11 +636,10 @@ class TransferLinkLeg(Base):
         ForeignKey("blockchain_transactions.id"), nullable=True
     )
     asset_code: Mapped[str] = mapped_column(String(32), nullable=False)
-    valuation_status: Mapped[str] = mapped_column(String(16), nullable=False)
-    eur_value: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
-    fx_rate_eur_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
-    fx_rate_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    fx_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    eur_value: Mapped[Decimal] = mapped_column(Numeric(20, 2), nullable=False)
+    fx_rate_eur_usd: Mapped[Decimal] = mapped_column(Numeric(20, 10), nullable=False)
+    fx_rate_date: Mapped[date] = mapped_column(Date, nullable=False)
+    fx_source: Mapped[str] = mapped_column(String(32), nullable=False)
     fx_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     link: Mapped[TransferLink] = relationship(back_populates="legs")
