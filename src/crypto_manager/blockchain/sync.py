@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -526,12 +527,69 @@ def _record_completed_without_tokens(
     return SyncResult(status="completed", start_block=None, end_block=None)
 
 
+def _emit_progress(
+    progress: Callable[[dict[str, Any]], None] | None,
+    network: NetworkConfig,
+    rpc: RpcClient,
+    last_completed_block: int | None,
+    target_block: int | None,
+) -> None:
+    """Envía un snapshot de progreso con cifras reales de la ejecución.
+
+    ``last_completed_block`` es nulo hasta confirmar el primer lote y ``target_block``
+    es el último bloque conocido. ``batch_size`` refleja el rango máximo actual del RPC.
+    """
+    if progress is None:
+        return
+    progress(
+        {
+            "chain_id": network.chain_id,
+            "network": network.name,
+            "last_completed_block": last_completed_block,
+            "target_block": target_block,
+            "batch_size": rpc.max_block_range,
+        }
+    )
+
+
+def _record_cancelled(
+    session: Session,
+    row: SyncHistory,
+    start_block: int | None,
+    last_completed: int | None,
+    inserted_total: int,
+    skipped_total: int,
+    on_batch_committed: Callable[[], None] | None,
+) -> SyncResult:
+    """Cierra la fila en curso como ``cancelled`` entre lotes, conservando el punto de control.
+
+    El lote ya confirmado sigue siendo la fuente de reanudación: sin lotes, el punto de
+    control de la fila queda solo con la fecha de inicio, como al abrir.
+    """
+    row.status = "cancelled"
+    row.end_block = last_completed
+    row.records_inserted = inserted_total
+    row.records_skipped = skipped_total
+    row.finished_at = utcnow()
+    session.flush()
+    _notify_committed(on_batch_committed)
+    return SyncResult(
+        status="cancelled",
+        start_block=start_block,
+        end_block=last_completed,
+        records_inserted=inserted_total,
+        records_skipped=skipped_total,
+    )
+
+
 def sync_chain(
     session: Session,
     settings: Settings,
     rpc: RpcClient,
     network: NetworkConfig,
     on_batch_committed: Callable[[], None] | None = None,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> SyncResult:
     """Sincroniza los eventos Transfer de los tokens que siguen las carteras activas de la red.
 
@@ -541,8 +599,16 @@ def sync_chain(
     llamar al RPC. Un fallo del RPC deja la ejecución como ``failed`` con ``error_summary``
     saneado y conserva los lotes ya completados. Un error de base de datos no se captura.
 
-    ``on_batch_committed`` (opcional) se llama tras cada punto de control, tras un fallo y al
-    completar la ejecución, para que el llamador confirme la sesión.
+    ``on_batch_committed`` (opcional) se llama tras cada punto de control, tras un fallo, tras
+    una cancelación y al completar la ejecución, para que el llamador confirme la sesión.
+
+    ``progress`` (opcional) recibe un dict con ``chain_id``, ``network``,
+    ``last_completed_block`` (nulo hasta el primer lote), ``target_block`` y ``batch_size``.
+    Se emite tras resolver el bloque objetivo y tras confirmar cada lote.
+
+    ``cancel_event`` (opcional) es un ``threading.Event`` de cancelación cooperativa: se
+    comprueba entre lotes, el lote en curso se termina y confirma, y la fila queda
+    ``cancelled`` con ``finished_at`` y el punto de control intacto para reanudar.
     """
     if not network.rpc_url.strip():
         raise ValueError("RPC no configurado para la red")
@@ -569,6 +635,7 @@ def sync_chain(
             {"start_date": date_label},
             on_batch_committed,
         )
+    _emit_progress(progress, network, rpc, None, latest)
 
     if date_label == "genesis":
         start_block = _stored_start_block(session, network.name) or 0
@@ -609,6 +676,16 @@ def sync_chain(
     low_cursor = first_block
     try:
         while low_cursor <= latest:
+            if cancel_event is not None and cancel_event.is_set():
+                return _record_cancelled(
+                    session,
+                    row,
+                    start_block,
+                    last_completed,
+                    inserted_total,
+                    skipped_total,
+                    on_batch_committed,
+                )
             high = min(low_cursor + rpc.max_block_range - 1, latest)
             candidates: list[Candidate] = []
             unrecognized_total = 0
@@ -635,6 +712,7 @@ def sync_chain(
             }
             session.flush()
             _notify_committed(on_batch_committed)
+            _emit_progress(progress, network, rpc, high, latest)
             low_cursor = high + 1
     except (RuntimeError, ValueError, HTTPError, Web3RPCError, _RangeLimitExceeded) as exc:
         row.status = "failed"

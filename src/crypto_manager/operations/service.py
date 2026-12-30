@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import threading
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
@@ -699,6 +701,17 @@ def _bank_transaction_dict(tx: BankTransaction) -> dict[str, Any]:
     }
 
 
+def _wrapped_progress(
+    progress: Callable[[dict[str, Any]], None], position: int, total: int
+) -> Callable[[dict[str, Any]], None]:
+    """Callback que añade a cada snapshot la posición de la red dentro del recorrido."""
+
+    def envuelto(snapshot: dict[str, Any]) -> None:
+        progress({**snapshot, "network_position": position, "networks_total": total})
+
+    return envuelto
+
+
 class WalletService:
     """Registro de carteras propias de solo lectura para la capa de UI."""
 
@@ -722,12 +735,22 @@ class WalletService:
             ).all()
         )
 
-    def sync_chain(self, chain_id: int) -> dict[str, Any]:
+    def sync_chain(
+        self,
+        chain_id: int,
+        *,
+        progress: Callable[[dict[str, Any]], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
         """Sincroniza una red con su RPC configurado y devuelve el resultado saneado.
 
         Los errores de configuración (red no soportada, fecha ausente o posterior al último
         bloque) salen como ``DomainError`` de validación. Un fallo del RPC queda registrado
         en ``sync_history`` y se devuelve con ``status = failed``.
+
+        ``progress`` y ``cancel_event`` (opcionales) se reenvían a la sincronización de red:
+        el callback recibe un snapshot tras conocer el bloque objetivo y tras cada lote
+        confirmado; el evento cancela entre lotes y cierra la fila como ``cancelled``.
         """
         from crypto_manager.blockchain.networks import network_config_from_row
         from crypto_manager.blockchain.rpc import RpcClient
@@ -772,6 +795,8 @@ class WalletService:
                 rpc,
                 network,
                 on_batch_committed=self.session.commit,
+                progress=progress,
+                cancel_event=cancel_event,
             )
         except ValueError as exc:
             raise DomainError(redact_text(str(exc)), code="SINCRONIZACION_NO_VALIDA") from exc
@@ -786,7 +811,14 @@ class WalletService:
             "error_summary": result.error_summary,
         }
 
-    def sync_wallet(self, wallet_id: int, chain_id: int | None = None) -> list[dict[str, Any]]:
+    def sync_wallet(
+        self,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Callable[[dict[str, Any]], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> list[dict[str, Any]]:
         """Sincroniza las redes de una cartera activa usando el punto de control de red.
 
         Sin ``chain_id`` sincroniza cada red de la cartera; con ``chain_id`` solo esa red, que
@@ -796,6 +828,11 @@ class WalletService:
         seguidos de la red en una sola pasada. Lanza ``NotFoundError`` si la cartera no existe
         o está dada de baja. Un error de configuración de una red deja esa red como ``failed``
         con su resumen saneado y no detiene las demás.
+
+        ``progress`` (opcional) recibe cada snapshot de red enriquecido con ``network_position``
+        y ``networks_total``. ``cancel_event`` (opcional) es de cancelación cooperativa: si
+        está activo al llegar a una red, esa red y las siguientes salen ``not_run`` sin llamar
+        al RPC; una red devuelta ``cancelled`` por ``sync_chain`` pasa tal cual.
         """
         wallet = self._active_wallet(wallet_id)
         chains = sorted(network.chain_id for network in wallet.networks)
@@ -806,9 +843,29 @@ class WalletService:
                 )
             chains = [chain_id]
         outcomes: list[dict[str, Any]] = []
-        for red in chains:
+        for posicion, red in enumerate(chains, start=1):
+            if cancel_event is not None and cancel_event.is_set():
+                # Interrupción pedida: ni esta red ni las siguientes se inician (RF-03).
+                for pendiente in chains[posicion - 1 :]:
+                    outcomes.append(
+                        {
+                            "wallet_id": wallet.id,
+                            "chain_id": pendiente,
+                            "network": network_name(self.session, pendiente),
+                            "status": "not_run",
+                            "start_block": None,
+                            "end_block": None,
+                            "records_inserted": 0,
+                            "records_skipped": 0,
+                            "error_summary": None,
+                        }
+                    )
+                break
+            chain_progress = (
+                None if progress is None else _wrapped_progress(progress, posicion, len(chains))
+            )
             try:
-                outcome = self.sync_chain(red)
+                outcome = self.sync_chain(red, progress=chain_progress, cancel_event=cancel_event)
             except DomainError as exc:
                 outcome = {
                     "chain_id": red,
@@ -1243,6 +1300,8 @@ class WalletService:
                 item["entradas"] += m["amount"]
             if m["_salida"]:
                 item["salidas"] += m["amount"]
+        # Periodos más nuevos primero; dentro de cada periodo, monedas en orden alfabético.
+        ordenados = sorted(sorted(acc.items()), key=lambda entry: entry[0][0], reverse=True)
         return [
             {
                 "period_start": start,
@@ -1251,7 +1310,7 @@ class WalletService:
                 "salidas": item["salidas"],
                 "neto": item["entradas"] - item["salidas"],
             }
-            for (start, asset), item in sorted(acc.items())
+            for (start, asset), item in ordenados
         ]
 
     def _eur_rate_info(self, settings: Any) -> dict[str, Any] | None:

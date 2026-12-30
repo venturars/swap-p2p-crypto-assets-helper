@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -895,6 +896,256 @@ def test_fallo_al_leer_el_bloque_inicial_se_confirma_con_callback(
     assert len(llamadas) == 1
     estados = [estado for estado, _ in _progreso(engine)]
     assert estados == ["failed"]
+
+
+class _CancelaAlLeer(FakeRpc):
+    """Activa el evento de cancelación al leer el lote ``cancel_from`` (CB-02)."""
+
+    def __init__(
+        self, logs: list[dict[str, Any]], *, cancel: threading.Event, cancel_from: int
+    ) -> None:
+        super().__init__(logs)
+        self.cancel = cancel
+        self.cancel_from = cancel_from
+
+    def get_logs(self, **kwargs: Any) -> list[dict[str, Any]]:
+        if kwargs["from_block"] == self.cancel_from:
+            self.cancel.set()
+        return super().get_logs(**kwargs)
+
+
+def test_snapshots_de_progreso_tras_el_objetivo_y_por_lote(
+    settings: Settings, session: Session
+) -> None:
+    """RF-02: un snapshot al conocer el objetivo y otro por lote confirmado, con cifras reales."""
+    snapshots: list[dict[str, Any]] = []
+    result = _sync(
+        session,
+        _cfg(settings),
+        FakeRpc(BATCH_LOGS),
+        BASE,
+        progress=snapshots.append,
+    )  # type: ignore[arg-type]
+
+    assert result.status == "completed"
+    base = {"chain_id": BASE, "network": "base", "target_block": 100, "batch_size": 10}
+    assert snapshots == [
+        {**base, "last_completed_block": None},
+        {**base, "last_completed_block": 57},
+        {**base, "last_completed_block": 67},
+        {**base, "last_completed_block": 77},
+        {**base, "last_completed_block": 87},
+        {**base, "last_completed_block": 97},
+        {**base, "last_completed_block": 100},
+    ]
+
+
+def test_cancelar_entre_lotes_cierra_fila_cancelled_con_checkpoint(
+    settings: Settings, session: Session
+) -> None:
+    """RF-03 y escenario 3: el evento entre lotes cierra la fila y conserva el punto de control."""
+    cancel = threading.Event()
+    snapshots: list[dict[str, Any]] = []
+    confirmaciones = 0
+
+    def confirmar() -> None:
+        nonlocal confirmaciones
+        confirmaciones += 1
+        if confirmaciones == 1:
+            cancel.set()
+
+    rpc = FakeRpc(BATCH_LOGS)
+    result = _sync(
+        session,
+        _cfg(settings),
+        rpc,
+        BASE,
+        on_batch_committed=confirmar,
+        progress=snapshots.append,
+        cancel_event=cancel,
+    )  # type: ignore[arg-type]
+
+    assert result.status == "cancelled"
+    assert result.end_block == 57
+    assert result.records_inserted == 1
+    # El segundo lote no se consulta: dos lecturas (salientes y entrantes) del primero.
+    assert rpc.get_logs_calls == [48, 48]
+    assert snapshots == [
+        {
+            "chain_id": BASE,
+            "network": "base",
+            "last_completed_block": None,
+            "target_block": 100,
+            "batch_size": 10,
+        },
+        {
+            "chain_id": BASE,
+            "network": "base",
+            "last_completed_block": 57,
+            "target_block": 100,
+            "batch_size": 10,
+        },
+    ]
+    row = _history(session)[-1]
+    assert row.status == "cancelled"
+    assert row.end_block == 57
+    assert row.finished_at is not None
+    assert row.checkpoint == {"start_date": START.isoformat(), "last_completed_block": 57}
+
+
+def test_cancelada_reanuda_desde_el_checkpoint_sin_repetir(
+    settings: Settings, session: Session
+) -> None:
+    """RF-05: una fila cancelled no adelanta ni pierde el punto de control del último lote."""
+    cancel = threading.Event()
+
+    first = _sync(
+        session,
+        _cfg(settings),
+        FakeRpc(BATCH_LOGS),
+        BASE,
+        on_batch_committed=cancel.set,
+        cancel_event=cancel,
+    )  # type: ignore[arg-type]
+    assert first.status == "cancelled"
+
+    rpc = FakeRpc(BATCH_LOGS)
+    second = _sync(session, _cfg(settings), rpc, BASE, on_batch_committed=session.commit)  # type: ignore[arg-type]
+
+    assert second.status == "completed"
+    assert min(rpc.get_logs_calls) == 58
+    assert 48 not in rpc.get_logs_calls
+    assert second.records_inserted == 3  # bloques 60, 70 y 95; el 50 ya estaba
+    assert len(_rows(session)) == 4
+
+
+def test_cancelar_antes_del_primer_lote_deja_el_checkpoint_de_apertura(
+    settings: Settings, session: Session
+) -> None:
+    """CB-01: cancelación previa cierra la fila cancelled sin end_block y sin leer logs."""
+    cancel = threading.Event()
+    cancel.set()
+    rpc = FakeRpc(BATCH_LOGS)
+    snapshots: list[dict[str, Any]] = []
+
+    result = _sync(
+        session,
+        _cfg(settings),
+        rpc,
+        BASE,
+        progress=snapshots.append,
+        cancel_event=cancel,
+    )  # type: ignore[arg-type]
+
+    assert result.status == "cancelled"
+    assert result.end_block is None
+    assert result.records_inserted == 0
+    assert rpc.get_logs_calls == []
+    assert snapshots == [
+        {
+            "chain_id": BASE,
+            "network": "base",
+            "last_completed_block": None,
+            "target_block": 100,
+            "batch_size": 10,
+        }
+    ]
+    row = _history(session)[-1]
+    assert row.status == "cancelled"
+    assert row.end_block is None
+    assert row.finished_at is not None
+    assert row.checkpoint == {"start_date": START.isoformat()}
+
+    # Sin lote confirmado, la ejecución siguiente vuelve a arrancar en start_block.
+    sano = FakeRpc(BATCH_LOGS)
+    reasumida = _sync(session, _cfg(settings), sano, BASE)  # type: ignore[arg-type]
+    assert reasumida.status == "completed"
+    assert min(sano.get_logs_calls) == 48
+
+
+def test_cancelar_antes_del_primer_lote_con_checkpoint_previo(
+    settings: Settings, session: Session
+) -> None:
+    """CB-01 con checkpoint previo: end_block vale el bloque desde el que se reanudó.
+
+    Sin lotes confirmados el checkpoint de la fila no lleva ``last_completed_block``: la
+    reanudación toma el del checkpoint previo más reciente y no repite los eventos insertados.
+    """
+    cfg = _cfg(settings)
+    cancel1 = threading.Event()
+    primera = _sync(
+        session,
+        cfg,
+        FakeRpc(BATCH_LOGS),
+        BASE,
+        on_batch_committed=cancel1.set,
+        cancel_event=cancel1,
+    )  # type: ignore[arg-type]
+    assert primera.status == "cancelled"
+    assert primera.end_block == 57  # un lote confirmado deja el checkpoint en 57
+    assert len(_rows(session)) == 1  # evento del bloque 50
+
+    # Ejecución reanudada en 58 e interrumpida antes de confirmar su primer lote.
+    cancel2 = threading.Event()
+    cancel2.set()
+    rpc_corto = FakeRpc(BATCH_LOGS)
+    segunda = _sync(
+        session,
+        cfg,
+        rpc_corto,
+        BASE,
+        cancel_event=cancel2,
+    )  # type: ignore[arg-type]
+
+    assert segunda.status == "cancelled"
+    assert segunda.end_block == 57  # conserva el bloque de reanudación, no queda vacío
+    assert segunda.records_inserted == 0
+    assert rpc_corto.get_logs_calls == []
+    fila = _history(session)[-1]
+    assert fila.status == "cancelled"
+    assert fila.end_block == 57
+    assert fila.finished_at is not None
+    assert "last_completed_block" not in fila.checkpoint
+    assert len(_rows(session)) == 1  # los eventos ya insertados se conservan
+
+    # La ejecución siguiente reanuda desde el checkpoint previo más reciente, 57 + 1.
+    sana = FakeRpc(BATCH_LOGS)
+    tercera = _sync(session, cfg, sana, BASE)  # type: ignore[arg-type]
+
+    assert tercera.status == "completed"
+    assert min(sana.get_logs_calls) == 58
+    assert 48 not in sana.get_logs_calls
+    assert tercera.records_inserted == 3  # bloques 60, 70 y 95; el 50 no se repite
+    assert len(_rows(session)) == 4
+
+
+def test_cancelar_dentro_de_un_lote_se_aplica_al_confirmarlo(
+    settings: Settings, session: Session
+) -> None:
+    """CB-02: lo pedido a mitad de lote termina y confirma ese lote antes de cerrar cancelled."""
+    cancel = threading.Event()
+    rpc = _CancelaAlLeer(BATCH_LOGS, cancel=cancel, cancel_from=58)
+    confirmaciones: list[int] = []
+
+    result = _sync(
+        session,
+        _cfg(settings),
+        rpc,
+        BASE,
+        on_batch_committed=lambda: confirmaciones.append(1),
+        cancel_event=cancel,
+    )  # type: ignore[arg-type]
+
+    assert result.status == "cancelled"
+    assert result.end_block == 67
+    assert result.records_inserted == 2  # eventos de los bloques 50 y 60
+    assert set(rpc.get_logs_calls) == {48, 58}
+    assert len(rpc.get_logs_calls) == 4
+    assert len(confirmaciones) == 3  # dos lotes confirmados y el cierre cancelled
+    row = _history(session)[-1]
+    assert row.status == "cancelled"
+    assert row.checkpoint == {"start_date": START.isoformat(), "last_completed_block": 67}
+    assert len(_rows(session)) == 2
 
 
 def test_sync_omite_red_y_token_inactivos(settings: Settings, session: Session) -> None:

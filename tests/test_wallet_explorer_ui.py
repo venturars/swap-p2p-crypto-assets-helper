@@ -9,10 +9,14 @@ están en ``test_wallet_report.py``.
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
 import re
+import threading
+import time
+import warnings
 import webbrowser
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -39,11 +43,19 @@ from crypto_manager.models import (
 from crypto_manager.operations.errors import ExternalError
 from crypto_manager.operations.service import WalletService
 from crypto_manager.ui import clipboard, theme, wallet_explorer
-from crypto_manager.ui.theme import JOIN_CLASS, LINK_CLASS
+from crypto_manager.ui.theme import (
+    FILTER_FIELD_CLASS,
+    FILTER_GROUP_CLASS,
+    FILTER_ROW_CLASS,
+    JOIN_CLASS,
+    LINK_CLASS,
+    ROW_SELECTED_CLASS,
+)
 from crypto_manager.ui.wallet_explorer import (
     _transaction_detail,
     build_wallet_explorer,
     render_error,
+    render_sync_result,
     render_transactions,
     render_wallet_summary,
 )
@@ -273,8 +285,16 @@ def _texto_detalle(widget: widgets.VBox) -> str:
 
 
 def _lista(widget: widgets.VBox) -> widgets.VBox:
-    """Caja de filas de la lista: la única caja de la raíz antes del bloque de detalle."""
-    return next(c for c in list(widget.children)[:-1] if isinstance(c, widgets.VBox))
+    """Caja de filas de la lista: la primera caja de la raíz que no es el grupo de filtros.
+
+    Desde la selección desde la fila, la raíz también encabeza con `filters_box` (VBox con la
+    clase de grupo del tema): se excluye para no confundir sus filas de filtros con las de datos.
+    """
+    return next(
+        c
+        for c in list(widget.children)[:-1]
+        if isinstance(c, widgets.VBox) and FILTER_GROUP_CLASS not in c._dom_classes
+    )
 
 
 def _filas(widget: widgets.VBox) -> list[widgets.HBox]:
@@ -329,6 +349,33 @@ def _boton_fila(fila: widgets.HBox, descripcion: str) -> widgets.Button:
         for c in _descendientes(fila)
         if isinstance(c, widgets.Button) and c.description == descripcion
     )
+
+
+def _boton_seleccion(fila: widgets.HBox) -> widgets.Button:
+    """Control de selección de la fila: «Seleccionar», o «Seleccionado» si ya está elegida."""
+    return next(
+        c
+        for c in _descendientes(fila)
+        if isinstance(c, widgets.Button) and c.description in {"Seleccionar", "Seleccionado"}
+    )
+
+
+def _fila_por_hash(widget: widgets.VBox, tx_hash: str) -> widgets.HBox:
+    """Fila de la lista cuyo hash abreviado coincide con el pedido."""
+    corto = _abrev_de(tx_hash)
+    return next(f for f in _filas(widget) if corto in _texto_fila(f))
+
+
+def _seleccionar_fila(widget: widgets.VBox, tx_hash: str) -> None:
+    """Pulsa el control de selección de la fila de ese hash, como haría la persona."""
+    _boton_seleccion(_fila_por_hash(widget, tx_hash)).click()
+
+
+def _hash_de_fila(fila: widgets.HBox) -> str:
+    """URL del scanner que lleva la celda Hash de la fila."""
+    coincidencia = re.search(r'href="([^"]+)"', _texto_fila(fila))
+    assert coincidencia, "La fila enlaza su hash al scanner"
+    return coincidencia.group(1)
 
 
 def _texto_fila(fila: widgets.HBox) -> str:
@@ -407,7 +454,14 @@ def test_sincronizar_una_red_llama_solo_a_esa_red(
     session.close()
     llamadas: list[tuple[int, int | None]] = []
 
-    def _sync(self: WalletService, wallet_id: int, chain_id: int | None = None) -> list[Any]:
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
         llamadas.append((wallet_id, chain_id))
         return [_resultado(wallet_id, chain_id or CHAIN_POLYGON)]
 
@@ -433,7 +487,14 @@ def test_sincronizar_todas_las_redes_muestra_una_linea_por_red(
     session.close()
     llamadas: list[tuple[int, int | None]] = []
 
-    def _sync(self: WalletService, wallet_id: int, chain_id: int | None = None) -> list[Any]:
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
         llamadas.append((wallet_id, chain_id))
         return [_resultado(wallet_id, CHAIN_BASE), _resultado(wallet_id, CHAIN_POLYGON)]
 
@@ -470,6 +531,427 @@ def test_cartera_sin_redes_indica_aviso_sin_llamar_al_rpc(
     _ctl(widget, widgets.Button, "Sincronizar cartera").click()
 
     assert "no tiene redes para sincronizar" in _vista_sincronizacion(widget)
+
+
+# --- Sincronización en segundo plano: no bloqueo, estado, interrupción y fallo -----------------
+
+
+def _esperar(condicion: Callable[[], bool], mensaje: str, timeout: float = 5.0) -> None:
+    """Espera cediendo al sistema: ordena la prueba sin dormir los 30 s del producto."""
+    limite = time.monotonic() + timeout
+    while time.monotonic() < limite:
+        if condicion():
+            return
+        time.sleep(0.005)
+    raise AssertionError(mensaje)
+
+
+async def _esperar_async(condicion: Callable[[], bool], mensaje: str, timeout: float = 5.0) -> None:
+    """Espera dentro del loop del kernel: los callbacks del despachador pueden ejecutarse."""
+    limite = time.monotonic() + timeout
+    while time.monotonic() < limite:
+        if condicion():
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError(mensaje)
+
+
+def _drenar(ordenes: list[Callable[[], None]]) -> None:
+    """Aplica en el hilo principal las órdenes pendientes del hilo de trabajo."""
+    _esperar(lambda: bool(ordenes), "el hilo no entregó el cierre")
+    while ordenes:
+        ordenes.pop(0)()
+
+
+def test_sincronizar_en_segundo_plano_no_bloquea_el_kernel(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 1: el clic devuelve con la sincronización en curso; los botones reaccionan."""
+    _datos(session)
+    session.close()
+    en_curso = threading.Event()
+    seguir = threading.Event()
+    ordenes: list[Callable[[], None]] = []
+
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        en_curso.set()
+        assert seguir.wait(5), "la prueba debe dejar terminar el recorrido"
+        return [_resultado(wallet_id, chain_id or CHAIN_BASE)]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _sync)
+    widget = build_wallet_explorer(settings, main_dispatcher=ordenes.append)
+    boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+    interrumpir = _ctl(widget, widgets.Button, "Interrumpir")
+
+    assert interrumpir.layout.display == "none", "«Interrumpir» arranca retirado (ipywidgets 8)"
+
+    boton.click()  # devuelve sin esperar al hilo
+
+    assert en_curso.wait(5), "la sincronización debe avanzar en segundo plano"
+    assert boton.disabled is True
+    assert interrumpir.disabled is False and interrumpir.layout.display != "none"
+    assert "Sincronizando" in _vista_sincronizacion(widget)
+    seguir.set()
+    _drenar(ordenes)
+    assert boton.disabled is False
+    assert interrumpir.layout.display == "none" and interrumpir.disabled is True
+    assert "Sincronización completada" in _vista_sincronizacion(widget)
+    assert "Alfa" in _textos(widget), "el refresco del explorador llega al hilo principal"
+
+
+def test_estado_periodico_pinta_cifras_del_snapshot(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 2 y CB-04: el estado pinta qué queda con los valores del servicio."""
+    _datos(session)
+    session.close()
+    fase0 = threading.Event()
+    fase1 = threading.Event()
+    fase2 = threading.Event()
+    base = {
+        "chain_id": CHAIN_BASE,
+        "network": "base",
+        "target_block": 100,
+        "batch_size": 10,
+        "network_position": 1,
+        "networks_total": 2,
+    }
+
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        assert progress is not None and cancel_event is not None
+        progress({**base, "target_block": None, "last_completed_block": None})  # CB-04
+        assert fase0.wait(5)
+        progress({**base, "last_completed_block": None})  # objetivo sí, procesados no
+        assert fase1.wait(5)
+        progress({**base, "last_completed_block": 57})
+        assert fase2.wait(5)
+        return [_resultado(wallet_id, CHAIN_BASE)]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _sync)
+
+    async def _escenario() -> None:
+        widget = build_wallet_explorer(settings, sync_progress_interval=0.02)
+        boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+        boton.click()
+        await _esperar_async(
+            lambda: "red 1 de 2" in _vista_sincronizacion(widget),
+            "el tick no pintó la posición de red",
+        )
+        texto = _vista_sincronizacion(widget)
+        assert "red base" in texto
+        # CB-04: sin objetivo ni completado, el estado no inventa bloques ni lotes.
+        assert "objetivo" not in texto
+        assert "bloque completado" not in texto
+        assert "lotes restantes" not in texto
+        fase0.set()
+        await _esperar_async(
+            lambda: "objetivo 100" in _vista_sincronizacion(widget),
+            "el tick no pintó el objetivo",
+        )
+        texto = _vista_sincronizacion(widget)
+        assert "red base" in texto and "red 1 de 2" in texto
+        assert "bloque completado" not in texto  # CB-04: sin cifra inventada
+        assert "lotes restantes" not in texto, "sin completado no se derivan lotes"
+        for marca in ("minuto", "min ", "segundo", "≈", "ETA"):
+            assert marca not in texto, f"el estado no debe estimar tiempos: {marca!r}"
+        fase1.set()
+        await _esperar_async(
+            lambda: "lotes restantes: 5" in _vista_sincronizacion(widget),
+            "el tick no pintó los lotes restantes",
+        )
+        assert "bloque completado 57" in _vista_sincronizacion(widget)
+        fase2.set()
+        await _esperar_async(lambda: not boton.disabled, "el cierre no volvió al hilo principal")
+        assert "Sincronización completada" in _vista_sincronizacion(widget)
+
+    asyncio.run(_escenario())
+
+
+def test_interrumpir_cancela_y_rehabilita_la_sincronizacion(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 3: «Interrumpir» activa el evento y el resultado pinta cancelada y no ejecutada."""
+    _datos(session)
+    session.close()
+    en_curso = threading.Event()
+    ordenes: list[Callable[[], None]] = []
+
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        assert cancel_event is not None
+        en_curso.set()
+        limite = time.monotonic() + 5
+        while not cancel_event.is_set() and time.monotonic() < limite:
+            time.sleep(0.01)  # cede entre lotes, como el bucle real de sync_chain
+        if not cancel_event.is_set():
+            raise AssertionError("el evento de cancelación no llegó al hilo de trabajo")
+        return [
+            {
+                **_resultado(wallet_id, CHAIN_BASE),
+                "status": "cancelled",
+                "end_block": 57,
+                "records_inserted": 1,
+            },
+            {
+                "wallet_id": wallet_id,
+                "chain_id": CHAIN_POLYGON,
+                "network": "polygon",
+                "status": "not_run",
+                "start_block": None,
+                "end_block": None,
+                "records_inserted": 0,
+                "records_skipped": 0,
+                "error_summary": None,
+            },
+        ]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _sync)
+    widget = build_wallet_explorer(settings, main_dispatcher=ordenes.append)
+    boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+    interrumpir = _ctl(widget, widgets.Button, "Interrumpir")
+    boton.click()
+    assert en_curso.wait(5)
+    assert interrumpir.layout.display != "none", "durante la ejecución se ofrece «Interrumpir»"
+
+    interrumpir.click()
+    _drenar(ordenes)
+
+    vista = _vista_sincronizacion(widget)
+    assert "Sincronización cancelada" in vista
+    assert "Sincronización no ejecutada" in vista
+    assert boton.disabled is False
+    assert interrumpir.layout.display == "none" and interrumpir.disabled is True
+
+
+def test_error_del_hilo_se_muestra_saneado_y_rehabilita(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 6: una excepción del hilo pinta render_error saneado y suelta el botón."""
+    _datos(session)
+    session.close()
+    ordenes: list[Callable[[], None]] = []
+
+    def _falla(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        raise RuntimeError("Fallo con api_key=clave-secreta-321 en " + WALLET_A)
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _falla)
+    widget = build_wallet_explorer(settings, main_dispatcher=ordenes.append)
+    boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+
+    boton.click()
+    _drenar(ordenes)
+
+    vista = _vista_sincronizacion(widget)
+    assert "Error al sincronizar la cartera" in vista
+    assert "clave-secreta-321" not in vista
+    assert WALLET_A not in vista
+    assert boton.disabled is False
+    assert _ctl(widget, widgets.Button, "Interrumpir").layout.display == "none"
+
+
+def test_interrumpir_se_oculta_con_layout_display(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RNF-07: la visibilidad de «Interrumpir» es layout.display: oculto, vacío y oculto.
+
+    ``widgets.Button`` no tiene el trait ``visible`` en ipywidgets 8.1.9: construirlo con ese
+    argumento se descarta con aviso de traitlets y el botón no se oculta nunca.
+    """
+    _datos(session)
+    session.close()
+    en_curso = threading.Event()
+    seguir = threading.Event()
+    ordenes: list[Callable[[], None]] = []
+
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        en_curso.set()
+        assert seguir.wait(5), "la prueba debe dejar terminar el recorrido"
+        return [_resultado(wallet_id, chain_id or CHAIN_BASE)]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _sync)
+    widget = build_wallet_explorer(settings, main_dispatcher=ordenes.append)
+    boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+    interrumpir = _ctl(widget, widgets.Button, "Interrumpir")
+
+    assert interrumpir.layout.display == "none", "arranca retirado de la fila"
+
+    boton.click()
+    assert en_curso.wait(5)
+    assert interrumpir.layout.display == "", "durante la ejecución se ofrece"
+
+    seguir.set()
+    _drenar(ordenes)
+    assert interrumpir.layout.display == "none", "al terminar vuelve a ocultarse"
+
+
+def test_navegar_durante_la_ejecucion_pinta_el_estado_lanzado(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CB-03: filtros y cartera funcionan en curso; el cierre solo llega por el despachador.
+
+    El explorador vigila sus propios widgets y anota el hilo de cada cambio: ningún refresco
+    puede partir del hilo de trabajo. El resultado final pinta la ejecución lanzada (Alfa) y
+    el refresco carga la cartera actualmente seleccionada (Beta).
+    """
+    ids = _datos(session)
+    session.close()
+    en_curso = threading.Event()
+    seguir = threading.Event()
+    ordenes: list[Callable[[], None]] = []
+    hilos: list[str] = []
+
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        assert threading.current_thread().name == "wallet-sync"
+        assert progress is not None and cancel_event is not None
+        assert wallet_id == ids["a"]
+        progress(
+            {
+                "chain_id": CHAIN_BASE,
+                "network": "base",
+                "last_completed_block": 57,
+                "target_block": 100,
+                "batch_size": 10,
+                "network_position": 1,
+                "networks_total": 2,
+            }
+        )
+        en_curso.set()
+        assert seguir.wait(5), "la prueba debe dejar terminar el recorrido"
+        return [_resultado(ids["a"], CHAIN_BASE)]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _sync)
+    widget = build_wallet_explorer(settings, main_dispatcher=ordenes.append)
+    boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+    selector = _ctl(widget, widgets.Dropdown, "Cartera")
+
+    def _vigilar(_cambio: dict[str, Any]) -> None:
+        hilos.append(threading.current_thread().name)
+
+    for w in _descendientes(widget):
+        if isinstance(w, widgets.HTML):
+            w.observe(_vigilar, names="value")
+        elif isinstance(w, widgets.Button):
+            w.observe(_vigilar, names="disabled")
+
+    boton.click()
+    assert en_curso.wait(5)
+
+    selector.value = ids["b"]
+    assert "Beta" in _textos(widget), "el kernel sigue usable durante la ejecución"
+    assert len(_filas(widget)) == 2, "la lista muestra los movimientos de Beta"
+
+    seguir.set()
+    _esperar(lambda: bool(ordenes), "el hilo no entregó el cierre")
+    assert "Sincronización completada" not in _vista_sincronizacion(widget), (
+        "el cierre no puede pintarse antes de pasar por el despachador"
+    )
+    assert boton.disabled is True
+    while ordenes:
+        ordenes.pop(0)()
+
+    vista = _vista_sincronizacion(widget)
+    assert "Sincronización completada" in vista and "red base" in vista
+    assert "Beta" in _textos(widget) and "Alfa" not in _textos(widget), (
+        "el refresco carga la cartera actualmente seleccionada"
+    )
+    assert "Valor total en EUR: 4 EUR" in _textos(widget), "el resumen refrescado es el de Beta"
+    assert set(hilos) == {threading.main_thread().name}, (
+        "ningún widget cambia fuera del hilo principal"
+    )
+
+
+def test_explorador_no_pasa_argumentos_desconocidos_a_los_widgets(
+    session: Session, settings: Settings
+) -> None:
+    """ipywidgets 8 no tiene trait «visible»: construir el explorador no debe avisar.
+
+    Un argumento desconocido se descarta con DeprecationWarning y el widget no cambia de
+    aspecto: ocultar «Interrumpir» exige ``layout.display``, como ``btn_abort`` en
+    ``accounts_hub.py``.
+    """
+    _datos(session)
+    session.close()
+    with warnings.catch_warnings(record=True) as registro:
+        warnings.simplefilter("always")
+        build_wallet_explorer(settings)
+    ajenos = [str(r.message) for r in registro if "unrecognized arguments" in str(r.message)]
+    assert ajenos == []
+
+
+def test_render_sync_result_etiquetas_cancelada_y_no_ejecutada() -> None:
+    """RF-06: los estados nuevos salen con su etiqueta sin inventar recuentos."""
+    texto = render_sync_result(
+        [
+            {
+                "wallet_id": 1,
+                "chain_id": CHAIN_BASE,
+                "network": "base",
+                "status": "cancelled",
+                "start_block": 0,
+                "end_block": 57,
+                "records_inserted": 1,
+                "records_skipped": 0,
+                "error_summary": None,
+            },
+            {
+                "wallet_id": 1,
+                "chain_id": CHAIN_POLYGON,
+                "network": "polygon",
+                "status": "not_run",
+                "start_block": None,
+                "end_block": None,
+                "records_inserted": 0,
+                "records_skipped": 0,
+                "error_summary": None,
+            },
+        ]
+    )
+
+    assert "Sincronización cancelada" in texto
+    assert "Sincronización no ejecutada" in texto
+    assert "Bloques: 0 a 57" in texto
+    assert "Bloques: — a —" in texto
 
 
 def test_copiar_direccion_completa_y_confirma(
@@ -521,7 +1003,7 @@ def test_detalle_muestra_transaccion_completa(session: Session, settings: Settin
     session.close()
     widget = _abrir(settings)
 
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+    _seleccionar_fila(widget, ids["out_hash"])
 
     detalle = _texto_detalle(widget)
     assert ids["out_hash"] in detalle
@@ -536,10 +1018,11 @@ def test_detalle_muestra_transaccion_completa(session: Session, settings: Settin
 def test_detalle_no_muestra_valoracion(session: Session, settings: Settings) -> None:
     """El detalle de la transacción no repite valoración: solo la cabecera de saldos."""
     ids = _datos(session)
+    hash_eth = session.get(BlockchainTransaction, ids["eth"]).tx_hash
     session.close()
     widget = _abrir(settings)
 
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["eth"]
+    _seleccionar_fila(widget, hash_eth)
 
     detalle = _texto_detalle(widget)
     assert "sin valor" not in detalle and "Valor en USD" not in detalle
@@ -552,12 +1035,11 @@ def test_lista_muestra_direcciones_abreviadas_y_filtra_por_moneda(
     _datos(session)
     session.close()
     widget = _abrir(settings)
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 4
+    assert len(_filas(widget)) == 4
 
     _ctl(widget, widgets.Dropdown, "Moneda").value = "USDC_BASE"
     _ctl(widget, widgets.Button, "Aplicar filtros").click()
 
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 2
     lista = _texto_lista(widget)
     assert EXTERNAL not in lista and WALLET_B not in lista
     assert "0x9999…9999" in lista
@@ -571,13 +1053,16 @@ def test_fecha_no_valida_no_cambia_la_lista(session: Session, settings: Settings
     widget = _abrir(settings)
     _ctl(widget, widgets.Dropdown, "Moneda").value = "USDC_BASE"
     _ctl(widget, widgets.Button, "Aplicar filtros").click()
-    antes = len(_ctl(widget, widgets.Dropdown, "Transacción").options)
+    filas_antes = len(_filas(widget))
+    detalle_antes = _texto_detalle(widget)
 
     _ctl(widget, widgets.Text, "Desde").value = "2026-13-01"
     _ctl(widget, widgets.Button, "Aplicar filtros").click()
 
     assert "Desde: fecha no válida" in _html_con(widget, "fecha no válida")
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == antes
+    assert len(_filas(widget)) == filas_antes, "CB-04: la lista queda como estaba"
+    assert _texto_detalle(widget) == detalle_antes, "CB-04: el detalle queda como estaba"
+    assert ROW_SELECTED_CLASS in _filas(widget)[0]._dom_classes, "CB-04: la selección no cambia"
 
 
 def test_limpiar_restaura_la_lista_completa(session: Session, settings: Settings) -> None:
@@ -587,11 +1072,11 @@ def test_limpiar_restaura_la_lista_completa(session: Session, settings: Settings
     widget = _abrir(settings)
     _ctl(widget, widgets.Dropdown, "Moneda").value = "ETH_BASE"
     _ctl(widget, widgets.Button, "Aplicar filtros").click()
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 1
+    assert len(_filas(widget)) == 1
 
     _ctl(widget, widgets.Button, "Limpiar").click()
 
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 4
+    assert len(_filas(widget)) == 4
 
 
 def test_volumen_cambia_de_periodo(session: Session, settings: Settings) -> None:
@@ -875,7 +1360,7 @@ def test_detalle_origen_destino_copian_valor_completo(
     copiados: list[str] = []
     monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
     widget = _abrir(settings)
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+    _seleccionar_fila(widget, ids["out_hash"])
 
     origen = _ctl(_detalle(widget), widgets.Button, WALLET_A)
     destino = _ctl(_detalle(widget), widgets.Button, WALLET_B)
@@ -897,7 +1382,7 @@ def test_detalle_hash_conserva_scanner_y_copia_compacta(
     copiados: list[str] = []
     monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
     widget = _abrir(settings)
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+    _seleccionar_fila(widget, hash_salida)
 
     detalle = _texto_detalle(widget)
     assert f'href="https://basescan.org/tx/{hash_salida}"' in detalle
@@ -939,13 +1424,17 @@ def test_lista_pagina_de_10_con_navegacion(session: Session, settings: Settings)
     widget = _abrir(settings)
 
     assert len(_filas(widget)) == 10
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 10
     assert "Página 1 de 2" in _textos(widget)
+    filas = _filas(widget)
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in filas) == 1, "Una sola fila resaltada"
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes
 
     _pagina(widget, "»").click()
 
-    assert len(_filas(widget)) == 6
+    filas = _filas(widget)
+    assert len(filas) == 6
     assert "Página 2 de 2" in _textos(widget)
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes, "RF-03: gana la primera fila de la página"
 
     _pagina(widget, "«").click()
 
@@ -1055,7 +1544,7 @@ def test_lista_sin_columnas_de_tipo_ni_sentido(session: Session, settings: Setti
 
     cabeceras = re.findall(r'<div class="cm-cell">(.*?)</div>', _cabecera_lista(widget))
 
-    assert cabeceras == ["Fecha", "Red", "Moneda", "Importe", "Contraparte", "Hash"]
+    assert cabeceras == ["", "Fecha", "Red", "Moneda", "Importe", "Contraparte", "Hash"]
     assert "Tipo" not in cabeceras and "Sentido" not in cabeceras
 
 
@@ -1064,7 +1553,7 @@ def test_detalle_queda_en_bloque_separado_de_la_lista(session: Session, settings
     ids = _datos(session)
     session.close()
     widget = _abrir(settings)
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+    _seleccionar_fila(widget, ids["out_hash"])
 
     bloque = _detalle(widget)
     espacio = str(bloque.layout.margin or "0").split()[0]
@@ -1105,7 +1594,7 @@ def test_hash_del_detalle_enlaza_sin_abrir_nada(
     monkeypatch.setattr(webbrowser, "open", lambda url, *_a, **_k: abiertos.append(url) or True)
     widget = _abrir(settings)
 
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["poly"]
+    _seleccionar_fila(widget, hash_polygon)
 
     detalle = _texto_detalle(widget)
     assert f'href="https://polygonscan.com/tx/{hash_polygon}"' in detalle
@@ -1142,21 +1631,28 @@ def test_contraparte_de_la_fila_confirma_forma_abreviada(
     session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Revisión 3: copiar la contraparte de la fila confirma solo la forma abreviada."""
-    _datos(session)
+    ids = _datos(session)
+    primera = session.scalars(
+        select(BlockchainTransaction)
+        .where(BlockchainTransaction.wallet_id == ids["a"])
+        .order_by(BlockchainTransaction.block_timestamp.desc())
+    ).first()
     session.close()
     copiados: list[str] = []
     monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
     widget = _abrir(settings)
-    primera = _ctl(widget, widgets.Dropdown, "Transacción").options[0][1]
-    contraparte = _contraparte_completa(session, primera)
-    boton = _boton_fila(_filas(widget)[0], _abrev_de(contraparte))
+    contraparte = _contraparte_completa(session, primera.id)
+    fila = _filas(widget)[0]
 
-    boton.click()
+    _boton_fila(fila, _abrev_de(contraparte)).click()
 
     assert copiados == [contraparte]
     confirmacion = _html_con(_detalle(widget), "Copiado (contraparte)")
     assert _abrev_de(contraparte) in confirmacion
     assert contraparte not in confirmacion
+    assert ROW_SELECTED_CLASS in _filas(widget)[0]._dom_classes, (
+        "CB-02: copiar no mueve la selección"
+    )
 
 
 def test_contraparte_vacia_no_ofrece_copia(session: Session, settings: Settings) -> None:
@@ -1179,21 +1675,29 @@ def test_contraparte_vacia_no_ofrece_copia(session: Session, settings: Settings)
     fila = _filas(widget)[0]
 
     assert _boton_fila(fila, "sin dirección").disabled is True
+    assert ROW_SELECTED_CLASS in fila._dom_classes, (
+        "CB-03: la fila sin contraparte viene seleccionada"
+    )
+    _boton_seleccion(fila).click()
+    assert "Detalle de la transacción" in _texto_detalle(widget)
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in _filas(widget)) == 1
     _sin_copias_retiradas(widget)
 
 
 def test_detalle_inicial_muestra_primera_transaccion(session: Session, settings: Settings) -> None:
-    """RF-04: al cargar, el detalle es la primera transacción de la lista sin seleccionar nada."""
+    """RF-03 y escenario 2: al cargar, la primera fila va resaltada y abierta sin pulsar nada."""
     _datos(session)
     session.close()
 
     widget = _abrir(settings)
 
-    selector = _ctl(widget, widgets.Dropdown, "Transacción")
-    assert selector.value == selector.options[0][1]
-    hash_primera = session.get(BlockchainTransaction, selector.value).tx_hash
+    filas = _filas(widget)
+    assert len(filas) == 4
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in filas) == 1, "Una sola fila resaltada"
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes
+    assert _boton_seleccion(filas[0]).description == "Seleccionado"
     detalle = _texto_detalle(widget)
-    assert hash_primera in detalle
+    assert _hash_de_fila(filas[0]) in detalle, "El detalle coincide con la fila resaltada"
     assert "Sin transacción" not in detalle
 
 
@@ -1208,7 +1712,9 @@ def test_lista_vacia_no_muestra_detalle(session: Session, settings: Settings) ->
 
     assert len(_filas(widget)) == 0
     assert "No hay transacciones" in _texto_lista(widget)
-    assert len(_ctl(widget, widgets.Dropdown, "Transacción").options) == 0
+    assert not [w for w in _descendientes(_lista(widget)) if isinstance(w, widgets.Button)], (
+        "Sin filas no hay controles de selección"
+    )
     assert "Sin transacción" in _html_con(_detalle(widget), "Sin transacción")
     transacciones = _descendientes_de(_desde_seccion(widget, "Transacciones"))
     assert not any(
@@ -1258,7 +1764,7 @@ def _es_cabecera_lista(widget: widgets.Widget) -> bool:
 
 
 def test_paginacion_va_debajo_de_las_filas(session: Session, settings: Settings) -> None:
-    """Revisión escenario 1: las 10 filas van antes de la paginación, el texto de página y el selector."""
+    """Revisión escenario 1: las filas van antes de la paginación y del texto de página."""
     _dieciseis_transacciones(session)
     session.close()
     widget = _abrir(settings)
@@ -1276,8 +1782,11 @@ def test_paginacion_va_debajo_de_las_filas(session: Session, settings: Settings)
         for i, c in enumerate(hijos[lista + 1 :], lista + 1)
         if isinstance(c, widgets.HTML) and "Página 1 de 2" in c.value
     )
-    selector = hijos.index(_ctl(widget, widgets.Dropdown, "Transacción"))
-    assert lista < paginacion < pagina < selector, "Orden: lista, paginación, página y selector"
+    assert lista < paginacion < pagina, "Orden: lista, paginación y página"
+    assert not any(
+        isinstance(w, widgets.Dropdown) and w.description == "Transacción"
+        for w in _descendientes(widget)
+    ), "RF-01: el desplegable «Transacción» queda retirado"
 
     _pagina(widget, "»").click()
 
@@ -1291,22 +1800,17 @@ def test_cabecera_de_lista_separada_de_los_filtros(session: Session, settings: S
     session.close()
     widget = _abrir(settings)
     hijos = list(widget.children)
-    filtros = hijos.index(
-        next(
-            c
-            for c in hijos
-            if isinstance(c, widgets.HBox)
-            and c.children
-            and any(
-                isinstance(x, widgets.Button) and x.description == "Aplicar filtros"
-                for x in c.children
-            )
-        )
+    grupo = next(
+        c for c in hijos if isinstance(c, widgets.VBox) and FILTER_GROUP_CLASS in c._dom_classes
     )
     lista = hijos.index(_lista(widget))
     cabecera = next(c for c in _lista(widget).children if _es_cabecera_lista(c))
 
-    assert filtros < lista, "Los filtros van antes de la lista"
+    assert hijos.index(grupo) < lista, "Los filtros forman un grupo de la raíz antes de la lista"
+    assert any(
+        isinstance(w, widgets.Button) and w.description == "Aplicar filtros"
+        for w in _descendientes(grupo)
+    ), "La acción de filtros vive dentro del grupo"
     assert "cm-list-head" in cabecera._dom_classes
     margen = int(re.search(r"margin-top:\s*(\d+)px", _regla_css(".cm-list-head")).group(1))
     assert margen >= 8, "Separación vertical visible entre filtros y cabecera"
@@ -1338,7 +1842,7 @@ def test_hash_del_detalle_va_acotado_con_enlace_completo(
     hash_salida = session.get(BlockchainTransaction, ids["out"]).tx_hash
     session.close()
     widget = _abrir(settings)
-    _ctl(widget, widgets.Dropdown, "Transacción").value = ids["out"]
+    _seleccionar_fila(widget, hash_salida)
 
     caja = next(
         c
@@ -1624,3 +2128,136 @@ def test_conciliacion_de_tipos_cierra_el_cuaderno(
         "Guardar tipo",
     ]
     assert isinstance(mensaje, widgets.HTML) and hijos[-1] is mensaje, "fx_message cierra la raíz"
+
+
+# Selección desde la fila y filtros agrupados (RF-01 a RF-05).
+
+
+def test_pulsar_fila_muestra_detalle_y_resalta(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 1 (RF-01, RF-02, CB-02): la fila pulsada resalta y actualiza el detalle."""
+    _datos(session)
+    session.close()
+    copiados: list[str] = []
+    monkeypatch.setattr(wallet_explorer, "copy_text", copiados.append)
+    widget = _abrir(settings)
+    objetivo = _filas(widget)[2]
+    hash_objetivo = _hash_de_fila(objetivo)
+
+    _boton_seleccion(objetivo).click()
+
+    filas = _filas(widget)
+    assert hash_objetivo in _texto_detalle(widget)
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in filas) == 1
+    assert ROW_SELECTED_CLASS in filas[2]._dom_classes, "la fila elegida queda resaltada"
+    assert ROW_SELECTED_CLASS not in filas[0]._dom_classes, "la anterior pierde el resaltado"
+    assert _boton_seleccion(filas[2]).description == "Seleccionado"
+    assert _boton_seleccion(filas[0]).description == "Seleccionar"
+    assert copiados == [], "CB-02: seleccionar no copia ni abre nada"
+
+
+def test_filtro_deja_fuera_la_seleccion_y_gana_la_primera_fila(
+    session: Session, settings: Settings
+) -> None:
+    """CB-01 y RF-03: si el filtro deja fuera la fila elegida, manda la primera de la página."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    _boton_seleccion(_filas(widget)[1]).click()
+
+    _ctl(widget, widgets.Dropdown, "Moneda").value = "ETH_BASE"
+    _ctl(widget, widgets.Button, "Aplicar filtros").click()
+
+    filas = _filas(widget)
+    assert len(filas) == 1
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes
+    assert "ETH_BASE" in _texto_detalle(widget)
+
+
+def test_cambiar_de_pagina_selecciona_primera_fila(session: Session, settings: Settings) -> None:
+    """Escenario 3 (RF-03): al pasar de página, el detalle muestra la primera fila de la nueva."""
+    _dieciseis_transacciones(session)
+    session.close()
+    widget = _abrir(settings)
+
+    _pagina(widget, "»").click()
+
+    filas = _filas(widget)
+    assert _hash_de_fila(filas[0]) in _texto_detalle(widget)
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in filas) == 1
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes
+
+
+def test_filtros_agrupados_por_funcion(session: Session, settings: Settings) -> None:
+    """Escenario 5 (RF-04, RF-05): cinco filas por función con la clase de campo del tema."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    grupo = next(
+        c
+        for c in widget.children
+        if isinstance(c, widgets.VBox) and FILTER_GROUP_CLASS in c._dom_classes
+    )
+    filas = [c for c in grupo.children if isinstance(c, widgets.HBox)]
+    esperadas: list[set[str]] = [
+        {"Moneda", "Red", "Sentido"},
+        {"Dirección", "Hash", "Importe"},
+        {"Desde", "Hasta"},
+        {"Ordenar", "Orden"},
+        {"Aplicar filtros", "Limpiar"},
+    ]
+
+    assert len(filas) == len(esperadas)
+    for fila, descripciones in zip(filas, esperadas, strict=True):
+        assert FILTER_ROW_CLASS in fila._dom_classes, "cada grupo va en su fila alineada"
+        assert {getattr(c, "description", "") for c in fila.children} == descripciones
+    for fila in filas[:4]:
+        for campo in fila.children:
+            assert FILTER_FIELD_CLASS in campo._dom_classes, "los campos usan la clase del tema"
+            assert campo.style.description_width == "110px", "etiquetas de ancho uniforme"
+
+
+def test_filtros_usan_la_regla_de_campo_del_tema() -> None:
+    """Escenario 7 (RF-05): la regla del tema fija altura, borde y radio comunes a los campos."""
+    regla = _regla_css(".cm-filter-field input, .cm-filter-field select")
+    assert re.search(r"height:\s*\d+px", regla), "altura común declarada en el tema"
+    assert "border:" in regla and "border-radius:" in regla, "borde y radio comunes"
+    seleccion = _regla_css(f".{ROW_SELECTED_CLASS}")
+    assert "--cm-selected-bg" in seleccion, "el resaltado de fila sale del tema"
+
+
+def test_volumen_muestra_periodos_mas_nuevos_primero(session: Session, settings: Settings) -> None:
+    """El volumen ordena los periodos de más nuevo a más antiguo."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Dropdown, "Periodo").value = "day"
+
+    vista = next(
+        w.value for w in _descendientes_de(_desde_seccion(widget, "Volumen")) if "<table" in w.value
+    )
+    fechas = re.findall(r"<tr[^>]*><td>(\d{4}-\d{2}-\d{2})</td>", vista)
+
+    assert fechas == sorted(fechas, reverse=True)
+    assert fechas[0] == "2026-03-04" and fechas[-1] == "2026-03-01"
+
+
+def test_paginacion_separa_de_listas_y_centra_sus_botones(
+    session: Session, settings: Settings
+) -> None:
+    """Los dos grupos de paginación llevan margen superior y centran el texto de cada botón."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+
+    for seccion in ("Volumen", "Transacciones"):
+        grupo = _grupo_paginacion(widget, seccion=seccion)
+        margen = (grupo.layout.margin or "0").split()
+        assert int(margen[0].removesuffix("px")) >= 8, f"margen superior en {seccion}"
+
+    regla = _regla_css(".cm-join .cm-join-item")
+    assert "display: inline-flex;" in regla
+    assert "align-items: center;" in regla
+    assert "justify-content: center;" in regla
+    assert "text-align: center;" in regla

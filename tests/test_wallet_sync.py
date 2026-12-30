@@ -7,6 +7,7 @@ logs por bloque, dirección y topics. No se consulta ninguna red real.
 
 from __future__ import annotations
 
+import threading
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -18,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_blockchain_sync import (
     BASE,
+    BATCH_LOGS,
     CONTRACT_BY_CHAIN,
     EXTERNAL,
     NETWORK_BY_CHAIN,
@@ -26,14 +28,17 @@ from test_blockchain_sync import (
     WALLET_A,
     WALLET_B,
     FakeRpc,
+    _CancelaAlLeer,
     _cfg,
     _transfer,
 )
 from web3.exceptions import Web3RPCError
 
 from crypto_manager.blockchain import rpc as rpc_module
+from crypto_manager.blockchain import sync as sync_module
 from crypto_manager.blockchain.rpc import RetryPolicy, RpcClient, _is_retryable
 from crypto_manager.blockchain.sync import (
+    SyncResult,
     _resume_block,
     ensure_chain_token,
     wallet_sync_target,
@@ -492,7 +497,12 @@ def test_boton_sincroniza_la_cartera_seleccionada(
     llamadas: list[int] = []
 
     def _sync(
-        self: WalletService, wallet_id: int, chain_id: int | None = None
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
     ) -> list[dict[str, Any]]:
         llamadas.append(wallet_id)
         return [
@@ -526,7 +536,14 @@ def test_boton_muestra_error_saneado(
     widget = _explorador(session, settings)
     secreto = "api_key=clave-secreta-789"
 
-    def _falla(self: WalletService, wallet_id: int, chain_id: int | None = None) -> None:
+    def _falla(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> None:
         raise RuntimeError(f"Fallo con {secreto} en {WALLET_A}")
 
     monkeypatch.setattr(WalletService, "sync_wallet", _falla)
@@ -548,7 +565,12 @@ def test_boton_queda_desactivado_mientras_sincroniza(
     estado_durante: list[bool] = []
 
     def _sync(
-        self: WalletService, wallet_id: int, chain_id: int | None = None
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
     ) -> list[dict[str, Any]]:
         estado_durante.append(boton.disabled)
         return [
@@ -616,3 +638,184 @@ def test_sync_wallet_todas_las_redes_consulta_cada_rpc(
 
     assert consultadas == [CHAIN_POLYGON, BASE]
     assert [r["chain_id"] for r in resultados] == [CHAIN_POLYGON, BASE]
+
+
+# --- Progreso y cancelación cooperativa en el servicio ---------------------------------------
+
+
+def test_sync_chain_del_servicio_reenvia_progreso_y_cancelacion(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WalletService.sync_chain reenvía progress y cancel_event a la sincronización de red."""
+    _patch_rpc(monkeypatch, FakeRpc(latest=50, max_block_range=100))
+    capturado: dict[str, Any] = {}
+    snapshots: list[dict[str, Any]] = []
+
+    def progress(snapshot: dict[str, Any]) -> None:
+        snapshots.append(snapshot)
+
+    def falsa(sesion: Session, cfg: Any, rpc: Any, network: Any, **kwargs: Any) -> SyncResult:
+        capturado.update(kwargs)
+        return SyncResult(status="completed", start_block=0, end_block=50)
+
+    monkeypatch.setattr(sync_module, "sync_chain", falsa)
+    cancel = threading.Event()
+
+    data = WalletService(session, _cfg(settings)).sync_chain(
+        BASE, progress=progress, cancel_event=cancel
+    )
+
+    assert data["status"] == "completed"
+    assert capturado["progress"] is progress
+    assert capturado["cancel_event"] is cancel
+    assert capturado["on_batch_committed"] == session.commit
+    assert snapshots == []  # la red real es el falso: el servicio no inventa snapshots
+
+
+def test_sync_wallet_aneade_posicion_de_red_al_snapshot(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RF-02: cada snapshot llega con network_position y networks_total del recorrido."""
+    a = _wallet(session, WALLET_A, chain_id=CHAIN_POLYGON)
+    session.add(WalletNetwork(wallet_id=a.id, chain_id=BASE))
+    session.flush()
+    _patch_rpc(monkeypatch, FakeRpc(latest=50, max_block_range=100))
+    snapshots: list[dict[str, Any]] = []
+
+    def falsa(sesion: Session, cfg: Any, rpc: Any, network: Any, **kwargs: Any) -> SyncResult:
+        callback = kwargs["progress"]
+        assert callback is not None
+        callback(
+            {
+                "chain_id": network.chain_id,
+                "network": network.name,
+                "last_completed_block": None,
+                "target_block": 50,
+                "batch_size": 10,
+            }
+        )
+        return SyncResult(status="completed", start_block=0, end_block=50)
+
+    monkeypatch.setattr(sync_module, "sync_chain", falsa)
+
+    WalletService(session, _cfg(settings)).sync_wallet(a.id, progress=snapshots.append)
+
+    assert snapshots == [
+        {
+            "chain_id": CHAIN_POLYGON,
+            "network": "polygon",
+            "last_completed_block": None,
+            "target_block": 50,
+            "batch_size": 10,
+            "network_position": 1,
+            "networks_total": 2,
+        },
+        {
+            "chain_id": BASE,
+            "network": "base",
+            "last_completed_block": None,
+            "target_block": 50,
+            "batch_size": 10,
+            "network_position": 2,
+            "networks_total": 2,
+        },
+    ]
+
+
+def test_cancelar_entre_redes_deja_las_pendientes_como_not_run(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 7: la segunda red no se inicia; sale not_run sin consultar su RPC."""
+    a = _wallet(session, WALLET_A, chain_id=CHAIN_POLYGON)
+    session.add(WalletNetwork(wallet_id=a.id, chain_id=BASE))
+    session.flush()
+    cancel = threading.Event()
+    iniciadas: list[int] = []
+
+    def _cliente(**kwargs: Any) -> FakeRpc:
+        iniciadas.append(kwargs["network"].chain_id)
+        return FakeRpc(latest=50, max_block_range=100)
+
+    monkeypatch.setattr(rpc_module, "RpcClient", _cliente)
+
+    def falsa(sesion: Session, cfg: Any, rpc: Any, network: Any, **kwargs: Any) -> SyncResult:
+        cancel.set()  # la primera red termina cancelada; la siguiente no debe iniciarse
+        return SyncResult(status="cancelled", start_block=0, end_block=20, records_inserted=1)
+
+    monkeypatch.setattr(sync_module, "sync_chain", falsa)
+
+    resultados = WalletService(session, _cfg(settings)).sync_wallet(a.id, cancel_event=cancel)
+
+    assert [r["chain_id"] for r in resultados] == [CHAIN_POLYGON, BASE]
+    assert [r["status"] for r in resultados] == ["cancelled", "not_run"]
+    assert iniciadas == [CHAIN_POLYGON]
+    pendiente = resultados[1]
+    assert pendiente["wallet_id"] == a.id
+    assert pendiente["network"] == "base"
+    assert pendiente["start_block"] is None
+    assert pendiente["end_block"] is None
+    assert pendiente["records_inserted"] == 0
+    assert pendiente["records_skipped"] == 0
+    assert pendiente["error_summary"] is None
+
+
+def test_cancelar_antes_de_empezar_deja_todas_las_redes_not_run(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RF-03: con el evento activo desde el inicio no se construye ningún cliente RPC."""
+    a = _wallet(session, WALLET_A, chain_id=CHAIN_POLYGON)
+    session.add(WalletNetwork(wallet_id=a.id, chain_id=BASE))
+    session.flush()
+    cancel = threading.Event()
+    cancel.set()
+    iniciadas: list[int] = []
+
+    def _cliente(**kwargs: Any) -> FakeRpc:
+        iniciadas.append(kwargs["network"].chain_id)
+        return FakeRpc(latest=50, max_block_range=100)
+
+    monkeypatch.setattr(rpc_module, "RpcClient", _cliente)
+
+    def falsa(*args: Any, **kwargs: Any) -> SyncResult:  # pragma: no cover - no debe llamarse
+        raise AssertionError("no se sincroniza ninguna red con el evento activo")
+
+    monkeypatch.setattr(sync_module, "sync_chain", falsa)
+
+    resultados = WalletService(session, _cfg(settings)).sync_wallet(a.id, cancel_event=cancel)
+
+    assert [r["status"] for r in resultados] == ["not_run", "not_run"]
+    assert iniciadas == []
+    assert _history(session) == []
+
+
+def test_cancelada_por_el_servicio_reanuda_desde_el_checkpoint(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RF-05 y escenario 4: tras cancelar, la siguiente sincronización arranca en el checkpoint."""
+    a, _ = _setup_wallets(session)
+    cfg = _cfg(settings)
+    cancel = threading.Event()
+    rpc = _CancelaAlLeer(BATCH_LOGS, cancel=cancel, cancel_from=58)
+    _patch_rpc(monkeypatch, rpc)
+
+    (primera,) = WalletService(session, cfg).sync_wallet(a.id, cancel_event=cancel)
+
+    assert primera["status"] == "cancelled"
+    assert primera["end_block"] == 67
+    assert primera["records_inserted"] == 2  # bloques 50 (A) y 60 (B)
+    assert _history(session)[-1].status == "cancelled"
+    assert _history(session)[-1].checkpoint == {
+        "start_date": START.isoformat(),
+        "last_completed_block": 67,
+    }
+    assert _history(session)[-1].finished_at is not None
+
+    sano = FakeRpc(BATCH_LOGS, latest=100)
+    _patch_rpc(monkeypatch, sano)
+    (segunda,) = WalletService(session, cfg).sync_wallet(a.id)
+
+    assert segunda["status"] == "completed"
+    assert min(sano.get_logs_calls) == 68
+    assert 48 not in sano.get_logs_calls
+    assert segunda["records_inserted"] == 2  # bloques 70 (A) y 95 (B)
+    assert len(_rows(session)) == 4
