@@ -9,10 +9,14 @@ están en ``test_wallet_report.py``.
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
 import re
+import threading
+import time
+import warnings
 import webbrowser
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -51,6 +55,7 @@ from crypto_manager.ui.wallet_explorer import (
     _transaction_detail,
     build_wallet_explorer,
     render_error,
+    render_sync_result,
     render_transactions,
     render_wallet_summary,
 )
@@ -449,7 +454,14 @@ def test_sincronizar_una_red_llama_solo_a_esa_red(
     session.close()
     llamadas: list[tuple[int, int | None]] = []
 
-    def _sync(self: WalletService, wallet_id: int, chain_id: int | None = None) -> list[Any]:
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
         llamadas.append((wallet_id, chain_id))
         return [_resultado(wallet_id, chain_id or CHAIN_POLYGON)]
 
@@ -475,7 +487,14 @@ def test_sincronizar_todas_las_redes_muestra_una_linea_por_red(
     session.close()
     llamadas: list[tuple[int, int | None]] = []
 
-    def _sync(self: WalletService, wallet_id: int, chain_id: int | None = None) -> list[Any]:
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
         llamadas.append((wallet_id, chain_id))
         return [_resultado(wallet_id, CHAIN_BASE), _resultado(wallet_id, CHAIN_POLYGON)]
 
@@ -512,6 +531,427 @@ def test_cartera_sin_redes_indica_aviso_sin_llamar_al_rpc(
     _ctl(widget, widgets.Button, "Sincronizar cartera").click()
 
     assert "no tiene redes para sincronizar" in _vista_sincronizacion(widget)
+
+
+# --- Sincronización en segundo plano: no bloqueo, estado, interrupción y fallo -----------------
+
+
+def _esperar(condicion: Callable[[], bool], mensaje: str, timeout: float = 5.0) -> None:
+    """Espera cediendo al sistema: ordena la prueba sin dormir los 30 s del producto."""
+    limite = time.monotonic() + timeout
+    while time.monotonic() < limite:
+        if condicion():
+            return
+        time.sleep(0.005)
+    raise AssertionError(mensaje)
+
+
+async def _esperar_async(condicion: Callable[[], bool], mensaje: str, timeout: float = 5.0) -> None:
+    """Espera dentro del loop del kernel: los callbacks del despachador pueden ejecutarse."""
+    limite = time.monotonic() + timeout
+    while time.monotonic() < limite:
+        if condicion():
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError(mensaje)
+
+
+def _drenar(ordenes: list[Callable[[], None]]) -> None:
+    """Aplica en el hilo principal las órdenes pendientes del hilo de trabajo."""
+    _esperar(lambda: bool(ordenes), "el hilo no entregó el cierre")
+    while ordenes:
+        ordenes.pop(0)()
+
+
+def test_sincronizar_en_segundo_plano_no_bloquea_el_kernel(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 1: el clic devuelve con la sincronización en curso; los botones reaccionan."""
+    _datos(session)
+    session.close()
+    en_curso = threading.Event()
+    seguir = threading.Event()
+    ordenes: list[Callable[[], None]] = []
+
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        en_curso.set()
+        assert seguir.wait(5), "la prueba debe dejar terminar el recorrido"
+        return [_resultado(wallet_id, chain_id or CHAIN_BASE)]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _sync)
+    widget = build_wallet_explorer(settings, main_dispatcher=ordenes.append)
+    boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+    interrumpir = _ctl(widget, widgets.Button, "Interrumpir")
+
+    assert interrumpir.layout.display == "none", "«Interrumpir» arranca retirado (ipywidgets 8)"
+
+    boton.click()  # devuelve sin esperar al hilo
+
+    assert en_curso.wait(5), "la sincronización debe avanzar en segundo plano"
+    assert boton.disabled is True
+    assert interrumpir.disabled is False and interrumpir.layout.display != "none"
+    assert "Sincronizando" in _vista_sincronizacion(widget)
+    seguir.set()
+    _drenar(ordenes)
+    assert boton.disabled is False
+    assert interrumpir.layout.display == "none" and interrumpir.disabled is True
+    assert "Sincronización completada" in _vista_sincronizacion(widget)
+    assert "Alfa" in _textos(widget), "el refresco del explorador llega al hilo principal"
+
+
+def test_estado_periodico_pinta_cifras_del_snapshot(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 2 y CB-04: el estado pinta qué queda con los valores del servicio."""
+    _datos(session)
+    session.close()
+    fase0 = threading.Event()
+    fase1 = threading.Event()
+    fase2 = threading.Event()
+    base = {
+        "chain_id": CHAIN_BASE,
+        "network": "base",
+        "target_block": 100,
+        "batch_size": 10,
+        "network_position": 1,
+        "networks_total": 2,
+    }
+
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        assert progress is not None and cancel_event is not None
+        progress({**base, "target_block": None, "last_completed_block": None})  # CB-04
+        assert fase0.wait(5)
+        progress({**base, "last_completed_block": None})  # objetivo sí, procesados no
+        assert fase1.wait(5)
+        progress({**base, "last_completed_block": 57})
+        assert fase2.wait(5)
+        return [_resultado(wallet_id, CHAIN_BASE)]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _sync)
+
+    async def _escenario() -> None:
+        widget = build_wallet_explorer(settings, sync_progress_interval=0.02)
+        boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+        boton.click()
+        await _esperar_async(
+            lambda: "red 1 de 2" in _vista_sincronizacion(widget),
+            "el tick no pintó la posición de red",
+        )
+        texto = _vista_sincronizacion(widget)
+        assert "red base" in texto
+        # CB-04: sin objetivo ni completado, el estado no inventa bloques ni lotes.
+        assert "objetivo" not in texto
+        assert "bloque completado" not in texto
+        assert "lotes restantes" not in texto
+        fase0.set()
+        await _esperar_async(
+            lambda: "objetivo 100" in _vista_sincronizacion(widget),
+            "el tick no pintó el objetivo",
+        )
+        texto = _vista_sincronizacion(widget)
+        assert "red base" in texto and "red 1 de 2" in texto
+        assert "bloque completado" not in texto  # CB-04: sin cifra inventada
+        assert "lotes restantes" not in texto, "sin completado no se derivan lotes"
+        for marca in ("minuto", "min ", "segundo", "≈", "ETA"):
+            assert marca not in texto, f"el estado no debe estimar tiempos: {marca!r}"
+        fase1.set()
+        await _esperar_async(
+            lambda: "lotes restantes: 5" in _vista_sincronizacion(widget),
+            "el tick no pintó los lotes restantes",
+        )
+        assert "bloque completado 57" in _vista_sincronizacion(widget)
+        fase2.set()
+        await _esperar_async(lambda: not boton.disabled, "el cierre no volvió al hilo principal")
+        assert "Sincronización completada" in _vista_sincronizacion(widget)
+
+    asyncio.run(_escenario())
+
+
+def test_interrumpir_cancela_y_rehabilita_la_sincronizacion(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 3: «Interrumpir» activa el evento y el resultado pinta cancelada y no ejecutada."""
+    _datos(session)
+    session.close()
+    en_curso = threading.Event()
+    ordenes: list[Callable[[], None]] = []
+
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        assert cancel_event is not None
+        en_curso.set()
+        limite = time.monotonic() + 5
+        while not cancel_event.is_set() and time.monotonic() < limite:
+            time.sleep(0.01)  # cede entre lotes, como el bucle real de sync_chain
+        if not cancel_event.is_set():
+            raise AssertionError("el evento de cancelación no llegó al hilo de trabajo")
+        return [
+            {
+                **_resultado(wallet_id, CHAIN_BASE),
+                "status": "cancelled",
+                "end_block": 57,
+                "records_inserted": 1,
+            },
+            {
+                "wallet_id": wallet_id,
+                "chain_id": CHAIN_POLYGON,
+                "network": "polygon",
+                "status": "not_run",
+                "start_block": None,
+                "end_block": None,
+                "records_inserted": 0,
+                "records_skipped": 0,
+                "error_summary": None,
+            },
+        ]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _sync)
+    widget = build_wallet_explorer(settings, main_dispatcher=ordenes.append)
+    boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+    interrumpir = _ctl(widget, widgets.Button, "Interrumpir")
+    boton.click()
+    assert en_curso.wait(5)
+    assert interrumpir.layout.display != "none", "durante la ejecución se ofrece «Interrumpir»"
+
+    interrumpir.click()
+    _drenar(ordenes)
+
+    vista = _vista_sincronizacion(widget)
+    assert "Sincronización cancelada" in vista
+    assert "Sincronización no ejecutada" in vista
+    assert boton.disabled is False
+    assert interrumpir.layout.display == "none" and interrumpir.disabled is True
+
+
+def test_error_del_hilo_se_muestra_saneado_y_rehabilita(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 6: una excepción del hilo pinta render_error saneado y suelta el botón."""
+    _datos(session)
+    session.close()
+    ordenes: list[Callable[[], None]] = []
+
+    def _falla(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        raise RuntimeError("Fallo con api_key=clave-secreta-321 en " + WALLET_A)
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _falla)
+    widget = build_wallet_explorer(settings, main_dispatcher=ordenes.append)
+    boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+
+    boton.click()
+    _drenar(ordenes)
+
+    vista = _vista_sincronizacion(widget)
+    assert "Error al sincronizar la cartera" in vista
+    assert "clave-secreta-321" not in vista
+    assert WALLET_A not in vista
+    assert boton.disabled is False
+    assert _ctl(widget, widgets.Button, "Interrumpir").layout.display == "none"
+
+
+def test_interrumpir_se_oculta_con_layout_display(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RNF-07: la visibilidad de «Interrumpir» es layout.display: oculto, vacío y oculto.
+
+    ``widgets.Button`` no tiene el trait ``visible`` en ipywidgets 8.1.9: construirlo con ese
+    argumento se descarta con aviso de traitlets y el botón no se oculta nunca.
+    """
+    _datos(session)
+    session.close()
+    en_curso = threading.Event()
+    seguir = threading.Event()
+    ordenes: list[Callable[[], None]] = []
+
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        en_curso.set()
+        assert seguir.wait(5), "la prueba debe dejar terminar el recorrido"
+        return [_resultado(wallet_id, chain_id or CHAIN_BASE)]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _sync)
+    widget = build_wallet_explorer(settings, main_dispatcher=ordenes.append)
+    boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+    interrumpir = _ctl(widget, widgets.Button, "Interrumpir")
+
+    assert interrumpir.layout.display == "none", "arranca retirado de la fila"
+
+    boton.click()
+    assert en_curso.wait(5)
+    assert interrumpir.layout.display == "", "durante la ejecución se ofrece"
+
+    seguir.set()
+    _drenar(ordenes)
+    assert interrumpir.layout.display == "none", "al terminar vuelve a ocultarse"
+
+
+def test_navegar_durante_la_ejecucion_pinta_el_estado_lanzado(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CB-03: filtros y cartera funcionan en curso; el cierre solo llega por el despachador.
+
+    El explorador vigila sus propios widgets y anota el hilo de cada cambio: ningún refresco
+    puede partir del hilo de trabajo. El resultado final pinta la ejecución lanzada (Alfa) y
+    el refresco carga la cartera actualmente seleccionada (Beta).
+    """
+    ids = _datos(session)
+    session.close()
+    en_curso = threading.Event()
+    seguir = threading.Event()
+    ordenes: list[Callable[[], None]] = []
+    hilos: list[str] = []
+
+    def _sync(
+        self: WalletService,
+        wallet_id: int,
+        chain_id: int | None = None,
+        *,
+        progress: Any = None,
+        cancel_event: Any = None,
+    ) -> list[Any]:
+        assert threading.current_thread().name == "wallet-sync"
+        assert progress is not None and cancel_event is not None
+        assert wallet_id == ids["a"]
+        progress(
+            {
+                "chain_id": CHAIN_BASE,
+                "network": "base",
+                "last_completed_block": 57,
+                "target_block": 100,
+                "batch_size": 10,
+                "network_position": 1,
+                "networks_total": 2,
+            }
+        )
+        en_curso.set()
+        assert seguir.wait(5), "la prueba debe dejar terminar el recorrido"
+        return [_resultado(ids["a"], CHAIN_BASE)]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", _sync)
+    widget = build_wallet_explorer(settings, main_dispatcher=ordenes.append)
+    boton = _ctl(widget, widgets.Button, "Sincronizar cartera")
+    selector = _ctl(widget, widgets.Dropdown, "Cartera")
+
+    def _vigilar(_cambio: dict[str, Any]) -> None:
+        hilos.append(threading.current_thread().name)
+
+    for w in _descendientes(widget):
+        if isinstance(w, widgets.HTML):
+            w.observe(_vigilar, names="value")
+        elif isinstance(w, widgets.Button):
+            w.observe(_vigilar, names="disabled")
+
+    boton.click()
+    assert en_curso.wait(5)
+
+    selector.value = ids["b"]
+    assert "Beta" in _textos(widget), "el kernel sigue usable durante la ejecución"
+    assert len(_filas(widget)) == 2, "la lista muestra los movimientos de Beta"
+
+    seguir.set()
+    _esperar(lambda: bool(ordenes), "el hilo no entregó el cierre")
+    assert "Sincronización completada" not in _vista_sincronizacion(widget), (
+        "el cierre no puede pintarse antes de pasar por el despachador"
+    )
+    assert boton.disabled is True
+    while ordenes:
+        ordenes.pop(0)()
+
+    vista = _vista_sincronizacion(widget)
+    assert "Sincronización completada" in vista and "red base" in vista
+    assert "Beta" in _textos(widget) and "Alfa" not in _textos(widget), (
+        "el refresco carga la cartera actualmente seleccionada"
+    )
+    assert "Valor total en EUR: 4 EUR" in _textos(widget), "el resumen refrescado es el de Beta"
+    assert set(hilos) == {threading.main_thread().name}, (
+        "ningún widget cambia fuera del hilo principal"
+    )
+
+
+def test_explorador_no_pasa_argumentos_desconocidos_a_los_widgets(
+    session: Session, settings: Settings
+) -> None:
+    """ipywidgets 8 no tiene trait «visible»: construir el explorador no debe avisar.
+
+    Un argumento desconocido se descarta con DeprecationWarning y el widget no cambia de
+    aspecto: ocultar «Interrumpir» exige ``layout.display``, como ``btn_abort`` en
+    ``accounts_hub.py``.
+    """
+    _datos(session)
+    session.close()
+    with warnings.catch_warnings(record=True) as registro:
+        warnings.simplefilter("always")
+        build_wallet_explorer(settings)
+    ajenos = [str(r.message) for r in registro if "unrecognized arguments" in str(r.message)]
+    assert ajenos == []
+
+
+def test_render_sync_result_etiquetas_cancelada_y_no_ejecutada() -> None:
+    """RF-06: los estados nuevos salen con su etiqueta sin inventar recuentos."""
+    texto = render_sync_result(
+        [
+            {
+                "wallet_id": 1,
+                "chain_id": CHAIN_BASE,
+                "network": "base",
+                "status": "cancelled",
+                "start_block": 0,
+                "end_block": 57,
+                "records_inserted": 1,
+                "records_skipped": 0,
+                "error_summary": None,
+            },
+            {
+                "wallet_id": 1,
+                "chain_id": CHAIN_POLYGON,
+                "network": "polygon",
+                "status": "not_run",
+                "start_block": None,
+                "end_block": None,
+                "records_inserted": 0,
+                "records_skipped": 0,
+                "error_summary": None,
+            },
+        ]
+    )
+
+    assert "Sincronización cancelada" in texto
+    assert "Sincronización no ejecutada" in texto
+    assert "Bloques: 0 a 57" in texto
+    assert "Bloques: — a —" in texto
 
 
 def test_copiar_direccion_completa_y_confirma(

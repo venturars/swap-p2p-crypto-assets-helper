@@ -7,8 +7,11 @@ importa modelos ni Web3. Solo el botón «Sincronizar cartera» consulta el RPC,
 
 from __future__ import annotations
 
+import asyncio
 import html
+import math
 import re
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
@@ -54,6 +57,7 @@ _STATUS_LABELS = {
     "failed": "fallida",
     "running": "en curso",
     "not_run": "no ejecutada",
+    "cancelled": "cancelada",
 }
 _KIND_LABELS = {"externa": "externa", "interna": "interna entre carteras propias"}
 _SORT_OPTIONS = [("Tiempo", "time"), ("Moneda", "asset"), ("Red", "network")]
@@ -430,6 +434,33 @@ def render_volume(rows: list[dict[str, Any]]) -> str:
     )
 
 
+def _estado_snapshot(snapshot: dict[str, Any]) -> str:
+    """Frase de estado con las cifras reales del snapshot; lo que falta se omite.
+
+    Solo red, posición, bloques y lotes derivados: sin estimaciones de tiempo ni cifras
+    que el servicio no emita. El texto es plano; ``status_banner`` lo escapa al pintarlo.
+    """
+    partes: list[str] = []
+    nombre = snapshot.get("network")
+    if nombre:
+        partes.append(f"red {nombre}")
+    posicion = snapshot.get("network_position")
+    total = snapshot.get("networks_total")
+    if posicion is not None and total is not None:
+        partes.append(f"red {posicion} de {total}")
+    completado = snapshot.get("last_completed_block")
+    if completado is not None:
+        partes.append(f"bloque completado {completado}")
+    objetivo = snapshot.get("target_block")
+    if objetivo is not None:
+        partes.append(f"objetivo {objetivo}")
+    lote = snapshot.get("batch_size")
+    if objetivo is not None and completado is not None and lote:
+        restantes = max(math.ceil((objetivo - completado) / lote), 0)
+        partes.append(f"lotes restantes: {restantes}")
+    return " · ".join(partes)
+
+
 def render_sync_result(results: list[dict[str, Any]]) -> str:
     """Resume la lista que devuelve ``WalletService.sync_wallet``: una línea por red.
 
@@ -513,11 +544,21 @@ def _parse_amount(text: str) -> Decimal | None:
     return amount
 
 
-def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
+def build_wallet_explorer(
+    settings: Settings | None = None,
+    sync_progress_interval: float = 30.0,
+    main_dispatcher: Callable[[Callable[[], None]], None] | None = None,
+) -> widgets.VBox:
     """Construye el explorador de la cartera elegida con sus controles.
 
     Cada cambio de cartera, sincronización o filtro vuelve a pedir datos al servicio. Un error
     se muestra saneado y no deja cifras parciales.
+
+    «Sincronizar cartera» lanza el recorrido en un hilo de trabajo con sesión propia y
+    devuelve enseguida; «Interrumpir» pide la cancelación cooperativa. El estado periódico
+    y el resultado solo tocan los widgets a través de ``main_dispatcher`` (por defecto, el
+    loop activo del kernel; sin loop y sin despachador, la ejecución es directa en el hilo
+    llamador). ``sync_progress_interval`` fija los segundos entre refrecos de estado.
     """
     settings = settings or get_settings()
     engine = ensure_schema(settings.database_url)
@@ -562,6 +603,17 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         icon="refresh",
         style=button_style("primary"),
         layout=widgets.Layout(width="auto", min_width="max-content", flex="0 0 auto"),
+    )
+    # Solo útil durante la ejecución: arranca oculta y deshabilitada junto al botón existente.
+    # «Button» no tiene el trait «visible» en ipywidgets 8: se oculta con layout.display.
+    cancel_button = widgets.Button(
+        description="Interrumpir",
+        icon="stop",
+        style=button_style("danger"),
+        layout=widgets.Layout(
+            width="auto", min_width="max-content", flex="0 0 auto", display="none"
+        ),
+        disabled=True,
     )
     sync_view = widgets.HTML(value="")
     copy_button = widgets.Button(
@@ -679,6 +731,14 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
         "volume_page": 0,
         "summary": None,
         "refreshing": False,
+        # Sincronización en segundo plano: el lock protege lo que escribe el hilo de trabajo.
+        "sync_lock": threading.Lock(),
+        "sync_en_curso": False,
+        "sync_cancel": None,
+        "sync_snapshot": None,
+        "sync_resultado": None,
+        "sync_error": None,
+        "sync_timer": None,
     }
 
     def _show_detail(tx_id: int | None) -> None:
@@ -900,23 +960,119 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             copy_view.value = ""
             _load_wallet(change["new"])
 
+    def _pintar_estado() -> None:
+        """Pinta el último snapshot en la vista. Se llama solo desde el hilo principal."""
+        with state["sync_lock"]:
+            snapshot = state["sync_snapshot"]
+        if not state["sync_en_curso"] or snapshot is None:
+            return
+        frase = _estado_snapshot(snapshot)
+        if frase:
+            sync_view.value = status_banner(f"Sincronizando: {frase}", "ok")
+
+    def _on_cancel(_button: widgets.Button) -> None:
+        """Interrupción cooperativa: activa el evento; el cierre llega tras el lote en curso."""
+        evento = state["sync_cancel"]
+        if evento is None:
+            return
+        evento.set()
+        cancel_button.disabled = True
+        sync_view.value = status_banner(
+            "Interrumpiendo tras confirmar el lote en curso…", "warning"
+        )
+
     def _on_sync(_button: widgets.Button) -> None:
-        """Sincroniza la red elegida o todas, y refresca toda la vista al terminar."""
+        """Lanza la sincronización en un hilo con sesión propia y devuelve enseguida.
+
+        El hilo de trabajo solo escribe estado bajo el lock: los widgets se actualizan
+        exclusivamente a través del despachador al hilo principal. Sin loop del kernel y
+        sin despachador inyectado la ejecución es directa, caso de las pruebas sin kernel.
+        """
+        if state["sync_en_curso"]:
+            return
         wallet_id = selector.value
-        sync_button.disabled = True
-        sync_view.value = status_banner("Sincronizando la red…", "ok")
+        chain_id = network.value
+        cancel_event = threading.Event()
         try:
-            with _service() as service:
-                if network.value is None:
-                    result = service.sync_wallet(wallet_id)
-                else:
-                    result = service.sync_wallet(wallet_id, chain_id=network.value)
-            sync_view.value = render_sync_result(result)
-        except Exception as exc:
-            sync_view.value = render_error(exc, "sincronizar la cartera")
-        finally:
+            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        # Con loop del kernel o despachador inyectable hay segundo plano; sin los dos, directa.
+        en_segundo_plano = loop is not None or main_dispatcher is not None
+
+        def al_principal(orden: Callable[[], None]) -> None:
+            if main_dispatcher is not None:
+                main_dispatcher(orden)
+            elif loop is not None:
+                loop.call_soon_threadsafe(orden)
+            else:
+                orden()
+
+        def registrar(snapshot: dict[str, Any]) -> None:
+            # Llamado desde el hilo de trabajo: guarda cifras, no toca widgets (RF-04).
+            with state["sync_lock"]:
+                state["sync_snapshot"] = snapshot
+
+        def fin() -> None:
+            # Última palabra del recorrido: se ejecuta solo en el hilo principal.
+            timer = state["sync_timer"]
+            if timer is not None:
+                timer.cancel()
+            state["sync_timer"] = None
+            state["sync_en_curso"] = False
+            state["sync_cancel"] = None
+            with state["sync_lock"]:
+                error = state["sync_error"]
+                resultado = state["sync_resultado"]
+                state["sync_snapshot"] = None
+                state["sync_resultado"] = None
+                state["sync_error"] = None
+            cancel_button.layout.display = "none"
+            cancel_button.disabled = True
             sync_button.disabled = False
-        _load_wallet(wallet_id)
+            if error is not None:
+                sync_view.value = render_error(error, "sincronizar la cartera")
+            else:
+                sync_view.value = render_sync_result(resultado or [])
+            _load_wallet(selector.value)
+
+        def trabajo() -> None:
+            """Cuerpo del hilo de trabajo: su propia sesión, nunca widgets (RF-04)."""
+            try:
+                with _service() as service:
+                    resultado = service.sync_wallet(
+                        wallet_id, chain_id, progress=registrar, cancel_event=cancel_event
+                    )
+                with state["sync_lock"]:
+                    state["sync_resultado"] = resultado
+            except Exception as exc:
+                with state["sync_lock"]:
+                    state["sync_error"] = exc
+            finally:
+                al_principal(fin)
+
+        def tick() -> None:
+            if not state["sync_en_curso"] or loop is None:
+                return
+            _pintar_estado()
+            state["sync_timer"] = loop.call_later(sync_progress_interval, tick)
+
+        state["sync_cancel"] = cancel_event
+        with state["sync_lock"]:
+            state["sync_snapshot"] = None
+            state["sync_resultado"] = None
+            state["sync_error"] = None
+        state["sync_en_curso"] = True
+        sync_button.disabled = True
+        cancel_button.layout.display = ""
+        cancel_button.disabled = False
+        sync_view.value = status_banner("Sincronizando la red…", "ok")
+        if not en_segundo_plano:
+            trabajo()
+            return
+        if loop is not None:
+            state["sync_timer"] = loop.call_later(sync_progress_interval, tick)
+        threading.Thread(target=trabajo, daemon=True, name="wallet-sync").start()
 
     def _on_copy(_button: widgets.Button) -> None:
         """Copia la dirección completa; la confirmación muestra solo la abreviada."""
@@ -1000,6 +1156,7 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
     sort_desc.observe(lambda _c: _apply_filters(), names="value")
     fx_save.on_click(_on_save_rate)
     sync_button.on_click(_on_sync)
+    cancel_button.on_click(_on_cancel)
     copy_button.on_click(_on_copy)
     apply_button.on_click(lambda _b: _apply_filters())
     clear_button.on_click(_on_clear)
@@ -1014,7 +1171,7 @@ def build_wallet_explorer(settings: Settings | None = None) -> widgets.VBox:
             style_tag(),
             widgets.HTML(value=header("Explorador de carteras")),
             widgets.HBox(
-                [selector, network, sync_button, copy_button],
+                [selector, network, sync_button, cancel_button, copy_button],
                 layout=widgets.Layout(flex_flow="row wrap", align_items="center"),
             ),
             sync_view,
