@@ -346,7 +346,7 @@ def test_error_saneado_no_repite_valores(
     html = _html(viewer)
     assert "No se pudo aplicar el filtro. Revisa los datos y vuelve a intentarlo." in html
     assert "clave-secreta-123" not in html
-    assert "<h4>Resumen</h4>" not in html
+    assert 'cm-card-title">Resumen' not in html
     assert "<td>" not in html
 
 
@@ -372,7 +372,7 @@ def test_error_sqlalchemy_no_filtra_parametros_de_la_fila(
     assert valor not in html
     assert "[parameters" not in html
     assert "disk I/O error" not in html
-    assert "<h4>Resumen</h4>" not in html
+    assert 'cm-card-title">Resumen' not in html
 
 
 def test_error_de_validacion_no_repite_el_valor() -> None:
@@ -413,7 +413,7 @@ def test_rango_invertido_no_muestra_resultados_parciales(
         description="Dentro",
     )
     viewer = cash_explorer.build_cash_explorer(settings)
-    assert "<h4>Resumen</h4>" in _html(viewer)
+    assert 'cm-card-title">Resumen' in _html(viewer)
 
     _by_description(viewer, widgets.Text, "Desde").value = "2026-06-11"
     _by_description(viewer, widgets.Text, "Hasta").value = "2026-06-10"
@@ -421,7 +421,7 @@ def test_rango_invertido_no_muestra_resultados_parciales(
 
     html = _html(viewer)
     assert "Error al aplicar el filtro" in html
-    assert "<h4>Resumen</h4>" not in html
+    assert 'cm-card-title">Resumen' not in html
     assert "<td>" not in html
 
 
@@ -487,6 +487,61 @@ def test_lista_pagina_renderiza_como_maximo_diez() -> None:
     ]
     html = render_movements(filas)
     assert html.count("<td>Fila") == 10
+
+
+def test_orden_de_secciones_del_explorador(settings: Settings) -> None:
+    viewer = cash_explorer.build_cash_explorer(settings)
+    titulos = [
+        hijo.value
+        for hijo in viewer.children
+        if isinstance(hijo, widgets.HTML) and hijo.value.startswith("<h4>")
+    ]
+    assert titulos == [
+        "<h4>Movimientos</h4>",
+        "<h4>Detalle del movimiento</h4>",
+        "<h4>Alta y corrección</h4>",
+        "<h4>Nuevo movimiento</h4>",
+    ]
+    # Saldo y resumen van antes del bloque de movimientos.
+    hijos = list(viewer.children)
+    indice_movimientos = hijos.index(
+        next(h for h in hijos if isinstance(h, widgets.HTML) and h.value == "<h4>Movimientos</h4>")
+    )
+    assert "Saldo de efectivo EUR:" in hijos[indice_movimientos - 2].value
+    assert 'cm-card-title">Resumen' in hijos[indice_movimientos - 1].value
+
+
+def test_filtros_agrupados_con_la_regla_de_campo_del_tema(settings: Settings) -> None:
+    viewer = cash_explorer.build_cash_explorer(settings)
+    grupo = next(h for h in _walk(viewer) if "cm-filter-group" in h._dom_classes)
+    filas = [h for h in grupo.children if "cm-filter-row" in h._dom_classes]
+    assert len(filas) == 3
+    campos = [c for fila in filas for c in fila.children if "cm-filter-field" in c._dom_classes]
+    assert len(campos) == 4
+    assert all(c.style.description_width == "110px" for c in campos)
+
+
+def test_paginacion_numerada_resalta_la_pagina_activa(settings: Settings, session: Session) -> None:
+    for dia in range(1, 13):
+        _alta(
+            session,
+            occurred_at=datetime(2026, 6, dia, 12, 0, tzinfo=UTC),
+            amount="1.00",
+            direction="incoming",
+        )
+    viewer = cash_explorer.build_cash_explorer(settings)
+    grupo = next(h for h in _walk(viewer) if "cm-join" in h._dom_classes)
+    activa = [b for b in grupo.children if "cm-join-active" in b._dom_classes]
+    assert [b.description for b in activa] == ["1"]
+    assert [b.description for b in grupo.children] == ["«", "1", "2", "»"]
+    assert grupo.children[0].disabled
+    assert not grupo.children[-1].disabled
+
+    _button(viewer, "2").click()
+    grupo = next(h for h in _walk(viewer) if "cm-join" in h._dom_classes)
+    assert [b.description for b in grupo.children if "cm-join-active" in b._dom_classes] == ["2"]
+    assert not grupo.children[0].disabled
+    assert grupo.children[-1].disabled
 
 
 # --- Cuaderno, importaciones y estructura ---

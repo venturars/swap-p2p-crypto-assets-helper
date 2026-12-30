@@ -328,10 +328,13 @@ def test_ficha_en_cuadricula_sin_origen_ni_proveedor() -> None:
     assert "&lt;b&gt;Ejemplo&lt;/b&gt;" in detail
     assert "<b>Ejemplo</b>" not in detail
 
-    bloque = re.search(r"\.cm-detail-amount \{[^}]*\}", CSS)
-    assert bloque is not None
-    assert "text-align: left" in bloque.group(0)
-    assert "font-family" in bloque.group(0)
+    fuente = re.search(r"\n\.cm-detail-amount \{[^}]*\}", CSS)
+    assert fuente is not None
+    assert "font-family" in fuente.group(0)
+    alineacion = re.search(r"\n\.cm-detail-value\.cm-detail-amount \{[^}]*\}", CSS)
+    assert alineacion is not None
+    assert "text-align: left" in alineacion.group(0)
+    assert "text-align: right" not in CSS
 
 
 def test_ficha_muestra_guion_en_campos_vacios() -> None:

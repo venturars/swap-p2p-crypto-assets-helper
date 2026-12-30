@@ -130,3 +130,15 @@ def test_seleccion_de_alternancia_y_enlace_de_direccion() -> None:
     assert "color: var(--cm-accent);" in enlace
     assert "text-decoration: underline;" in enlace
     assert "ui-monospace" in enlace
+
+
+def test_regla_del_importe_supera_css_antiguo() -> None:
+    """La alineación del importe usa dos clases: gana a una regla antigua de una sola clase."""
+    alineacion = theme.CSS.split(".cm-detail-value.cm-detail-amount {", 1)[1].split("}", 1)[0]
+    assert "text-align: left;" in alineacion
+
+    fuente = theme.CSS.split("\n.cm-detail-amount {", 1)[1].split("}", 1)[0]
+    assert "font-family" in fuente
+    assert "text-align" not in fuente
+
+    assert "text-align: right" not in theme.CSS
