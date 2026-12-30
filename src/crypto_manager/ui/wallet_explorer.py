@@ -633,7 +633,7 @@ def build_wallet_explorer(
 
     period = widgets.Dropdown(options=_PERIOD_OPTIONS, value="month", description="Periodo")
     volume_view = widgets.HTML(value="")
-    volume_pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="0 0 8px 0"))
+    volume_pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="8px 0 0 0"))
     volume_pagination_box.add_class(JOIN_CLASS)
     volume_page_view = widgets.HTML(value="")
 
@@ -716,7 +716,7 @@ def build_wallet_explorer(
     )
     filters_box.add_class(FILTER_GROUP_CLASS)
     filter_view = widgets.HTML(value="")
-    pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="0 0 8px 0"))
+    pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="8px 0 0 0"))
     pagination_box.add_class(JOIN_CLASS)
     page_view = widgets.HTML(value="")
     list_box = widgets.VBox()

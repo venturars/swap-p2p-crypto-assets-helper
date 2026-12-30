@@ -2225,3 +2225,39 @@ def test_filtros_usan_la_regla_de_campo_del_tema() -> None:
     assert "border:" in regla and "border-radius:" in regla, "borde y radio comunes"
     seleccion = _regla_css(f".{ROW_SELECTED_CLASS}")
     assert "--cm-selected-bg" in seleccion, "el resaltado de fila sale del tema"
+
+
+def test_volumen_muestra_periodos_mas_nuevos_primero(session: Session, settings: Settings) -> None:
+    """El volumen ordena los periodos de más nuevo a más antiguo."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+    _ctl(widget, widgets.Dropdown, "Periodo").value = "day"
+
+    vista = next(
+        w.value for w in _descendientes_de(_desde_seccion(widget, "Volumen")) if "<table" in w.value
+    )
+    fechas = re.findall(r"<tr[^>]*><td>(\d{4}-\d{2}-\d{2})</td>", vista)
+
+    assert fechas == sorted(fechas, reverse=True)
+    assert fechas[0] == "2026-03-04" and fechas[-1] == "2026-03-01"
+
+
+def test_paginacion_separa_de_listas_y_centra_sus_botones(
+    session: Session, settings: Settings
+) -> None:
+    """Los dos grupos de paginación llevan margen superior y centran el texto de cada botón."""
+    _datos(session)
+    session.close()
+    widget = _abrir(settings)
+
+    for seccion in ("Volumen", "Transacciones"):
+        grupo = _grupo_paginacion(widget, seccion=seccion)
+        margen = (grupo.layout.margin or "0").split()
+        assert int(margen[0].removesuffix("px")) >= 8, f"margen superior en {seccion}"
+
+    regla = _regla_css(".cm-join .cm-join-item")
+    assert "display: inline-flex;" in regla
+    assert "align-items: center;" in regla
+    assert "justify-content: center;" in regla
+    assert "text-align: center;" in regla

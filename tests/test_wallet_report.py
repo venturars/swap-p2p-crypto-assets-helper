@@ -510,11 +510,11 @@ def test_volumen_por_periodo_sin_ganancia(session: Session, settings: Settings) 
             for r in service.wallet_volume(a.id, period)  # type: ignore[arg-type]
         ]
 
-    # 2 y 4 de marzo de 2026 caen en la misma semana ISO (lunes 2).
+    # 2 y 4 de marzo de 2026 caen en la misma semana ISO (lunes 2); periodos más nuevos primero.
     assert _filas("day") == [
+        (date(2026, 3, 4), "USDC_BASE", Decimal("0"), Decimal("1"), Decimal("-1")),
         (date(2026, 3, 2), "ETH_BASE", Decimal("3"), Decimal("0"), Decimal("3")),
         (date(2026, 3, 2), "USDC_BASE", Decimal("4"), Decimal("0"), Decimal("4")),
-        (date(2026, 3, 4), "USDC_BASE", Decimal("0"), Decimal("1"), Decimal("-1")),
     ]
     assert _filas("week") == [
         (date(2026, 3, 2), "ETH_BASE", Decimal("3"), Decimal("0"), Decimal("3")),

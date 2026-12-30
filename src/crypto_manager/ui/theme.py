@@ -240,10 +240,14 @@ CSS = f"""
   box-shadow: none;
   color: var(--cm-text);
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 0.9em;
   margin: 0 0 0 -1px;
   min-width: 36px;
   padding: 4px 10px;
+  text-align: center;
 }}
 .cm-join .cm-join-item:first-child {{
   border-radius: 6px 0 0 6px;

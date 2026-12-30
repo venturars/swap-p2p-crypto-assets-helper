@@ -1300,6 +1300,8 @@ class WalletService:
                 item["entradas"] += m["amount"]
             if m["_salida"]:
                 item["salidas"] += m["amount"]
+        # Periodos más nuevos primero; dentro de cada periodo, monedas en orden alfabético.
+        ordenados = sorted(sorted(acc.items()), key=lambda entry: entry[0][0], reverse=True)
         return [
             {
                 "period_start": start,
@@ -1308,7 +1310,7 @@ class WalletService:
                 "salidas": item["salidas"],
                 "neto": item["entradas"] - item["salidas"],
             }
-            for (start, asset), item in sorted(acc.items())
+            for (start, asset), item in ordenados
         ]
 
     def _eur_rate_info(self, settings: Any) -> dict[str, Any] | None:
