@@ -110,18 +110,24 @@ def test_estilo_de_baja_y_layouts_compartidos() -> None:
         theme.button_style("inexistente")
 
 
-def test_seleccion_de_alternancia_y_enlace_de_direccion() -> None:
-    """Los botones seleccionados usan el azul claro; el enlace de dirección es texto copiable."""
+def test_listas_de_seleccion_y_enlace_de_direccion() -> None:
+    """Las listas de selección y la fila elegida comparten el tema; la dirección es copiable."""
     seleccionado = theme.button_style("selected")
     assert seleccionado.button_color == theme.PALETTE["selected_bg"] == "#cfe6ff"
     assert seleccionado.font_weight == "600"
     with pytest.raises(ValueError, match="Tipo de botón no soportado"):
         theme.button_style("inexistente-del-todo")
 
+    assert theme.SELECTION_LIST_CLASS == "cm-selection-list"
+    assert theme.ROW_SELECTED_CLASS == "cm-row-selected"
     assert theme.LABEL_LAYOUT.width == "110px"
-    assert theme.TOGGLE_ROW_LAYOUT.flex_flow == "row wrap"
-    assert theme.TOGGLE_LAYOUT.min_width == "90px"
-    assert theme.TOGGLE_LAYOUT.margin == "0 8px 8px 0"
+    assert theme.SELECTION_LIST_LAYOUT.width == "calc(100% - 110px)"
+    lista = theme.CSS.split(".cm-selection-list {", 1)[1].split("}", 1)[0]
+    assert "background: var(--cm-background);" in lista
+    assert "border: 1px solid var(--cm-border);" in lista
+    assert "border-radius: 6px;" in lista
+    assert "max-height: 180px;" in lista
+    assert "overflow-y: auto;" in lista
 
     enlace = theme.CSS.split(".cm-address-link, .cm-address-link button {", 1)[1].split("}", 1)[0]
     assert "background: transparent;" in enlace

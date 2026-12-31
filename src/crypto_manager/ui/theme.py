@@ -140,7 +140,7 @@ CSS = f"""
 .cm-detail-amount {{
   font-family: {_MONO_FAMILY};
 }}
-/* La alineación se declara con dos clases sobre el mismo elemento, como .cm-toggle.cm-toggle:
+/* La alineación se declara con dos clases sobre el mismo elemento:
    gana por especificidad a una regla antigua de una sola clase que persista en el kernel,
    con independencia del orden de las reglas. Ningún selector alinea el importe a la derecha. */
 .cm-detail-value.cm-detail-amount {{
@@ -276,15 +276,14 @@ CSS = f"""
   font-weight: 600;
   z-index: 1;
 }}
-.cm-toggle.cm-toggle {{
-  background: {PALETTE["neutral_bg"]};
+.cm-selection-list {{
+  box-sizing: border-box;
+  background: var(--cm-background);
   border: 1px solid var(--cm-border);
-  color: {PALETTE["muted"]};
-  font-weight: 600;
-}}
-.cm-toggle.cm-toggle-on {{
-  background: {PALETTE["selected_bg"]};
-  color: {PALETTE["primary_text"]};
+  border-radius: 6px;
+  padding: 4px 10px;
+  max-height: 180px;
+  overflow-y: auto;
 }}
 .cm-filter-group {{
   box-sizing: border-box;
@@ -348,9 +347,8 @@ LINK_CLASS = "cm-address-link"
 JOIN_CLASS = "cm-join"
 JOIN_ITEM_CLASS = "cm-join-item"
 JOIN_ACTIVE_CLASS = "cm-join-active"
-# Clases de los botones de alternancia: ``ToggleButton`` no admite fondo propio en su estilo.
-TOGGLE_CLASS = "cm-toggle"
-TOGGLE_ON_CLASS = "cm-toggle-on"
+# Listas de selección de redes y tokens: contenedor con desplazamiento y etiqueta alineada.
+SELECTION_LIST_CLASS = "cm-selection-list"
 # Grupos de filtros al estilo DaisyUI ``filter``: contenedor del grupo, fila alineada y campo
 # (``Dropdown`` o ``Text``) con altura, borde y radio comunes del tema.
 FILTER_GROUP_CLASS = "cm-filter-group"
@@ -373,12 +371,8 @@ ACTION_LAYOUT = widgets.Layout(
     padding="8px 0 0 0",
 )
 CELL_LAYOUT = widgets.Layout(flex="1 1 0", min_width="0")
-# Botones de alternancia de redes y tokens: ajustan en filas y dejan la etiqueta a 110 px.
-TOGGLE_LAYOUT = widgets.Layout(width="auto", min_width="90px", margin="0 8px 8px 0")
 LABEL_LAYOUT = widgets.Layout(width="110px", min_width="110px", padding="6px 0")
-TOGGLE_ROW_LAYOUT = widgets.Layout(
-    width="calc(100% - 110px)", flex_flow="row wrap", align_items="center"
-)
+SELECTION_LIST_LAYOUT = widgets.Layout(width="calc(100% - 110px)")
 
 
 def field_style() -> dict[str, str]:
@@ -467,12 +461,10 @@ __all__ = [
     "JOIN_ITEM_CLASS",
     "LABEL_LAYOUT",
     "LINK_CLASS",
-    "TOGGLE_LAYOUT",
-    "TOGGLE_CLASS",
-    "TOGGLE_ON_CLASS",
-    "TOGGLE_ROW_LAYOUT",
-    "PALETTE",
     "ROW_SELECTED_CLASS",
+    "SELECTION_LIST_CLASS",
+    "SELECTION_LIST_LAYOUT",
+    "PALETTE",
     "badge",
     "button_style",
     "empty_state",

@@ -30,10 +30,10 @@ from crypto_manager.ui.theme import (
     CONFIRM_LAYOUT,
     FIELD_LAYOUT,
     LABEL_LAYOUT,
-    TOGGLE_CLASS,
-    TOGGLE_LAYOUT,
-    TOGGLE_ON_CLASS,
-    TOGGLE_ROW_LAYOUT,
+    LINK_CLASS,
+    ROW_SELECTED_CLASS,
+    SELECTION_LIST_CLASS,
+    SELECTION_LIST_LAYOUT,
     badge,
     button_style,
     empty_state,
@@ -45,7 +45,6 @@ from crypto_manager.ui.theme import (
     table_html,
 )
 
-NEW_WALLET = "nueva"
 COPIADO_TEXTO = "Copiado ✓"
 COPY_RESET_SECONDS = 2.0
 REGISTERED_TITLE = "Carteras registradas"
@@ -54,6 +53,11 @@ PENDING_DEACTIVATION = (
     "Pulse «Confirmar baja» para dar de baja la cartera. "
     "Sus datos quedan bloqueados por el plazo legal."
 )
+_SELECT_HINT = "Los tokens se muestran solo de las redes seleccionadas."
+_SELECCIONAR = "Seleccionar"
+_QUITAR_SELECCION = "Quitar selección"
+_SELECCIONADO = "Seleccionado"
+_BUTTON_OPTION_LAYOUT = widgets.Layout(width="auto", min_width="140px")
 _ADDRESS_PATTERN = re.compile(r"0x[0-9a-fA-F]{40}")
 
 
@@ -130,16 +134,43 @@ def _contenedor(widget: widgets.Widget, centrada: bool = False) -> widgets.HBox:
     return celda
 
 
-def _wallet_rows(
-    wallets: list[dict[str, Any]], on_copy: Callable[[str], bool]
+def _selection_rows(
+    options: list[tuple[str, Any]],
+    selected: set[Any],
+    on_toggle: Callable[[Any], None],
+    empty: str,
 ) -> list[widgets.Widget]:
-    """Cabecera y una fila por cartera; la dirección abreviada es un enlace que copia.
+    """Una fila por opción, con «Seleccionar» o «Quitar selección» y la elegida resaltada."""
+    filas: list[widgets.Widget] = []
+    for etiqueta, clave in options:
+        activo = clave in selected
+        boton = widgets.Button(
+            description=_QUITAR_SELECCION if activo else _SELECCIONAR,
+            style=button_style("selected" if activo else "neutral"),
+            layout=_BUTTON_OPTION_LAYOUT,
+        )
+        boton.on_click(lambda _b, key=clave: on_toggle(key))
+        fila = widgets.HBox([_celda(_esc(etiqueta)), _contenedor(boton)], layout=_FILA_LAYOUT)
+        fila.add_class("cm-row")
+        if activo:
+            fila.add_class(ROW_SELECTED_CLASS)
+        filas.append(fila)
+    return filas or [widgets.HTML(value=empty_state(empty))]
 
-    La dirección completa solo viaja al manejador ``on_copy``; el HTML visible muestra la
-    forma abreviada. Si la copia sale bien, el enlace pasa a «Copiado ✓».
+
+def _wallet_rows(
+    wallets: list[dict[str, Any]],
+    on_copy: Callable[[str], bool],
+    selected: int | None,
+    on_select: Callable[[int], None],
+) -> list[widgets.Widget]:
+    """Cabecera y una fila por cartera; la elegida se resalta y carga en el formulario.
+
+    La dirección abreviada es un enlace que copia la completa. El control de selección
+    sigue el patrón de los exploradores: «Seleccionar» o «Seleccionado» y fila resaltada.
     """
     cabecera = widgets.HBox(
-        [_celda(_esc(c), centrada=c in _COLUMNAS_CENTRADAS) for c in _COLUMNAS],
+        [_celda(""), *[_celda(_esc(c), centrada=c in _COLUMNAS_CENTRADAS) for c in _COLUMNAS]],
         layout=_FILA_LAYOUT,
     )
     for clase in ("cm-row", "cm-row-head", "cm-table"):
@@ -148,8 +179,16 @@ def _wallet_rows(
     for wallet in wallets:
         direccion = wallet["display_address"]
         alias, redes, tokens = _celdas_de(wallet)
+        is_selected = wallet["id"] == selected
+        seleccion = widgets.Button(
+            description=_SELECCIONADO if is_selected else _SELECCIONAR,
+            tooltip="Ver y editar esta cartera",
+            style=button_style("selected" if is_selected else "neutral"),
+            layout=widgets.Layout(width="auto"),
+        )
+        seleccion.on_click(lambda _b, wid=wallet["id"]: on_select(wid))
         enlace = widgets.Button(description=_abbrev(direccion), layout=widgets.Layout(width="auto"))
-        enlace.add_class("cm-address-link")
+        enlace.add_class(LINK_CLASS)
 
         def _al_pulsar(_: Any, texto: str = direccion, boton: widgets.Button = enlace) -> None:
             if on_copy(texto):
@@ -159,6 +198,7 @@ def _wallet_rows(
         enlace.on_click(_al_pulsar)
         fila = widgets.HBox(
             [
+                _contenedor(seleccion),
                 _celda(alias),
                 _celda(redes, centrada=True),
                 _contenedor(enlace, centrada=True),
@@ -167,18 +207,22 @@ def _wallet_rows(
             layout=_FILA_LAYOUT,
         )
         fila.add_class("cm-row")
+        if is_selected:
+            fila.add_class(ROW_SELECTED_CLASS)
         filas.append(fila)
     return filas
 
 
 def _registered_children(
-    wallets: list[dict[str, Any]], on_copy: Callable[[str], bool]
+    wallets: list[dict[str, Any]],
+    on_copy: Callable[[str], bool],
+    selected: int | None,
+    on_select: Callable[[int], None],
 ) -> list[widgets.Widget]:
-    """Título «Carteras registradas», seguido de las filas o del estado vacío."""
-    titulo = widgets.HTML(value=f'<div class="cm-card-title">{_esc(REGISTERED_TITLE)}</div>')
+    """Filas de carteras, o el estado vacío cuando no hay ninguna activa."""
     if not wallets:
-        return [titulo, widgets.HTML(value=render_wallet_table([]))]
-    return [titulo, *_wallet_rows(wallets, on_copy)]
+        return [widgets.HTML(value=render_wallet_table([]))]
+    return _wallet_rows(wallets, on_copy, selected, on_select)
 
 
 def render_result(message: str, ok: bool) -> str:
@@ -194,11 +238,6 @@ def render_error(exc: Exception) -> str:
     """
     message = _abbreviate_addresses(error_message(exc))
     return render_result(f"Error: {message}", ok=False)
-
-
-def _wallet_option_label(wallet: dict[str, Any]) -> str:
-    networks = ", ".join(n["name"] for n in wallet["networks"]) or "sin redes"
-    return f"{wallet['alias']} · {networks} · {_abbrev(wallet['display_address'])}"
 
 
 def _schedule_copy_reset(boton: widgets.Button, original: str) -> threading.Timer:
@@ -217,19 +256,6 @@ def _schedule_copy_reset(boton: widgets.Button, original: str) -> threading.Time
     return temporizador
 
 
-def _marcar_alternancia(boton: widgets.ToggleButton, activo: bool) -> None:
-    """Resalta en azul claro un botón de alternancia activo; el inactivo vuelve al neutro."""
-    if activo:
-        boton.add_class(TOGGLE_ON_CLASS)
-    else:
-        boton.remove_class(TOGGLE_ON_CLASS)
-
-
-def _restilar_alternancia(change: dict[str, Any]) -> None:
-    """Aplica el resaltado según el valor nuevo del botón que cambió."""
-    _marcar_alternancia(change["owner"], bool(change["new"]))
-
-
 def _token_options(catalog: dict[str, Any], chain_ids: tuple[int, ...]) -> list[tuple[str, str]]:
     """Opciones de token limitadas a las redes elegidas."""
     return [
@@ -243,7 +269,7 @@ def _token_options(catalog: dict[str, Any], chain_ids: tuple[int, ...]) -> list[
 
 
 def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
-    """Construye el cuaderno de registro: selector, formulario, tabla y acciones."""
+    """Construye el cuaderno de registro: tabla, formulario y acciones."""
     settings = settings or get_settings()
     engine = ensure_schema(settings.database_url)
 
@@ -252,19 +278,11 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
         catalog = service.list_catalog()
         wallets = service.list_wallets()
 
-    loading = {"active": False}
     wallet_list: dict[str, Any] = {"items": wallets}
+    state: dict[str, Any] = {"selected": wallets[0]["id"] if wallets else None}
+    selected_networks: set[int] = set()
+    selected_tokens: set[str] = set()
 
-    def _selector_options(items: list[dict[str, Any]]) -> list[tuple[str, Any]]:
-        return [("Nueva cartera", NEW_WALLET)] + [(_wallet_option_label(w), w["id"]) for w in items]
-
-    selector = widgets.Dropdown(
-        options=_selector_options(wallets),
-        value=wallets[0]["id"] if wallets else NEW_WALLET,
-        description="Cartera",
-        style=field_style(),
-        layout=FIELD_LAYOUT,
-    )
     alias = widgets.Text(
         description="Alias",
         placeholder="Nombre de la cartera",
@@ -275,33 +293,17 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
         description="Dirección", placeholder="0x…", style=field_style(), layout=FIELD_LAYOUT
     )
     address.add_class("cm-mono")
-    network_buttons: dict[int, widgets.ToggleButton] = {}
-    for red in catalog["networks"]:
-        boton = widgets.ToggleButton(
-            description=red["name"],
-            value=False,
-            layout=TOGGLE_LAYOUT,
-        )
-        boton.add_class(TOGGLE_CLASS)
-        boton.observe(_restilar_alternancia, names="value")
-        boton.observe(
-            lambda change, cid=red["chain_id"]: _al_cambiar_red(change, cid), names="value"
-        )
-        network_buttons[red["chain_id"]] = boton
-    tokens_box = widgets.HBox([], layout=TOGGLE_ROW_LAYOUT)
-    token_buttons: dict[str, widgets.ToggleButton] = {}
-    todas_las_redes = tuple(n["chain_id"] for n in catalog["networks"])
-    for etiqueta, clave in _token_options(catalog, todas_las_redes):
-        boton = widgets.ToggleButton(
-            description=etiqueta,
-            value=False,
-            layout=TOGGLE_LAYOUT,
-        )
-        boton.add_class(TOGGLE_CLASS)
-        boton.observe(_restilar_alternancia, names="value")
-        token_buttons[clave] = boton
+    network_options = [(n["name"], n["chain_id"]) for n in catalog["networks"]]
+    networks_box = widgets.VBox([], layout=SELECTION_LIST_LAYOUT)
+    networks_box.add_class(SELECTION_LIST_CLASS)
+    tokens_box = widgets.VBox([], layout=SELECTION_LIST_LAYOUT)
+    tokens_box.add_class(SELECTION_LIST_CLASS)
+    hint = widgets.HTML(value=f'<div class="cm-empty">{_esc(_SELECT_HINT)}</div>')
     save_button = widgets.Button(
-        description="Guardar", style=button_style("primary"), layout=BUTTON_LAYOUT
+        description="Guardar", icon="save", style=button_style("primary"), layout=BUTTON_LAYOUT
+    )
+    new_button = widgets.Button(
+        description="Nueva cartera", style=button_style("neutral"), layout=BUTTON_LAYOUT
     )
     deactivate_button = widgets.Button(
         description="Dar de baja", style=button_style("deactivate"), layout=BUTTON_LAYOUT
@@ -310,98 +312,115 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
     confirm_button = widgets.Button(
         description="Confirmar baja", style=button_style("danger"), layout=CONFIRM_LAYOUT
     )
-    copy_button = widgets.Button(
-        description="Copiar dirección", style=button_style("neutral"), layout=BUTTON_LAYOUT
-    )
     out = widgets.HTML(value="")
 
     def _current_wallet() -> dict[str, Any] | None:
-        for wallet in wallet_list["items"]:
-            if wallet["id"] == selector.value:
-                return wallet
-        return None
+        return next((w for w in wallet_list["items"] if w["id"] == state["selected"]), None)
 
     def _selected_networks() -> tuple[int, ...]:
-        return tuple(chain for chain, boton in network_buttons.items() if boton.value)
+        return tuple(chain for _, chain in network_options if chain in selected_networks)
 
-    def _refresh_tokens(followed: set[str] | None = None) -> None:
-        """Muestra solo los tokens de las redes activas; los demás quedan sin marcar.
-
-        Sin ``followed`` conserva los tokens activos que siguen visibles; con él marca
-        exactamente esas claves (carga de una cartera).
-        """
-        visibles = [clave for _, clave in _token_options(catalog, _selected_networks())]
-        for clave, boton in token_buttons.items():
-            if clave not in visibles:
-                boton.value = False
-        if followed is not None:
-            for clave in visibles:
-                token_buttons[clave].value = clave in followed
-        tokens_box.children = [token_buttons[clave] for clave in visibles]
-
-    def _al_cambiar_red(change: dict[str, Any], _chain_id: int) -> None:
-        if change["name"] == "value" and not loading["active"]:
-            _refresh_tokens()
-
-    def _fill_form(wallet: dict[str, Any] | None) -> None:
-        """Carga el formulario con una cartera o lo deja vacío para una alta."""
-        loading["active"] = True
-        try:
-            confirm_button.layout.display = "none"
-            if wallet is None:
-                alias.value = ""
-                address.value = ""
-                address.disabled = False
-                for boton in network_buttons.values():
-                    boton.value = False
-                _refresh_tokens(set())
-                deactivate_button.disabled = True
-            else:
-                alias.value = wallet["alias"]
-                address.value = wallet["display_address"]
-                address.disabled = True
-                cargadas = {n["chain_id"] for n in wallet["networks"]}
-                for chain, boton in network_buttons.items():
-                    boton.value = chain in cargadas
-                deactivate_button.disabled = False
-                _refresh_tokens(
-                    {_token_key(t["chain_id"], t["contract_address"]) for t in wallet["tokens"]}
-                )
-        finally:
-            loading["active"] = False
+    def _visible_tokens() -> list[tuple[str, str]]:
+        return _token_options(catalog, _selected_networks())
 
     def _selected_tokens() -> list[WalletToken]:
         result = []
-        for clave, boton in token_buttons.items():
-            if boton.value and boton in tokens_box.children:
+        for _, clave in _visible_tokens():
+            if clave in selected_tokens:
                 chain_text, contract = clave.split(":", 1)
                 result.append(WalletToken(chain_id=int(chain_text), contract_address=contract))
         return result
 
-    def _reload(selected: Any) -> None:
+    def _render_networks() -> None:
+        networks_box.children = _selection_rows(
+            network_options, selected_networks, _toggle_network, "No hay redes en el catálogo."
+        )
+
+    def _render_tokens() -> None:
+        tokens_box.children = _selection_rows(
+            _visible_tokens(), selected_tokens, _toggle_token, "Seleccione primero una red."
+        )
+
+    def _toggle_network(chain_id: int) -> None:
+        if chain_id in selected_networks:
+            selected_networks.remove(chain_id)
+        else:
+            selected_networks.add(chain_id)
+        # Al quitar una red, sus tokens dejan de estar seleccionados.
+        visibles = {clave for _, clave in _visible_tokens()}
+        selected_tokens.intersection_update(visibles)
+        _render_networks()
+        _render_tokens()
+
+    def _toggle_token(clave: str) -> None:
+        if clave in selected_tokens:
+            selected_tokens.remove(clave)
+        else:
+            selected_tokens.add(clave)
+        _render_tokens()
+
+    def _form_title(wallet: dict[str, Any] | None) -> str:
+        texto = "Nueva cartera" if wallet is None else f"Editar «{wallet['alias']}»"
+        return f'<div class="cm-card-title">{_esc(texto)}</div>'
+
+    def _fill_form(wallet: dict[str, Any] | None) -> None:
+        """Carga el formulario con una cartera o lo deja vacío para una alta."""
+        confirm_button.layout.display = "none"
+        form_title.value = _form_title(wallet)
+        if wallet is None:
+            alias.value = ""
+            address.value = ""
+            address.disabled = False
+            selected_networks.clear()
+            selected_tokens.clear()
+            deactivate_button.disabled = True
+        else:
+            alias.value = wallet["alias"]
+            address.value = wallet["display_address"]
+            address.disabled = True
+            selected_networks.clear()
+            selected_networks.update(n["chain_id"] for n in wallet["networks"])
+            selected_tokens.clear()
+            selected_tokens.update(
+                _token_key(t["chain_id"], t["contract_address"]) for t in wallet["tokens"]
+            )
+            deactivate_button.disabled = False
+        _render_networks()
+        _render_tokens()
+
+    def _refresh_table() -> None:
+        table.children = _registered_children(
+            wallet_list["items"], _copy_row, state["selected"], _select_wallet
+        )
+
+    def _select_wallet(wallet_id: int) -> None:
+        """Marca la fila pulsada, la resalta y carga la cartera en el formulario."""
+        state["selected"] = wallet_id
+        out.value = ""
+        _refresh_table()
+        _fill_form(_current_wallet())
+
+    def _new_wallet(_: Any) -> None:
+        """Deja el formulario listo para dar de alta otra cartera."""
+        state["selected"] = None
+        out.value = ""
+        _refresh_table()
+        _fill_form(None)
+
+    def _reload(selected: int | None) -> None:
         """Vuelve a leer las carteras activas y deja seleccionada la indicada."""
         with Session(engine) as session:
             items = WalletRegistryService(session).list_wallets()
         wallet_list["items"] = items
-        loading["active"] = True
-        try:
-            selector.options = _selector_options(items)
-            selector.value = selected
-        finally:
-            loading["active"] = False
-        table.children = _registered_children(items, _copy_row)
+        state["selected"] = selected
+        _refresh_table()
         _fill_form(_current_wallet())
-
-    def _on_selector(change: dict[str, Any]) -> None:
-        if change["name"] == "value" and not loading["active"]:
-            out.value = ""
-            _fill_form(_current_wallet())
 
     def _on_save(_: Any) -> None:
         try:
             with Session(engine) as session:
                 service = WalletRegistryService(session)
-                if selector.value == NEW_WALLET:
+                if state["selected"] is None:
                     data = WalletCreate(
                         alias=alias.value,
                         address=address.value,
@@ -411,7 +430,7 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
                     created = service.register_wallet(data, reason="alta desde el cuaderno")
                     session.commit()
                     message = f"Cartera «{created['alias']}» dada de alta."
-                    selected: Any = created["id"]
+                    selected: int | None = created["id"]
                 else:
                     data_edit = WalletEdit(
                         alias=alias.value,
@@ -419,7 +438,7 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
                         tokens=_selected_tokens(),
                     )
                     edited = service.edit_wallet(
-                        selector.value, data_edit, reason="edición desde el cuaderno"
+                        state["selected"], data_edit, reason="edición desde el cuaderno"
                     )
                     session.commit()
                     message = f"Cartera «{edited['alias']}» actualizada."
@@ -435,7 +454,9 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
         out.value = status_banner(PENDING_DEACTIVATION, "warning")
 
     def _on_confirm(_: Any) -> None:
-        wallet_id = selector.value
+        wallet_id = state["selected"]
+        if wallet_id is None:
+            return
         confirm_button.layout.display = "none"
         try:
             with Session(engine) as session:
@@ -447,7 +468,7 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
             out.value = render_error(exc)
             return
         out.value = render_result("Cartera dada de baja.", ok=True)
-        _reload(NEW_WALLET)
+        _reload(None)
 
     def _on_copy(_: Any) -> None:
         texto = address.value.strip()
@@ -469,22 +490,24 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
         out.value = status_banner("Dirección copiada.", "ok")
         return True
 
-    table = widgets.VBox(_registered_children(wallets, _copy_row), layout={"width": "100%"})
+    table = widgets.VBox(
+        _registered_children(wallets, _copy_row, state["selected"], _select_wallet),
+        layout={"width": "100%"},
+    )
     table.add_class("cm-card")
 
-    selector.observe(_on_selector, names="value")
     save_button.on_click(_on_save)
+    new_button.on_click(_new_wallet)
     deactivate_button.on_click(_on_deactivate)
     confirm_button.on_click(_on_confirm)
+    copy_button = widgets.Button(
+        description="Copiar dirección", style=button_style("neutral"), layout=BUTTON_LAYOUT
+    )
     copy_button.on_click(_on_copy)
-    _fill_form(_current_wallet())
 
-    form_title = widgets.HTML(value=f'<div class="cm-card-title">{_esc(FORM_TITLE)}</div>')
+    form_title = widgets.HTML(value="")
     networks_row = widgets.HBox(
-        [
-            widgets.HTML(value=_esc("Redes"), layout=LABEL_LAYOUT),
-            widgets.HBox(list(network_buttons.values()), layout=TOGGLE_ROW_LAYOUT),
-        ],
+        [widgets.HTML(value=_esc("Redes"), layout=LABEL_LAYOUT), networks_box],
         layout=_FILA_LAYOUT,
     )
     tokens_row = widgets.HBox(
@@ -492,21 +515,24 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
         layout=_FILA_LAYOUT,
     )
     copy_row = widgets.HBox([copy_button], layout=ACTION_LAYOUT)
-    actions = widgets.HBox([save_button, deactivate_button, confirm_button], layout=ACTION_LAYOUT)
+    actions = widgets.HBox(
+        [save_button, new_button, deactivate_button, confirm_button], layout=ACTION_LAYOUT
+    )
     form = widgets.VBox(
         [
             form_title,
-            selector,
             alias,
             address,
             networks_row,
             tokens_row,
+            hint,
             copy_row,
             actions,
         ],
         layout={"padding": "0", "width": "100%"},
     )
     form.add_class("cm-card")
+    _fill_form(_current_wallet())
 
     return widgets.VBox(
         [
@@ -517,7 +543,9 @@ def build_wallet_registry(settings: Settings | None = None) -> widgets.VBox:
                     "Alta, edición y baja de carteras propias. Solo lee y escribe la base local.",
                 )
             ),
+            widgets.HTML(value=f"<h4>{_esc(REGISTERED_TITLE)}</h4>"),
             table,
+            widgets.HTML(value=f"<h4>{_esc(FORM_TITLE)}</h4>"),
             form,
             out,
         ],
