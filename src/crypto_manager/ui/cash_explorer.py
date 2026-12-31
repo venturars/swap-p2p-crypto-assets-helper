@@ -9,7 +9,7 @@ descripciones.
 from __future__ import annotations
 
 import html
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -32,17 +32,29 @@ from crypto_manager.operations.schemas import (
 from crypto_manager.operations.service import CashService
 from crypto_manager.ui.errors import error_message
 from crypto_manager.ui.theme import (
+    CELL_LAYOUT,
+    FILTER_FIELD_CLASS,
+    FILTER_GROUP_CLASS,
+    FILTER_ROW_CLASS,
+    JOIN_ACTIVE_CLASS,
     JOIN_CLASS,
     JOIN_ITEM_CLASS,
+    ROW_SELECTED_CLASS,
     button_style,
     empty_state,
+    field_style,
     header,
+    section_card,
     status_banner,
     style_tag,
     table_html,
 )
 
 PAGE_SIZE = 10
+# Números de página visibles a la vez en la paginación; el resto se alcanza con «« y »».
+_PAGE_WINDOW = 5
+# Campos de filtro: ancho común para que las filas alineen; la etiqueta fija ``field_style()``.
+_FILTER_FIELD_LAYOUT = widgets.Layout(width="300px")
 _DISPLAY_ZONE = ZoneInfo(DISPLAY_TZ)
 _DEFAULT_REASON = "Corrección de movimiento de efectivo"
 _DIRECTION_FILTER = [("Todos", None), ("Entradas", "incoming"), ("Salidas", "outgoing")]
@@ -121,42 +133,88 @@ def _parse_amount(text: str) -> Decimal | None:
 
 
 def render_cash_balance(balance: Decimal) -> str:
-    """Saldo de efectivo en EUR, con signo menos si es negativo."""
+    """Saldo de efectivo en EUR, con signo menos si es negativo, en una tarjeta."""
     return (
-        f'<p class="cm-balance"><strong>Saldo de efectivo EUR:</strong> {_esc(_num(balance))}</p>'
+        '<div class="cm-card"><p class="cm-balance">'
+        f"<strong>Saldo de efectivo EUR:</strong> {_esc(_num(balance))}</p></div>"
     )
 
 
 def render_cash_summary(summary: dict[str, Any]) -> str:
-    """Totales de los movimientos filtrados; muestra también un recuento de 0."""
+    """Totales de los movimientos filtrados en una tarjeta; muestra también un recuento de 0."""
     figures = [
         _num(summary["incoming"]),
         _num(summary["outgoing"]),
         _num(summary["net"]),
         summary["count"],
     ]
-    return f"<h4>Resumen</h4>{table_html(_SUMMARY_HEADERS, [_row(figures)])}"
+    return section_card("Resumen", table_html(_SUMMARY_HEADERS, [_row(figures)]))
 
 
-def render_movements(rows: list[dict[str, Any]]) -> str:
-    """Una página de movimientos de efectivo, como máximo ``PAGE_SIZE`` filas."""
+def _cell_html(valor_html: str) -> widgets.HTML:
+    """Celda de texto ya escapado; mismo reparto de ancho que las celdas con botón."""
+    return widgets.HTML(value=f'<div class="cm-cell">{valor_html}</div>', layout=CELL_LAYOUT)
+
+
+def _cell_widget(widget: widgets.Widget) -> widgets.HBox:
+    """Celda que envuelve un widget interactivo con el mismo reparto de ancho que el texto."""
+    celda = widgets.HBox([widget], layout=CELL_LAYOUT)
+    celda.add_class("cm-cell")
+    return celda
+
+
+def _movement_cells(row: dict[str, Any]) -> list[str]:
+    """Celdas de un movimiento ya escapadas: los mismos valores que mostraba la lista anterior."""
+    return [
+        _esc(_local_day(row["occurred_at"])),
+        _esc(_sentido(row["direction"])),
+        _esc(_num(row["amount_eur"])),
+        _esc(row["counterparty_reference"] or "—"),
+        _esc(row["description"] or "—"),
+    ]
+
+
+def _movement_widgets(
+    rows: list[dict[str, Any]],
+    selected: int | None,
+    on_select: Callable[[int], None],
+) -> list[widgets.Widget]:
+    """Cabecera y una fila con widget por movimiento; la elegida lleva el resaltado del tema.
+
+    Cada fila trae su botón «Seleccionar» («Seleccionado» si es la elegida): al pulsarlo la fila
+    se marca con la clase de selección del tema y se refresca la ficha. Seleccionar no copia ni
+    abre nada. Sin filas solo queda el estado vacío.
+    """
     if not rows:
-        return empty_state("No hay movimientos de efectivo que cumplan los criterios.")
-    return table_html(
-        _LIST_HEADERS,
-        [
-            _row(
-                [
-                    _local_day(row["occurred_at"]),
-                    _sentido(row["direction"]),
-                    _num(row["amount_eur"]),
-                    row["counterparty_reference"] or "—",
-                    row["description"] or "—",
-                ]
-            )
-            for row in rows[:PAGE_SIZE]
-        ],
-    )
+        vacio = empty_state("No hay movimientos de efectivo que cumplan los criterios.")
+        return [widgets.HTML(value=vacio)]
+    fila_layout = widgets.Layout(width="100%", align_items="center")
+    # La primera celda de la cabecera queda vacía: ahí va el botón de selección de cada fila.
+    head_cells = [_cell_html(""), *[_cell_html(_esc(h)) for h in _LIST_HEADERS]]
+    head = widgets.HBox(head_cells, layout=fila_layout)
+    head.add_class("cm-row")
+    head.add_class("cm-row-head")
+    head.add_class("cm-list-head")
+    children: list[widgets.Widget] = [head]
+    for row in rows[:PAGE_SIZE]:
+        mov_id = row["id"]
+        is_selected = mov_id == selected
+        seleccion = widgets.Button(
+            description="Seleccionado" if is_selected else "Seleccionar",
+            tooltip="Ver el detalle de este movimiento",
+            style=button_style("selected" if is_selected else "neutral"),
+            layout=widgets.Layout(width="auto"),
+        )
+        seleccion.on_click(lambda _b, mid=mov_id: on_select(mid))
+        fila = widgets.HBox(
+            [_cell_widget(seleccion), *[_cell_html(c) for c in _movement_cells(row)]],
+            layout=fila_layout,
+        )
+        fila.add_class("cm-row")
+        if is_selected:
+            fila.add_class(ROW_SELECTED_CLASS)
+        children.append(fila)
+    return children
 
 
 def render_movement_detail(row: dict[str, Any]) -> str:
@@ -196,15 +254,18 @@ def render_error(exc: Exception, action: str = "completar la operación") -> str
     return status_banner(f"No se pudo {action}. Revisa los datos y vuelve a intentarlo.", "error")
 
 
-def _tx_label(row: dict[str, Any]) -> str:
-    return (
-        f"{_local_day(row['occurred_at'])} · {_sentido(row['direction'])} · "
-        f"{_num(row['amount_eur'])} EUR · {row['counterparty_reference'] or 'sin referencia'}"
-    )
+def _filter_row(*controls: widgets.Widget, campos: bool = True) -> widgets.HBox:
+    """Fila de filtros alineada; con ``campos`` marca cada control con la clase de campo del tema."""
+    if campos:
+        for control in controls:
+            control.add_class(FILTER_FIELD_CLASS)
+    fila = widgets.HBox(list(controls))
+    fila.add_class(FILTER_ROW_CLASS)
+    return fila
 
 
 def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
-    """Construye el explorador de efectivo: saldo, resumen, lista, alta, corrección y ficha.
+    """Construye el explorador de efectivo: resumen, movimientos, ficha y alta o corrección.
 
     Cada acción abre su propia sesión y delega en ``CashService``. Un error se muestra saneado
     y no deja cifras ni listas parciales.
@@ -219,44 +280,69 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
             session.commit()
 
     balance_view = widgets.HTML(value="")
-    direction_filter = widgets.Dropdown(options=_DIRECTION_FILTER, description="Sentido")
-    text_filter = widgets.Text(description="Texto", placeholder="Referencia o descripción")
-    date_from_text = widgets.Text(description="Desde", placeholder="AAAA-MM-DD")
-    date_to_text = widgets.Text(description="Hasta", placeholder="AAAA-MM-DD")
+    summary_view = widgets.HTML(value="")
+
+    # Filtros con la regla de campo del tema: altura, borde y radio comunes, etiqueta uniforme.
+    direction_filter = widgets.Dropdown(
+        options=_DIRECTION_FILTER,
+        description="Sentido",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    text_filter = widgets.Text(
+        description="Texto",
+        placeholder="Referencia o descripción",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    date_from_text = widgets.Text(
+        description="Desde",
+        placeholder="AAAA-MM-DD",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    date_to_text = widgets.Text(
+        description="Hasta",
+        placeholder="AAAA-MM-DD",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
     btn_apply = widgets.Button(
         description="Aplicar filtros", icon="filter", style=button_style("primary")
     )
     btn_clear = widgets.Button(description="Limpiar", style=button_style("neutral"))
+    filters_box = widgets.VBox(
+        [
+            _filter_row(direction_filter, text_filter),
+            _filter_row(date_from_text, date_to_text),
+            _filter_row(btn_apply, btn_clear, campos=False),
+        ]
+    )
+    filters_box.add_class(FILTER_GROUP_CLASS)
     filter_view = widgets.HTML(value="")
-    summary_view = widgets.HTML(value="")
-    list_view = widgets.HTML(value="")
-    btn_prev = widgets.Button(
-        description="«", tooltip="Anterior", layout=widgets.Layout(width="auto")
-    )
-    btn_next = widgets.Button(
-        description="»", tooltip="Siguiente", layout=widgets.Layout(width="auto")
-    )
-    page_label = widgets.HTML(value="")
-    pagination_box = widgets.HBox([btn_prev, page_label, btn_next])
+    list_box = widgets.VBox()
+    pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="8px 0 0 0"))
     pagination_box.add_class(JOIN_CLASS)
-    btn_prev.add_class(JOIN_ITEM_CLASS)
-    btn_next.add_class(JOIN_ITEM_CLASS)
+    page_view = widgets.HTML(value="")
 
-    tx_select = widgets.Dropdown(options=[], description="Movimiento")
     btn_edit = widgets.Button(
         description="Corregir seleccionado", icon="edit", style=button_style("neutral")
     )
     detail_view = widgets.HTML(value="")
 
     form_title = widgets.HTML(value="<h4>Nuevo movimiento</h4>")
-    form_date = widgets.Text(description="Fecha", placeholder="AAAA-MM-DD")
-    form_amount = widgets.Text(description="Importe EUR", placeholder="0.00")
+    form_date = widgets.Text(description="Fecha", placeholder="AAAA-MM-DD", style=field_style())
+    form_amount = widgets.Text(description="Importe EUR", placeholder="0.00", style=field_style())
     form_direction = widgets.Dropdown(
-        options=_DIRECTION_FORM, value="incoming", description="Sentido"
+        options=_DIRECTION_FORM, value="incoming", description="Sentido", style=field_style()
     )
-    form_counterparty = widgets.Text(description="Referencia", placeholder="Referencia libre")
-    form_description = widgets.Textarea(description="Descripción", rows=4)
-    form_reason = widgets.Text(description="Motivo", placeholder="Opcional, solo en corrección")
+    form_counterparty = widgets.Text(
+        description="Referencia", placeholder="Referencia libre", style=field_style()
+    )
+    form_description = widgets.Textarea(description="Descripción", rows=4, style=field_style())
+    form_reason = widgets.Text(
+        description="Motivo", placeholder="Opcional, solo en corrección", style=field_style()
+    )
     btn_today = widgets.Button(description="Hoy", layout=widgets.Layout(width="60px"))
     btn_save = widgets.Button(
         description="Guardar movimiento", icon="save", style=button_style("primary")
@@ -264,7 +350,7 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
     btn_new = widgets.Button(description="Nuevo", style=button_style("neutral"))
     form_view = widgets.HTML(value="")
 
-    state: dict[str, Any] = {"rows": [], "page": 0, "editing": None}
+    state: dict[str, Any] = {"rows": [], "page": 0, "editing": None, "selected": None}
 
     def _show_detail(mov_id: int | None) -> None:
         """Carga la ficha del movimiento seleccionado, con su fecha de alta desde la auditoría."""
@@ -279,35 +365,78 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
             return
         detail_view.value = render_movement_detail(row)
 
+    def _pagination_buttons(pages: int) -> list[widgets.Widget]:
+        """Grupo «« números »» con la página actual resaltada y los extremos deshabilitados."""
+        current = state["page"]
+        first = max(0, min(current - _PAGE_WINDOW // 2, pages - _PAGE_WINDOW))
+        last = min(pages, first + _PAGE_WINDOW)
+        prev_button = widgets.Button(
+            description="«",
+            tooltip="Anterior",
+            disabled=current == 0,
+            layout=widgets.Layout(width="auto"),
+        )
+        next_button = widgets.Button(
+            description="»",
+            tooltip="Siguiente",
+            disabled=current >= pages - 1,
+            layout=widgets.Layout(width="auto"),
+        )
+        prev_button.on_click(lambda _b: _go_to_page(current - 1))
+        next_button.on_click(lambda _b: _go_to_page(current + 1))
+        buttons: list[widgets.Widget] = [prev_button]
+        for index in range(first, last):
+            numero = widgets.Button(
+                description=str(index + 1),
+                tooltip=f"Página {index + 1}",
+                layout=widgets.Layout(width="auto"),
+            )
+            if index == current:
+                numero.add_class(JOIN_ACTIVE_CLASS)
+            numero.on_click(lambda _b, destino=index: _go_to_page(destino))
+            buttons.append(numero)
+        buttons.append(next_button)
+        for boton in buttons:
+            boton.add_class(JOIN_ITEM_CLASS)
+        return buttons
+
     def _render_page() -> None:
+        """Pinta la página visible con la fila elegida resaltada, su paginación y su ficha."""
         rows = state["rows"]
         pages = max(1, -(-len(rows) // PAGE_SIZE))
         state["page"] = min(max(state["page"], 0), pages - 1)
         start = state["page"] * PAGE_SIZE
         current = rows[start : start + PAGE_SIZE]
-        list_view.value = render_movements(current)
-        page_label.value = (
-            f"Página {state['page'] + 1} de {pages} · {len(rows)} movimientos" if rows else ""
+        if state["selected"] not in [r["id"] for r in current]:
+            # Sin la fila elegida en la página manda la primera; sin filas no hay selección.
+            state["selected"] = current[0]["id"] if current else None
+        list_box.children = _movement_widgets(current, state["selected"], _select_movement)
+        page_view.value = (
+            f"<p>Página {state['page'] + 1} de {pages} · {len(rows)} movimientos</p>"
+            if rows
+            else ""
         )
-        btn_prev.disabled = state["page"] == 0
-        btn_next.disabled = state["page"] >= pages - 1
-        tx_select.options = [(_tx_label(r), r["id"]) for r in current]
-        tx_select.value = current[0]["id"] if current else None
-        _show_detail(tx_select.value)
+        pagination_box.children = _pagination_buttons(pages) if rows else []
+        _show_detail(state["selected"])
+
+    def _select_movement(mov_id: int) -> None:
+        """Marca la fila pulsada, la resalta y refresca su ficha; no copia ni abre nada."""
+        state["selected"] = mov_id
+        _render_page()
 
     def _clear_results() -> None:
         """Vacía resumen, lista, paginación y ficha: no quedan cifras ni filas anteriores."""
         state["rows"] = []
         state["page"] = 0
+        state["selected"] = None
         summary_view.value = ""
-        list_view.value = ""
-        page_label.value = ""
-        tx_select.options = []
-        tx_select.value = None
+        list_box.children = []
+        page_view.value = ""
+        pagination_box.children = []
         _show_detail(None)
 
-    def _go_to_page(delta: int) -> None:
-        state["page"] += delta
+    def _go_to_page(page: int) -> None:
+        state["page"] = page
         _render_page()
 
     def _apply_filters() -> None:
@@ -389,7 +518,7 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
         _refresh_all()
 
     def _on_edit(_button: widgets.Button) -> None:
-        mov_id = tx_select.value
+        mov_id = state["selected"]
         if mov_id is None:
             form_view.value = status_banner("Seleccione un movimiento para corregir.", "warning")
             return
@@ -427,15 +556,10 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
 
     btn_apply.on_click(lambda _b: _apply_filters())
     btn_clear.on_click(_on_clear)
-    btn_prev.on_click(lambda _b: _go_to_page(-1))
-    btn_next.on_click(lambda _b: _go_to_page(1))
     btn_edit.on_click(_on_edit)
     btn_save.on_click(_on_save)
     btn_new.on_click(_on_new)
     btn_today.on_click(_on_today)
-    tx_select.observe(
-        lambda c: _show_detail(c["new"]) if c["name"] == "value" else None, names="value"
-    )
 
     _refresh_all()
     return widgets.VBox(
@@ -443,15 +567,15 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
             style_tag(),
             widgets.HTML(value=header("Explorador de efectivo", "EUR · registro manual · local")),
             balance_view,
-            widgets.HTML(value="<h4>Movimientos</h4>"),
             summary_view,
-            widgets.HBox([direction_filter, text_filter]),
-            widgets.HBox([date_from_text, date_to_text, btn_apply, btn_clear]),
+            widgets.HTML(value="<h4>Movimientos</h4>"),
+            filters_box,
             filter_view,
-            list_view,
+            list_box,
             pagination_box,
+            page_view,
             widgets.HTML(value="<h4>Detalle del movimiento</h4>"),
-            widgets.HBox([tx_select, btn_edit]),
+            btn_edit,
             detail_view,
             widgets.HTML(value="<h4>Alta y corrección</h4>"),
             form_title,

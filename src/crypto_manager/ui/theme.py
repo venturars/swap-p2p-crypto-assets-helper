@@ -138,8 +138,13 @@ CSS = f"""
   overflow-wrap: anywhere;
 }}
 .cm-detail-amount {{
-  text-align: left;
   font-family: {_MONO_FAMILY};
+}}
+/* La alineación se declara con dos clases sobre el mismo elemento, como .cm-toggle.cm-toggle:
+   gana por especificidad a una regla antigua de una sola clase que persista en el kernel,
+   con independencia del orden de las reglas. Ningún selector alinea el importe a la derecha. */
+.cm-detail-value.cm-detail-amount {{
+  text-align: left;
 }}
 .cm-table {{
   border-collapse: collapse;
