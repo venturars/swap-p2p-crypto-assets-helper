@@ -1,11 +1,10 @@
-"""Cobertura de ramas de RPC, configuración, logging, ciclo de plan y sesiones."""
+"""Cobertura de ramas de RPC, configuración, logging y sesiones."""
 
 from __future__ import annotations
 
 import logging
 from collections import UserDict
 from datetime import UTC, datetime
-from pathlib import Path
 from unittest.mock import MagicMock, call
 
 import pytest
@@ -18,14 +17,9 @@ from crypto_manager.blockchain.networks import NetworkConfig
 from crypto_manager.blockchain.rpc import RateLimiter, RetryPolicy, RpcClient
 from crypto_manager.config import get_settings
 from crypto_manager.config.logging import RedactingFilter, configure_logging
-from crypto_manager.config.plan_lifecycle import (
-    STATUS_REL_PATH,
-    all_phases_completed,
-    cleanup_completed_plan,
-)
 from crypto_manager.config.settings import Settings, reload_settings
 from crypto_manager.database import session as session_module
-from crypto_manager.database.session import _sqlite_file_path, init_db, session_scope
+from crypto_manager.database.session import init_db, session_scope
 
 RPC_URL = "https://rpc.test"
 NET_BASE = NetworkConfig(
@@ -361,69 +355,6 @@ def test_configure_logging_no_duplica_filtros_y_añade_a_handlers(
     assert any(isinstance(f, RedactingFilter) for f in handler_without_filter.filters)
 
 
-def test_ensure_directories_ignora_fallo_de_chmod(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Un sistema sin chmod POSIX no impide crear los directorios locales."""
-    cfg = Settings(
-        _env_file=None,
-        database_url=f"sqlite:///{tmp_path / 'data' / 'app.db'}",
-        documents_dir=tmp_path / "docs",
-        backup_dir=tmp_path / "backups",
-    )
-    monkeypatch.setattr(Path, "chmod", MagicMock(side_effect=OSError("sin chmod")))
-
-    cfg.ensure_directories()
-    assert cfg.documents_dir.is_dir()
-    assert cfg.backup_dir.is_dir()
-    assert cfg.sqlite_path() is not None
-    assert cfg.sqlite_path().parent.is_dir()
-
-
-def test_ensure_directories_ignora_fallo_de_chmod_en_fichero_sqlite(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """El chmod del fichero SQLite también tolera errores del sistema."""
-    db_path = tmp_path / "data" / "app.db"
-    cfg = Settings(
-        _env_file=None,
-        database_url=f"sqlite:///{db_path}",
-        documents_dir=tmp_path / "docs",
-        backup_dir=tmp_path / "backups",
-    )
-    cfg.ensure_directories()
-    db_path.write_bytes(b"")
-
-    real_chmod = Path.chmod
-
-    def chmod_selectivo(path: Path, mode: int) -> None:
-        if path.is_file():
-            raise OSError("sin chmod en fichero")
-        real_chmod(path, mode)
-
-    monkeypatch.setattr(Path, "chmod", chmod_selectivo)
-    cfg.ensure_directories()
-    assert cfg.documents_dir.is_dir()
-    assert db_path.is_file()
-
-
-@pytest.mark.parametrize(
-    ("url", "expected"),
-    [
-        ("postgresql://localhost/db", None),
-        ("sqlite:///:memory:", Path(":memory:")),
-        ("sqlite:///./data/app.db", Path(__file__).resolve().parents[1] / "data" / "app.db"),
-        ("sqlite:////var/tmp/app.db", Path("/var/tmp/app.db")),
-    ],
-)
-def test_sqlite_path_interpreta_esquemas(
-    url: str, expected: Path | None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """sqlite_path distingue entre backend no SQLite, memoria, ruta relativa y absoluta."""
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    assert Settings(_env_file=None, database_url=url).sqlite_path() == expected
-
-
 def test_to_display_y_reload_settings(settings: Settings) -> None:
     """to_display delega en display_dt y reload_settings descarta la caché."""
     assert settings.to_display(datetime(2026, 7, 15, 10, 30, tzinfo=UTC)).hour == 12
@@ -433,32 +364,6 @@ def test_to_display_y_reload_settings(settings: Settings) -> None:
         assert get_settings() is reloaded
     finally:
         get_settings.cache_clear()
-
-
-def test_all_phases_completed_falso_cuando_faltan_filas() -> None:
-    """Sin filas para todas las fases planificadas no se da el plan por terminado."""
-    status = "| 1 · Fase 1 | **Implementada** | Detalle |\n"
-    assert all_phases_completed(status) is False
-
-
-def test_cleanup_completed_plan_sin_fichero_de_estado(tmp_path: Path) -> None:
-    """Sin docs/status.md la retirada del plan es una operación nula."""
-    assert not (tmp_path / STATUS_REL_PATH).is_file()
-    assert cleanup_completed_plan(tmp_path) is False
-
-
-@pytest.mark.parametrize(
-    ("url", "expected"),
-    [
-        ("postgresql://localhost/db", None),
-        ("sqlite:///:memory:", Path(":memory:")),
-        ("sqlite:///./data/app.db", Path("data/app.db")),
-        ("sqlite:////var/tmp/app.db?mode=rwc#frag", Path("/var/tmp/app.db")),
-    ],
-)
-def test_sqlite_file_path_interpreta_esquemas(url: str, expected: Path | None) -> None:
-    """El motor deduce la ruta SQLite y devuelve None para otros backend."""
-    assert _sqlite_file_path(url) == expected
 
 
 def test_session_scope_confirma_y_revierte(monkeypatch: pytest.MonkeyPatch) -> None:

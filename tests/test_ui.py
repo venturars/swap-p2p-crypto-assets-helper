@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = [pytest.mark.ui]
+
 
 def test_tablero_retirado_no_se_exporta() -> None:
     import importlib.util

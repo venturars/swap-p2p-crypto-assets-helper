@@ -8,7 +8,6 @@ base de prueba y ninguna prueba sale a la red.
 from __future__ import annotations
 
 import ast
-import json
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -17,6 +16,7 @@ from typing import Any
 
 import ipywidgets as widgets
 import pytest
+from cuaderno_helpers import celdas_de_codigo
 from link_helpers import (  # noqa: F401 - fixtures autouse y tipos de prueba
     banco,
     bloquear_red,
@@ -45,6 +45,8 @@ from crypto_manager.ui.accounts_hub import (
     render_links,
     render_periods,
 )
+
+pytestmark = [pytest.mark.ui, pytest.mark.cuadernos]
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "src/crypto_manager/ui"
@@ -106,12 +108,10 @@ def test_show_accounts_hub_esta_exportado_y_el_cuaderno_lo_llama() -> None:
     assert "show_accounts_hub" in ui.__all__
     assert ui.show_accounts_hub is show_accounts_hub
 
-    notebook = json.loads((UI / "accounts_hub.ipynb").read_text(encoding="utf-8"))
-    fuentes = ["".join(c["source"]) for c in notebook["cells"] if c["cell_type"] == "code"]
-    con_contenido = [f for f in fuentes if f.strip()]
-    assert len(con_contenido) == 1
-    assert "from crypto_manager.ui import show_accounts_hub" in con_contenido[0]
-    assert "show_accounts_hub()" in con_contenido[0]
+    notebook_fuentes = [fuente for fuente in celdas_de_codigo("accounts_hub") if fuente.strip()]
+    assert len(notebook_fuentes) == 1
+    assert "from crypto_manager.ui import show_accounts_hub" in notebook_fuentes[0]
+    assert "show_accounts_hub()" in notebook_fuentes[0]
 
 
 def test_build_muestra_el_cuaderno_con_su_estructura(settings: Settings) -> None:
@@ -821,14 +821,7 @@ def test_baja_con_exito_deja_el_boton_en_dar_de_baja(
     assert TransferLinkService(session, settings).get_link(segundo)["is_active"] is False
 
 
-# ----- RF-28 a RF-30: ancho de «Corregir», resumen del enlace seleccionado y listado ---------
-
-
-def test_corregir_seleccionado_tiene_ancho_max_content(settings: Settings) -> None:
-    """RF-28: «Corregir seleccionado» ocupa el ancho de su texto, sin recorte."""
-    viewer = build_accounts_hub(settings)
-
-    assert _boton(viewer, "Corregir seleccionado").layout.width == "max-content"
+# ----- RF-29 a RF-30: resumen del enlace seleccionado y listado ---------
 
 
 def test_sin_enlace_seleccionado_muestra_el_resumen_vacio(

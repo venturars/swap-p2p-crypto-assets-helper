@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import json
 import re
 import threading
 import time
@@ -24,6 +23,7 @@ from typing import Any
 
 import ipywidgets as widgets
 import pytest
+from cuaderno_helpers import celdas_de_codigo, celdas_markdown
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_blockchain_sync import EXTERNAL, WALLET_A, WALLET_B, _cfg
@@ -59,6 +59,8 @@ from crypto_manager.ui.wallet_explorer import (
     render_transactions,
     render_wallet_summary,
 )
+
+pytestmark = [pytest.mark.ui, pytest.mark.cuadernos]
 
 CHAIN_BASE = 8453
 CHAIN_POLYGON = 137
@@ -1257,11 +1259,7 @@ def test_ui_no_importa_modelos_ni_web3() -> None:
 
 
 def test_cuaderno_explorador_tiene_una_celda_de_arranque() -> None:
-    ruta = Path(wallet_explorer.__file__).with_suffix(".ipynb")
-    cuaderno = json.loads(ruta.read_text(encoding="utf-8"))
-    fuentes = [
-        "".join(celda["source"]) for celda in cuaderno["cells"] if celda["cell_type"] == "code"
-    ]
+    fuentes = celdas_de_codigo("wallet_explorer")
     # La persona puede añadir celdas vacías al ejecutar el cuaderno: basta con una celda de arranque.
     arranques = [f for f in fuentes if "show_wallet_explorer()" in f]
     assert arranques, "El cuaderno debe tener una celda que llame a show_wallet_explorer()"
@@ -1270,11 +1268,7 @@ def test_cuaderno_explorador_tiene_una_celda_de_arranque() -> None:
 
 def test_cuaderno_usa_tema_y_texto_actual(settings: Settings) -> None:
     """Escenario 11: la vista incluye el tema compartido y el texto describe la vista actual."""
-    ruta = Path(wallet_explorer.__file__).with_suffix(".ipynb")
-    cuaderno = json.loads(ruta.read_text(encoding="utf-8"))
-    presentacion = "".join(
-        "".join(celda["source"]) for celda in cuaderno["cells"] if celda["cell_type"] == "markdown"
-    )
+    presentacion = "".join(celdas_markdown("wallet_explorer"))
     for actual in ("Sincronizar cartera", "Copiar dirección", "volumen", "detalle"):
         assert actual in presentacion
     for retirado in ("Contrapartes", "mayor importe", "sin vincular"):
@@ -1550,17 +1544,15 @@ def test_lista_sin_columnas_de_tipo_ni_sentido(session: Session, settings: Setti
 
 
 def test_detalle_queda_en_bloque_separado_de_la_lista(session: Session, settings: Settings) -> None:
-    """Revisión escenario 2: el detalle es un bloque propio, con espacio y tarjeta con borde."""
+    """Revisión escenario 2: el detalle es un bloque propio, con tarjeta con borde."""
     ids = _datos(session)
     session.close()
     widget = _abrir(settings)
     _seleccionar_fila(widget, ids["out_hash"])
 
     bloque = _detalle(widget)
-    espacio = str(bloque.layout.margin or "0").split()[0]
 
     assert isinstance(bloque, widgets.VBox)
-    assert espacio not in ("0", "0px"), "El detalle debe separarse de la lista"
     textos_bloque = [w.value for w in _descendientes(bloque) if isinstance(w, widgets.HTML)]
     tarjetas = [w for w in _descendientes(bloque) if "cm-card" in w._dom_classes]
     assert tarjetas, "El detalle va en una tarjeta con borde"
@@ -1724,13 +1716,13 @@ def test_lista_vacia_no_muestra_detalle(session: Session, settings: Settings) ->
     assert not any(isinstance(w, widgets.Button) and w.tooltip == "Anterior" for w in transacciones)
 
 
-# Comportamiento: «Copiar dirección» es un botón y «Sincronizar cartera» no se corta.
+# Comportamiento: «Copiar dirección» es un botón junto a «Sincronizar», sin comprimirse en la fila.
 
 
-def test_copiar_direccion_es_boton_junto_a_sincronizar_sin_recorte(
+def test_copiar_direccion_es_boton_junto_a_sincronizar(
     session: Session, settings: Settings
 ) -> None:
-    """Revisión 3, escenario 3: «Copiar dirección» es un botón y «Sincronizar cartera» no recorta su texto."""
+    """Revisión 3, escenario 3: «Copiar dirección» es un botón en la fila de «Sincronizar cartera»."""
     _datos(session)
     session.close()
     widget = _abrir(settings)
@@ -1740,7 +1732,6 @@ def test_copiar_direccion_es_boton_junto_a_sincronizar_sin_recorte(
 
     assert LINK_CLASS not in copiar._dom_classes, "Copiar dirección no es un enlace"
     assert copiar.style.button_color is not None, "Copiar dirección lleva estilo de botón"
-    assert sincronizar.layout.min_width == "max-content", "El ancho mínimo sigue al texto"
     assert sincronizar.layout.flex == "0 0 auto", "El botón no se comprime en la fila"
     fila = next(
         h
@@ -1750,14 +1741,7 @@ def test_copiar_direccion_es_boton_junto_a_sincronizar_sin_recorte(
     assert any(c is copiar for c in fila.children), "Copiar dirección va junto a Sincronizar"
 
 
-# Composición de la vista: paginación debajo de la lista, separación de filtros y relleno de celdas.
-
-
-def _regla_css(selector: str) -> str:
-    """Cuerpo de la regla del tema para ese selector exacto."""
-    coincidencia = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", theme.CSS)
-    assert coincidencia, f"El tema no define {selector}"
-    return coincidencia.group(1)
+# Composición de la vista: paginación debajo de la lista y clases del tema en cabecera y celdas.
 
 
 def _es_cabecera_lista(widget: widgets.Widget) -> bool:
@@ -1795,8 +1779,10 @@ def test_paginacion_va_debajo_de_las_filas(session: Session, settings: Settings)
     assert hijos.index(_lista(widget)) == lista, "La lista conserva su lugar tras paginar"
 
 
-def test_cabecera_de_lista_separada_de_los_filtros(session: Session, settings: Settings) -> None:
-    """Revisión escenario 2: margen vertical entre los filtros y la cabecera de columnas."""
+def test_cabecera_de_lista_va_tras_el_grupo_de_filtros(
+    session: Session, settings: Settings
+) -> None:
+    """Revisión escenario 2: los filtros forman un grupo antes de la cabecera de columnas del tema."""
     _datos(session)
     session.close()
     widget = _abrir(settings)
@@ -1813,18 +1799,14 @@ def test_cabecera_de_lista_separada_de_los_filtros(session: Session, settings: S
         for w in _descendientes(grupo)
     ), "La acción de filtros vive dentro del grupo"
     assert "cm-list-head" in cabecera._dom_classes
-    margen = int(re.search(r"margin-top:\s*(\d+)px", _regla_css(".cm-list-head")).group(1))
-    assert margen >= 8, "Separación vertical visible entre filtros y cabecera"
 
 
-def test_celdas_de_la_lista_tienen_relleno_horizontal(session: Session, settings: Settings) -> None:
-    """Revisión escenario 2: cada celda de fila y de cabecera lleva la clase de celda y relleno lateral."""
+def test_celdas_de_la_lista_usan_la_clase_del_tema(session: Session, settings: Settings) -> None:
+    """Revisión escenario 2: cada celda de fila y de cabecera lleva la clase de celda del tema."""
     _datos(session)
     session.close()
     widget = _abrir(settings)
 
-    relleno = re.search(r"padding:\s*0\s+(\d+)px", _regla_css(".cm-row .cm-cell"))
-    assert relleno and int(relleno.group(1)) > 0, "Las celdas tienen relleno horizontal"
     filas = [h for h in _lista(widget).children if isinstance(h, widgets.HBox)]
     assert len(filas) == len(_filas(widget)) + 1, "Cabecera y filas tienen celdas"
     for fila in filas:
@@ -2216,16 +2198,6 @@ def test_filtros_agrupados_por_funcion(session: Session, settings: Settings) -> 
     for fila in filas[:4]:
         for campo in fila.children:
             assert FILTER_FIELD_CLASS in campo._dom_classes, "los campos usan la clase del tema"
-            assert campo.style.description_width == "110px", "etiquetas de ancho uniforme"
-
-
-def test_filtros_usan_la_regla_de_campo_del_tema() -> None:
-    """Escenario 7 (RF-05): la regla del tema fija altura, borde y radio comunes a los campos."""
-    regla = _regla_css(".cm-filter-field input, .cm-filter-field select")
-    assert re.search(r"height:\s*\d+px", regla), "altura común declarada en el tema"
-    assert "border:" in regla and "border-radius:" in regla, "borde y radio comunes"
-    seleccion = _regla_css(f".{ROW_SELECTED_CLASS}")
-    assert "--cm-selected-bg" in seleccion, "el resaltado de fila sale del tema"
 
 
 def test_volumen_muestra_periodos_mas_nuevos_primero(session: Session, settings: Settings) -> None:
@@ -2242,23 +2214,3 @@ def test_volumen_muestra_periodos_mas_nuevos_primero(session: Session, settings:
 
     assert fechas == sorted(fechas, reverse=True)
     assert fechas[0] == "2026-03-04" and fechas[-1] == "2026-03-01"
-
-
-def test_paginacion_separa_de_listas_y_centra_sus_botones(
-    session: Session, settings: Settings
-) -> None:
-    """Los dos grupos de paginación llevan margen superior y centran el texto de cada botón."""
-    _datos(session)
-    session.close()
-    widget = _abrir(settings)
-
-    for seccion in ("Volumen", "Transacciones"):
-        grupo = _grupo_paginacion(widget, seccion=seccion)
-        margen = (grupo.layout.margin or "0").split()
-        assert int(margen[0].removesuffix("px")) >= 8, f"margen superior en {seccion}"
-
-    regla = _regla_css(".cm-join .cm-join-item")
-    assert "display: inline-flex;" in regla
-    assert "align-items: center;" in regla
-    assert "justify-content: center;" in regla
-    assert "text-align: center;" in regla

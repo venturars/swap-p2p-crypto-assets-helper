@@ -37,7 +37,7 @@ Las fases se ejecutan en orden y cada una entrega un resultado verificable antes
 
 Una aserción es significativa cuando comprueba comportamiento observable: el valor devuelto, la estructura renderizada con su tipo, el estado persistido o el error esperado. Es frágil cuando se acopla a detalles incidentales de la representación, que no se fijan:
 
-- El valor del `model_id` de Jupyter en las salidas de los cuadernos. `tests/test_cuadernos_sin_cambio.py` fija las celdas de código y exige que la salida del arranque sea un `execute_result` con la vista del widget y un `model_id` no vacío. Antes copiaba un identificador literal, comprobaba `execution_count` y pedía salidas vacías.
+- El valor del `model_id` de Jupyter en las salidas de los cuadernos. `tests/cuaderno_helpers.py` centraliza la lectura de los `.ipynb` versionados y exige que la salida del arranque sea un `execute_result` con la vista del widget y un `model_id` no vacío. La comprobación única parametrizada sobre las seis raíces de composición vive en `tests/test_cuadernos_sin_cambio.py`, y los ficheros de módulo del explorador usan el mismo helper para sus comprobaciones propias (celda de arranque, celdas sin credenciales ni red, tema y texto). Antes se copiaba un identificador literal, se comprobaba `execution_count` y se pedían salidas vacías.
 - El `execution_count` de las celdas y la vacuidad de las salidas versionadas: los cuadernos proceden de ejecuciones locales y las pruebas aceptan ese estado.
 - Literales de CSS o HTML de otro módulo. Las pruebas del registro y del explorador de carteras comparan el bloque de estilo con `theme.style_tag().value` en lugar de repetir el HTML.
 - El orden interno de widgets cuando el orden no es lo comprobado.
@@ -45,6 +45,12 @@ Una aserción es significativa cuando comprueba comportamiento observable: el va
 Una literal es válida cuando es el contrato del módulo probado: `tests/test_theme.py` comprueba las clases `cm-*` y sus reglas CSS porque ese es el compromiso propio del tema.
 
 Las salidas de cuadernos versionadas no contienen datos personales ni credenciales: no hay prueba que lo compruebe, se revisa al versionar los cuadernos.
+
+### Selección de tests
+
+Los marcadores `ui` y `cuadernos`, registrados en `pyproject.toml`, cubren los tests de la capa de presentación y los que leen los `.ipynb` versionados. Si el cambio se acota a la presentación de un módulo, basta la selección: `uv run pytest tests/<fichero>` para un fichero, `uv run pytest -m ui` para la capa de presentación y `uv run pytest -m cuadernos` para los cuadernos. Los tests de servicios y modelos no llevan marcador y se seleccionan por fichero. Los ficheros mixtos que comprueban servicio y presentación en el mismo módulo (`tests/test_network_catalog.py`, `tests/test_bank_summary.py`, `tests/test_wallet_report.py`) tampoco lo llevan: `-m ui` no los alcanza y la selección es por fichero.
+
+La suite completa se exige cuando el cambio toca el esquema, las migraciones, los servicios compartidos, el tema, `config` o `database`, o cruza varios módulos, y siempre antes de fusionar. «Comandos» sigue lanzando la suite completa con `uv run pytest`.
 
 ## Idioma
 
