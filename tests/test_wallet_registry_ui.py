@@ -63,6 +63,89 @@ def _salida(box: widgets.VBox) -> str:
     return str(box.children[-1].value)
 
 
+def _formulario(box: widgets.VBox) -> widgets.VBox:
+    """Tarjeta del formulario: el VBox con clase cm-card que contiene «Alias»."""
+    return next(
+        w
+        for w in _walk(box)
+        if isinstance(w, widgets.VBox)
+        and "cm-card" in w._dom_classes
+        and any(getattr(hijo, "description", None) == "Alias" for hijo in _walk(w))
+    )
+
+
+def _titulo_formulario(box: widgets.VBox) -> str:
+    return str(_formulario(box).children[0].value)
+
+
+def _fila_con_etiqueta(box: widgets.VBox, texto: str) -> widgets.HBox:
+    """Fila del formulario cuya etiqueta HTML es ``texto`` («Redes» o «Tokens»)."""
+    return next(
+        w
+        for w in _walk(box)
+        if isinstance(w, widgets.HBox)
+        and w.children
+        and isinstance(w.children[0], widgets.HTML)
+        and w.children[0].value == texto
+    )
+
+
+def _lista_seleccion(box: widgets.VBox, etiqueta: str) -> widgets.VBox:
+    return _fila_con_etiqueta(box, etiqueta).children[1]
+
+
+def _opciones(box: widgets.VBox, etiqueta: str) -> list[tuple[str, widgets.Button]]:
+    """Etiqueta y botón «Seleccionar»/«Quitar selección» de cada opción de la lista."""
+    resultado: list[tuple[str, widgets.Button]] = []
+    for fila in _lista_seleccion(box, etiqueta).children:
+        if isinstance(fila, widgets.HBox):
+            boton = next(w for w in _walk(fila.children[1]) if isinstance(w, widgets.Button))
+            resultado.append((str(fila.children[0].value), boton))
+    return resultado
+
+
+def _opciones_redes(box: widgets.VBox) -> list[tuple[str, widgets.Button]]:
+    return _opciones(box, "Redes")
+
+
+def _opciones_tokens(box: widgets.VBox) -> list[str]:
+    return [etiqueta for etiqueta, _boton in _opciones(box, "Tokens")]
+
+
+def _elegir_red(box: widgets.VBox, *nombres: str) -> None:
+    """Pulsa «Seleccionar» o «Quitar selección» hasta dejar elegidas solo esas redes."""
+    deseados = set(nombres)
+    while True:
+        pendiente = next(
+            (
+                (etiqueta, boton)
+                for etiqueta, boton in _opciones_redes(box)
+                if (boton.description == "Quitar selección") != (etiqueta in deseados)
+            ),
+            None,
+        )
+        if pendiente is None:
+            return
+        pendiente[1].click()
+
+
+def _elegir_token(box: widgets.VBox, *assets: str) -> None:
+    """Pulsa «Seleccionar» o «Quitar selección» hasta dejar elegidos solo esos tokens."""
+    while True:
+        pendiente = next(
+            (
+                (etiqueta, boton)
+                for etiqueta, boton in _opciones(box, "Tokens")
+                if (boton.description == "Quitar selección")
+                != any(etiqueta.startswith(asset) for asset in assets)
+            ),
+            None,
+        )
+        if pendiente is None:
+            return
+        pendiente[1].click()
+
+
 def _imports_de(fuente: str) -> list[str]:
     arbol = ast.parse(fuente)
     modulos: list[str] = []
@@ -235,8 +318,7 @@ def test_show_wallet_registry_devuelve_el_cuaderno(settings: Settings) -> None:
     cuaderno = show_wallet_registry(settings)
 
     assert isinstance(cuaderno, widgets.VBox)
-    selector = _por_descripcion(cuaderno, "Cartera")
-    assert selector.options[0][0] == "Nueva cartera"
+    assert _boton(cuaderno, "Nueva cartera")
     assert _boton(cuaderno, "Guardar")
     assert _boton(cuaderno, "Dar de baja")
     assert _salida(cuaderno) == ""
@@ -256,8 +338,8 @@ def test_alta_desde_el_cuaderno_guarda_la_cartera_sin_rpc(
 
     _por_descripcion(cuaderno, "Alias").value = "Desde el cuaderno"
     _por_descripcion(cuaderno, "Dirección").value = WALLET_A
-    _alternancia_red(cuaderno, "base").value = True
-    _alternancia_token(cuaderno, "USDC_BASE").value = True
+    _elegir_red(cuaderno, "base")
+    _elegir_token(cuaderno, "USDC_BASE")
     _boton(cuaderno, "Guardar").click()
 
     assert "dada de alta" in _salida(cuaderno)
@@ -281,7 +363,7 @@ def test_edicion_desde_el_cuaderno_cambia_el_alias(
     monkeypatch.setattr(rpc_module, "RpcClient", RpcProhibido)
     cartera_id = _cartera_en_base(settings)
     cuaderno = build_wallet_registry(settings)
-    _por_descripcion(cuaderno, "Cartera").value = cartera_id
+    _seleccionar_fila(cuaderno, "Base").click()
 
     _por_descripcion(cuaderno, "Alias").value = "Renombrada"
     _boton(cuaderno, "Guardar").click()
@@ -296,7 +378,7 @@ def test_baja_pide_segundo_clic_y_luego_confirma(settings: Settings) -> None:
     """«Dar de baja» solo muestra la confirmación; el segundo clic da de baja."""
     cartera_id = _cartera_en_base(settings)
     cuaderno = build_wallet_registry(settings)
-    _por_descripcion(cuaderno, "Cartera").value = cartera_id
+    _seleccionar_fila(cuaderno, "Base").click()
     confirmar = _boton(cuaderno, "Confirmar baja")
     assert confirmar.layout.display == "none"
 
@@ -319,10 +401,10 @@ def test_error_del_cuaderno_muestra_la_direccion_abreviada(settings: Settings) -
     """Una dirección duplicada se rechaza en el cuaderno con la forma abreviada."""
     _cartera_en_base(settings)
     cuaderno = build_wallet_registry(settings)
-    _por_descripcion(cuaderno, "Cartera").value = "nueva"
+    _boton(cuaderno, "Nueva cartera").click()
     _por_descripcion(cuaderno, "Alias").value = "Repetida"
     _por_descripcion(cuaderno, "Dirección").value = WALLET_A
-    _alternancia_red(cuaderno, "base").value = True
+    _elegir_red(cuaderno, "base")
     _boton(cuaderno, "Guardar").click()
 
     salida = _salida(cuaderno)
@@ -340,14 +422,16 @@ def test_ui_exporta_show_wallet_registry() -> None:
     assert ui.show_wallet_registry is show_wallet_registry
 
 
-def test_sin_carteras_el_selector_solo_ofrece_alta(settings: Settings) -> None:
-    """Sin carteras, el selector muestra solo «Nueva cartera» y el formulario queda vacío."""
+def test_sin_carteras_el_formulario_empieza_en_alta(settings: Settings) -> None:
+    """Sin carteras, el formulario empieza en «Nueva cartera» y no hay filas que seleccionar."""
     cuaderno = build_wallet_registry(settings)
 
-    selector = _por_descripcion(cuaderno, "Cartera")
-    assert [valor for _, valor in selector.options] == ["nueva"]
+    assert "Nueva cartera" in _titulo_formulario(cuaderno)
+    assert _filas_de_cartera(cuaderno) == []
     assert _por_descripcion(cuaderno, "Alias").value == ""
     assert _por_descripcion(cuaderno, "Dirección").disabled is False
+    assert all(b.description == "Seleccionar" for _, b in _opciones_redes(cuaderno))
+    assert all(b.description == "Seleccionar" for _, b in _opciones(cuaderno, "Tokens"))
 
 
 def test_alta_sin_redes_muestra_error_y_no_crea_cartera(settings: Settings) -> None:
@@ -363,16 +447,17 @@ def test_alta_sin_redes_muestra_error_y_no_crea_cartera(settings: Settings) -> N
 
 
 def test_los_widgets_son_del_tipo_esperado(settings: Settings) -> None:
-    """Dropdown de cartera, Text de alias y dirección, y botones de alternancia de redes y tokens."""
+    """Text de alias y dirección y un botón «Seleccionar» por cada red y cada token."""
     cuaderno = build_wallet_registry(settings)
 
-    assert isinstance(_por_descripcion(cuaderno, "Cartera"), widgets.Dropdown)
     assert isinstance(_por_descripcion(cuaderno, "Alias"), widgets.Text)
     assert isinstance(_por_descripcion(cuaderno, "Dirección"), widgets.Text)
-    assert isinstance(_alternancia_red(cuaderno, "base"), widgets.ToggleButton)
-    assert isinstance(_fila_con_etiqueta(cuaderno, "Redes").children[0], widgets.HTML)
-    assert isinstance(_fila_con_etiqueta(cuaderno, "Tokens").children[0], widgets.HTML)
+    for etiqueta in ("Redes", "Tokens"):
+        assert isinstance(_lista_seleccion(cuaderno, etiqueta), widgets.VBox)
+        assert theme.SELECTION_LIST_CLASS in _lista_seleccion(cuaderno, etiqueta)._dom_classes
+    assert all(b.description == "Seleccionar" for _, b in _opciones_redes(cuaderno))
     assert not any(isinstance(w, widgets.SelectMultiple) for w in _walk(cuaderno))
+    assert not any(isinstance(w, widgets.ToggleButton) for w in _walk(cuaderno))
 
 
 # --- Presentación con el tema visual ------------------------------
@@ -406,20 +491,21 @@ def test_presentacion_en_bloques_con_estilo_y_tabla(settings: Settings) -> None:
     textos = " ".join(w.value for w in _walk(cuaderno) if isinstance(w, widgets.HTML))
     assert "Carteras registradas" in textos
     assert "Datos de la cartera" in textos
-    cabecera = _bloque_tabla(cuaderno).children[1]
+    cabecera = _bloque_tabla(cuaderno).children[0]
     assert "cm-table" in cabecera._dom_classes
     assert "cm-row-head" in cabecera._dom_classes
 
 
 def test_campos_a_ancho_completo_y_sin_recortes(settings: Settings) -> None:
-    """Selector, alias, dirección, redes y tokens ocupan el 100 % y el CSS no recorta."""
+    """Alias y dirección comparten ancho y etiqueta; redes y tokens alinean su etiqueta."""
     _cartera_con_nombres_largos(settings)
     cuaderno = build_wallet_registry(settings)
 
-    for descripcion in ("Cartera", "Alias", "Dirección"):
+    for descripcion in ("Alias", "Dirección"):
         campo = _por_descripcion(cuaderno, descripcion)
         assert campo.layout.width == "calc(100% - 32px)", descripcion
         assert campo.layout.max_width == "calc(100% - 32px)", descripcion
+        assert campo.style.description_width == "110px", descripcion
     for etiqueta in ("Redes", "Tokens"):
         assert _fila_con_etiqueta(cuaderno, etiqueta).children[0].layout.width == "110px"
     assert "text-overflow" not in theme.CSS
@@ -427,7 +513,7 @@ def test_campos_a_ancho_completo_y_sin_recortes(settings: Settings) -> None:
 
 
 def test_direccion_monoespaciada_en_tabla_y_campo(settings: Settings) -> None:
-    """La dirección abreviada va en un span cm-mono y el campo lleva la misma clase."""
+    """La dirección abreviada es un enlace copiable y el campo lleva la clase monoespaciada."""
     _cartera_en_base(settings)
     cuaderno = build_wallet_registry(settings)
 
@@ -447,20 +533,18 @@ def test_avisos_por_tipo_conservan_el_texto(settings: Settings) -> None:
     cuaderno = build_wallet_registry(settings)
     _por_descripcion(cuaderno, "Alias").value = "Alta con aviso"
     _por_descripcion(cuaderno, "Dirección").value = WALLET_A
-    _alternancia_red(cuaderno, "base").value = True
+    _elegir_red(cuaderno, "base")
     _boton(cuaderno, "Guardar").click()
     assert "cm-banner-ok" in _salida(cuaderno)
     assert "dada de alta" in _salida(cuaderno)
 
-    _por_descripcion(cuaderno, "Cartera").value = "nueva"
+    _boton(cuaderno, "Nueva cartera").click()
     _por_descripcion(cuaderno, "Alias").value = "Repetida"
     _boton(cuaderno, "Guardar").click()
     assert "cm-banner-error" in _salida(cuaderno)
     assert "Error" in _salida(cuaderno)
 
-    _por_descripcion(cuaderno, "Cartera").value = _por_descripcion(cuaderno, "Cartera").options[1][
-        1
-    ]
+    _seleccionar_fila(cuaderno, "Alta con aviso").click()
     _boton(cuaderno, "Dar de baja").click()
     assert "cm-banner-warning" in _salida(cuaderno)
     assert "Pulse «Confirmar baja» para dar de baja la cartera." in _salida(cuaderno)
@@ -477,19 +561,18 @@ def test_sin_carteras_la_tabla_muestra_el_estado_vacio(settings: Settings) -> No
 
 
 def _bloque_tabla(cuaderno: widgets.VBox) -> widgets.VBox:
-    """Bloque «Carteras registradas»: el VBox cuyo primer hijo es su título."""
+    """Tarjeta de la tabla: la única cm-card que no contiene el formulario."""
     return next(
         w
         for w in _walk(cuaderno)
         if isinstance(w, widgets.VBox)
-        and w.children
-        and isinstance(w.children[0], widgets.HTML)
-        and "Carteras registradas" in str(w.children[0].value)
+        and "cm-card" in w._dom_classes
+        and not any(getattr(hijo, "description", None) == "Alias" for hijo in _walk(w))
     )
 
 
 def _tabla(cuaderno: widgets.VBox) -> str:
-    """HTML visible del bloque «Carteras registradas», con título, filas y estado vacío."""
+    """HTML visible de la tabla, con filas y estado vacío."""
     return " ".join(
         str(w.value) for w in _walk(_bloque_tabla(cuaderno)) if isinstance(w, widgets.HTML)
     )
@@ -506,49 +589,28 @@ def _filas_de_cartera(cuaderno: widgets.VBox) -> list[widgets.HBox]:
     ]
 
 
+def _seleccionar_fila(cuaderno: widgets.VBox, alias: str) -> widgets.Button:
+    """Botón «Seleccionar» de la fila cuyo alias se indica."""
+    fila = next(f for f in _filas_de_cartera(cuaderno) if alias in _tabla_de_fila(f))
+    return next(
+        w
+        for w in _walk(fila)
+        if isinstance(w, widgets.Button) and w.description in ("Seleccionar", "Seleccionado")
+    )
+
+
 def _copiar_de_fila(cuaderno: widgets.VBox, alias: str) -> widgets.Button:
     """Enlace de dirección de la fila cuyo alias se indica; es el botón que copia."""
     fila = next(f for f in _filas_de_cartera(cuaderno) if alias in _tabla_de_fila(f))
-    return next(w for w in _walk(fila) if isinstance(w, widgets.Button))
+    return next(
+        w
+        for w in _walk(fila)
+        if isinstance(w, widgets.Button) and theme.LINK_CLASS in w._dom_classes
+    )
 
 
 def _tabla_de_fila(fila: widgets.HBox) -> str:
     return " ".join(str(w.value) for w in _walk(fila) if isinstance(w, widgets.HTML))
-
-
-def _alternancia_red(cuaderno: widgets.VBox, nombre: str) -> widgets.ToggleButton:
-    """Botón de alternancia de una red, por su nombre del catálogo."""
-    return next(
-        w
-        for w in _walk(cuaderno)
-        if isinstance(w, widgets.ToggleButton) and w.description == nombre
-    )
-
-
-def _alternancia_token(cuaderno: widgets.VBox, asset: str) -> widgets.ToggleButton:
-    """Botón de alternancia de un token, por su código de activo (``USDC_BASE``)."""
-    return next(
-        w
-        for w in _walk(cuaderno)
-        if isinstance(w, widgets.ToggleButton) and str(w.description).startswith(asset)
-    )
-
-
-def _fila_con_etiqueta(cuaderno: widgets.VBox, texto: str) -> widgets.HBox:
-    """Fila del formulario cuya etiqueta HTML es ``texto`` («Redes» o «Tokens»)."""
-    return next(
-        w
-        for w in _walk(cuaderno)
-        if isinstance(w, widgets.HBox)
-        and w.children
-        and isinstance(w.children[0], widgets.HTML)
-        and w.children[0].value == texto
-    )
-
-
-def _tokens_visibles(cuaderno: widgets.VBox) -> list[widgets.ToggleButton]:
-    """Botones de token que la fila «Tokens» muestra ahora."""
-    return list(_fila_con_etiqueta(cuaderno, "Tokens").children[1].children)
 
 
 # --- Traducción visual y copia de dirección ---------------------------------------------------
@@ -558,13 +620,13 @@ def test_formulario_sin_desbordamiento_y_etiquetas_alineadas(settings: Settings)
     """El formulario ocupa todo el ancho sin padding y los campos comparten ancho de etiqueta."""
     _cartera_con_nombres_largos(settings)
     cuaderno = build_wallet_registry(settings)
-    form = cuaderno.children[3]
+    form = _formulario(cuaderno)
 
     assert isinstance(form, widgets.VBox)
     assert form.layout.width == "100%"
     assert form.layout.padding == "0"
     assert "cm-card" in form._dom_classes
-    for descripcion in ("Cartera", "Alias", "Dirección"):
+    for descripcion in ("Alias", "Dirección"):
         campo = _por_descripcion(cuaderno, descripcion)
         assert campo.style.description_width == "110px", descripcion
         assert campo.layout.width == "calc(100% - 32px)", descripcion
@@ -598,8 +660,8 @@ def test_boton_de_baja_con_estilo_propio(settings: Settings) -> None:
         assert boton.layout.margin == "0 12px 8px 0"
 
 
-def test_fila_de_acciones_alineada_con_los_tres_botones(settings: Settings) -> None:
-    """«Guardar», «Dar de baja» y «Confirmar baja» comparten fila con ``ACTION_LAYOUT``."""
+def test_fila_de_acciones_alineada_con_los_botones(settings: Settings) -> None:
+    """«Guardar», «Nueva cartera», «Dar de baja» y «Confirmar baja» comparten fila con ``ACTION_LAYOUT``."""
     cuaderno = build_wallet_registry(settings)
     fila = next(
         w
@@ -609,6 +671,7 @@ def test_fila_de_acciones_alineada_con_los_tres_botones(settings: Settings) -> N
 
     assert list(fila.children) == [
         _boton(cuaderno, "Guardar"),
+        _boton(cuaderno, "Nueva cartera"),
         _boton(cuaderno, "Dar de baja"),
         _boton(cuaderno, "Confirmar baja"),
     ]
@@ -618,10 +681,10 @@ def test_fila_de_acciones_alineada_con_los_tres_botones(settings: Settings) -> N
 
 
 def test_copiar_bajo_los_campos_en_fila_propia(settings: Settings) -> None:
-    """«Copiar dirección» va en su propia fila, sin «Dirección», después de «Tokens» y antes de las acciones."""
+    """«Copiar dirección» va en su propia fila, después de «Tokens» y antes de las acciones."""
     _cartera_en_base(settings)
     cuaderno = build_wallet_registry(settings)
-    formulario = cuaderno.children[3]
+    formulario = _formulario(cuaderno)
     copiar = _boton(cuaderno, "Copiar dirección")
     fila = next(
         w
@@ -631,7 +694,7 @@ def test_copiar_bajo_los_campos_en_fila_propia(settings: Settings) -> None:
     posicion = list(formulario.children).index
 
     assert not any(hijo is _por_descripcion(cuaderno, "Dirección") for hijo in fila.children)
-    assert posicion(fila) == posicion(_fila_con_etiqueta(cuaderno, "Tokens")) + 1
+    assert posicion(fila) > posicion(_fila_con_etiqueta(cuaderno, "Tokens"))
     assert posicion(fila) + 1 == len(formulario.children) - 1
     assert "Copiar dirección" not in _tabla(cuaderno)
     assert WALLET_A not in _tabla(cuaderno)
@@ -688,10 +751,10 @@ def test_cada_fila_copia_su_propia_direccion_tras_el_alta(
     otra = "0x2222222222222222222222222222222222222222"
     _cartera_en_base(settings, alias="Primera")
     cuaderno = build_wallet_registry(settings)
-    _por_descripcion(cuaderno, "Cartera").value = "nueva"
+    _boton(cuaderno, "Nueva cartera").click()
     _por_descripcion(cuaderno, "Alias").value = "Segunda"
     _por_descripcion(cuaderno, "Dirección").value = otra
-    _alternancia_red(cuaderno, "base").value = True
+    _elegir_red(cuaderno, "base")
     _boton(cuaderno, "Guardar").click()
 
     assert len(_filas_de_cartera(cuaderno)) == 2
@@ -844,52 +907,56 @@ def test_salida_sigue_siendo_el_ultimo_hijo_y_vacia_al_inicio(settings: Settings
     assert cuaderno.children[-1].value == ""
 
 
-# --- Botones de alternancia de redes y tokens (Escenarios 1 a 4) -----------------------------
+# --- Selección de redes y tokens y selección de fila ------------------------------------------
 
 
-def test_boton_de_red_alterna_y_se_resalta(settings: Settings) -> None:
-    """Pulsar activa la red y resalta el botón; otra pulsación lo vuelve neutro."""
+def test_redes_se_pueden_elegir_varias_y_acoplan_los_tokens(settings: Settings) -> None:
+    """Cada red lleva «Seleccionar» o «Quitar selección» y solo muestra tokens de las elegidas."""
     cuaderno = build_wallet_registry(settings)
-    boton = _alternancia_red(cuaderno, "base")
+    assert _opciones_tokens(cuaderno) == []
 
-    boton.value = True
-    assert boton.value is True
-    assert theme.TOGGLE_ON_CLASS in boton._dom_classes
-    assert theme.TOGGLE_CLASS in boton._dom_classes
+    _elegir_red(cuaderno, "base", "polygon")
 
-    boton.value = False
-    assert boton.value is False
-    assert theme.TOGGLE_ON_CLASS not in boton._dom_classes
+    elegidas = {
+        etiqueta for etiqueta, b in _opciones_redes(cuaderno) if b.description == "Quitar selección"
+    }
+    assert elegidas == {"base", "polygon"}
+    assert len(_opciones_tokens(cuaderno)) == 2
+    assert any(" · base · " in etiqueta for etiqueta in _opciones_tokens(cuaderno))
+    assert any(" · polygon · " in etiqueta for etiqueta in _opciones_tokens(cuaderno))
+
+    _elegir_red(cuaderno, "base")
+
+    assert _opciones_tokens(cuaderno) == ["USDC_BASE · base · 0x8335…2913"]
+    assert all(b.description == "Seleccionar" for _, b in _opciones(cuaderno, "Tokens"))
 
 
 def test_tokens_solo_de_redes_activas_y_se_desmarcan(settings: Settings) -> None:
-    """Solo aparecen los tokens de la red activa; al desactivarla dejan de marcarse."""
+    """Al quitar una red con «Quitar selección», sus tokens desaparecen y dejan de marcarse."""
     cuaderno = build_wallet_registry(settings)
-    assert _tokens_visibles(cuaderno) == []
+    _elegir_red(cuaderno, "base")
+    assert any(" · base · " in etiqueta for etiqueta in _opciones_tokens(cuaderno))
+    _elegir_token(cuaderno, "USDC_BASE")
+    assert [b.description for _, b in _opciones(cuaderno, "Tokens")] == ["Quitar selección"]
 
-    _alternancia_red(cuaderno, "base").value = True
-    visibles = _tokens_visibles(cuaderno)
-    assert visibles, "la red base debe mostrar sus tokens"
-    assert all(" · base · " in str(b.description) for b in visibles)
-    token = _alternancia_token(cuaderno, "USDC_BASE")
-    token.value = True
+    _elegir_red(cuaderno)
 
-    _alternancia_red(cuaderno, "base").value = False
-
-    assert _tokens_visibles(cuaderno) == []
-    assert token.value is False
+    assert _opciones_tokens(cuaderno) == []
 
 
 def test_carga_marca_redes_y_token_y_guardado_los_envia(settings: Settings) -> None:
-    """Al cargar una cartera sus redes y tokens aparecen activados; guardar sin cambios los conserva."""
+    """Al elegir una cartera sus redes y tokens quedan marcados; guardar sin cambios los conserva."""
     cartera_id = _cartera_en_base(settings)
     cuaderno = build_wallet_registry(settings)
 
-    _por_descripcion(cuaderno, "Cartera").value = cartera_id
+    _seleccionar_fila(cuaderno, "Base").click()
 
-    assert _alternancia_red(cuaderno, "base").value is True
-    assert _alternancia_token(cuaderno, "USDC_BASE").value is True
-    assert theme.TOGGLE_ON_CLASS in _alternancia_token(cuaderno, "USDC_BASE")._dom_classes
+    assert [b.description for e, b in _opciones_redes(cuaderno) if e == "base"] == [
+        "Quitar selección"
+    ]
+    assert [b.description for _, b in _opciones(cuaderno, "Tokens")] == ["Quitar selección"]
+    assert "Editar «Base»" in _titulo_formulario(cuaderno)
+    assert _por_descripcion(cuaderno, "Dirección").disabled is True
 
     _boton(cuaderno, "Guardar").click()
 
@@ -902,20 +969,97 @@ def test_carga_marca_redes_y_token_y_guardado_los_envia(settings: Settings) -> N
     assert [t["contract_address"] for t in guardada["tokens"]] == [CONTRACT_BASE]
 
 
-def test_fila_de_redes_y_tokens_ajusta_en_filas(settings: Settings) -> None:
-    """Las etiquetas «Redes» y «Tokens» ocupan 110 px y sus botones ajustan en fila."""
+def test_fila_elegida_se_resalta_y_nueva_cartera_limpia_la_seleccion(settings: Settings) -> None:
+    """La fila elegida lleva el resaltado del tema; «Nueva cartera» vuelve al alta."""
+    _cartera_en_base(settings)
+    cuaderno = build_wallet_registry(settings)
+    fila = _filas_de_cartera(cuaderno)[0]
+
+    assert theme.ROW_SELECTED_CLASS in fila._dom_classes
+    assert _seleccionar_fila(cuaderno, "Base").description == "Seleccionado"
+    assert "Editar «Base»" in _titulo_formulario(cuaderno)
+    assert [b.description for e, b in _opciones_redes(cuaderno) if e == "base"] == [
+        "Quitar selección"
+    ]
+
+    _boton(cuaderno, "Nueva cartera").click()
+
+    assert theme.ROW_SELECTED_CLASS not in _filas_de_cartera(cuaderno)[0]._dom_classes
+    assert _seleccionar_fila(cuaderno, "Base").description == "Seleccionar"
+    assert "Nueva cartera" in _titulo_formulario(cuaderno)
+    assert _por_descripcion(cuaderno, "Dirección").disabled is False
+    assert all(b.description == "Seleccionar" for _, b in _opciones_redes(cuaderno))
+    assert all(b.description == "Seleccionar" for _, b in _opciones(cuaderno, "Tokens"))
+
+
+def test_listas_de_redes_y_tokens_tienen_desplazamiento(settings: Settings) -> None:
+    """Ambas listas comparten etiqueta alineada y el contenedor con desplazamiento del tema."""
     cuaderno = build_wallet_registry(settings)
 
     for etiqueta in ("Redes", "Tokens"):
         fila = _fila_con_etiqueta(cuaderno, etiqueta)
-        assert fila.children[0].layout.width == "110px"
-        assert fila.children[1].layout.flex_flow == "row wrap"
+        assert fila.children[0].layout.width == theme.LABEL_LAYOUT.width == "110px"
+        lista = fila.children[1]
+        assert theme.SELECTION_LIST_CLASS in lista._dom_classes
+        assert lista.layout.width == theme.SELECTION_LIST_LAYOUT.width
+    assert "max-height: 180px;" in theme.CSS
+    assert "overflow-y: auto;" in theme.CSS
+
+
+def test_catalogo_amplio_escala_con_boton_por_opcion(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Con varias redes y tokens más, cada opción conserva su botón y la lista sigue acotada."""
+    catalogo_original = WalletRegistryService.list_catalog
+    contratos = [f"0x{index:040x}" for index in range(1, 13)]
+
+    def catalogo_amplio(self: WalletRegistryService) -> dict[str, Any]:
+        catalogo = catalogo_original(self)
+        catalogo["networks"] = [
+            {"chain_id": 1000 + index, "name": f"red-{index}"} for index in range(1, 9)
+        ]
+        catalogo["tokens"] = [
+            {
+                "chain_id": 1000 + (index % 8) + 1,
+                "network": f"red-{(index % 8) + 1}",
+                "contract_address": contrato,
+                "asset_code": f"TOKEN_{index}",
+            }
+            for index, contrato in enumerate(contratos)
+        ]
+        return catalogo
+
+    monkeypatch.setattr(WalletRegistryService, "list_catalog", catalogo_amplio)
+    cuaderno = build_wallet_registry(settings)
+
+    assert not any(isinstance(w, widgets.SelectMultiple) for w in _walk(cuaderno))
+    assert len(_opciones_redes(cuaderno)) == 8
+    assert _opciones_tokens(cuaderno) == []
+    assert all(len(etiqueta.split(" · ")[2]) <= 11 for etiqueta in _opciones_tokens(cuaderno))
+
+    _elegir_red(cuaderno, "red-1", "red-2")
+
+    elegidas = {
+        etiqueta for etiqueta, b in _opciones_redes(cuaderno) if b.description == "Quitar selección"
+    }
+    assert elegidas == {"red-1", "red-2"}
+    assert len(_opciones_tokens(cuaderno)) == 4
+    assert all(" · red-1 · " in e or " · red-2 · " in e for e in _opciones_tokens(cuaderno))
+    assert all(contrato not in " ".join(_opciones_tokens(cuaderno)) for contrato in contratos)
+
+    _elegir_token(cuaderno, "TOKEN_0", "TOKEN_1")
+    assert sum(b.description == "Quitar selección" for _, b in _opciones(cuaderno, "Tokens")) == 2
+
+    _elegir_red(cuaderno, "red-1")
+
+    assert len(_opciones_tokens(cuaderno)) == 2
+    assert sum(b.description == "Quitar selección" for _, b in _opciones(cuaderno, "Tokens")) == 1
 
 
 def test_red_sin_tokens_guarda_sin_tokens(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Una red sin tokens en el catálogo no muestra botones de tokens y la cartera se guarda sin tokens."""
+    """Una red sin tokens en el catálogo no muestra opciones y la cartera se guarda sin tokens."""
     catalogo_original = WalletRegistryService.list_catalog
 
     def catalogo_con_red_vacia(self: WalletRegistryService) -> dict[str, Any]:
@@ -925,13 +1069,12 @@ def test_red_sin_tokens_guarda_sin_tokens(
 
     monkeypatch.setattr(WalletRegistryService, "list_catalog", catalogo_con_red_vacia)
     cuaderno = build_wallet_registry(settings)
-    _alternancia_red(cuaderno, "vacia").value = True
-    assert _tokens_visibles(cuaderno) == []
+    _elegir_red(cuaderno, "vacia")
+    assert _opciones_tokens(cuaderno) == []
 
     _por_descripcion(cuaderno, "Alias").value = "Sin tokens"
     _por_descripcion(cuaderno, "Dirección").value = WALLET_A
-    _alternancia_red(cuaderno, "vacia").value = False
-    _alternancia_red(cuaderno, "base").value = True
+    _elegir_red(cuaderno, "base")
     _boton(cuaderno, "Guardar").click()
 
     assert "dada de alta" in _salida(cuaderno)
@@ -1012,7 +1155,7 @@ def test_columnas_con_mismo_reparto_y_redes_y_direccion_centradas(settings: Sett
     """Escenario 1: cabecera y filas usan ``CELL_LAYOUT``; «Redes» y «Dirección» van centradas."""
     _cartera_en_base(settings, alias="Columnas")
     cuaderno = build_wallet_registry(settings)
-    cabecera = _bloque_tabla(cuaderno).children[1]
+    cabecera = _bloque_tabla(cuaderno).children[0]
     fila = _filas_de_cartera(cuaderno)[0]
 
     for celda in cabecera.children:
@@ -1023,14 +1166,16 @@ def test_columnas_con_mismo_reparto_y_redes_y_direccion_centradas(settings: Sett
         assert celda.layout.min_width == "0"
 
     centradas = {"cm-cell-center"}
-    assert centradas <= set(cabecera.children[1]._dom_classes)
     assert centradas <= set(cabecera.children[2]._dom_classes)
+    assert centradas <= set(cabecera.children[3]._dom_classes)
     assert not centradas & set(cabecera.children[0]._dom_classes)
-    assert not centradas & set(cabecera.children[3]._dom_classes)
-    assert centradas <= set(fila.children[1]._dom_classes)
+    assert not centradas & set(cabecera.children[1]._dom_classes)
+    assert not centradas & set(cabecera.children[4]._dom_classes)
     assert centradas <= set(fila.children[2]._dom_classes)
+    assert centradas <= set(fila.children[3]._dom_classes)
     assert not centradas & set(fila.children[0]._dom_classes)
-    assert not centradas & set(fila.children[3]._dom_classes)
-    assert isinstance(fila.children[2].children[0], widgets.Button)
-    assert "cm-address-link" in fila.children[2].children[0]._dom_classes
+    assert not centradas & set(fila.children[1]._dom_classes)
+    assert not centradas & set(fila.children[4]._dom_classes)
+    assert isinstance(fila.children[3].children[0], widgets.Button)
+    assert "cm-address-link" in fila.children[3].children[0]._dom_classes
     assert ".cm-cell-center" in theme.CSS

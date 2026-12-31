@@ -3,11 +3,11 @@ apm_version: 0.39.2
 manifest_targets:
 - opencode
 dependencies:
-- repo_url: venturars/delivery-workflow
+- repo_url: venturars/almanzara
   name: delivery-workflow
   host: github.com
-  resolved_commit: e455eda38b648f893eadcd05d576e0d21f20470f
-  version: 4.8.1
+  resolved_commit: 4647336fb40edbb2490feb0f93cd9d4c12a0cb6c
+  version: 4.8.2
   package_type: apm_package
   deployed_files:
   - .agents/skills/assign-author
@@ -42,7 +42,6 @@ dependencies:
   - .agents/skills/configure-models
   - .agents/skills/configure-models/LICENSE
   - .agents/skills/configure-models/SKILL.md
-  - .agents/skills/configure-models/assets/agent-profiles.json
   - .agents/skills/configure-models/scripts/configure-models.mjs
   - .agents/skills/configure-models/scripts/detect-active-tool.mjs
   - .agents/skills/configure-models/scripts/post-apm-apply.mjs
@@ -386,15 +385,6 @@ dependencies:
   - .agents/skills/stop-phoenix/LICENSE
   - .agents/skills/stop-phoenix/SKILL.md
   - .agents/skills/stop-phoenix/scripts/stop-phoenix.mjs
-  - .opencode/agents/code-developer.md
-  - .opencode/agents/code-tester.md
-  - .opencode/agents/concept-developer.md
-  - .opencode/agents/concept-tester.md
-  - .opencode/agents/legal-advisor.md
-  - .opencode/agents/pr-judge.md
-  - .opencode/agents/pr-reviewer.md
-  - .opencode/agents/pr-second-reviewer.md
-  - .opencode/agents/repo-reader.md
   deployed_file_hashes:
     .agents/skills/assign-author/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/assign-author/SKILL.md: sha256:b4edb96436e34516c5fe14cb1328ae6a0d2ced54c81466de7c235d050c643bb7
@@ -422,7 +412,6 @@ dependencies:
     .agents/skills/commit-changes/scripts/install-git-hooks.sh: sha256:b5865076e6ec42bae3b5e96388d0adb5a4180eee2b2eb047b0ab8007c456b038
     .agents/skills/configure-models/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/configure-models/SKILL.md: sha256:37d91583cd109c6f30a7e4aef32d5cdbfaef7af1e6a891fb0567eb5923f5c62f
-    .agents/skills/configure-models/assets/agent-profiles.json: sha256:0db214e211a38a0cdcc27ac6e97710a49ade18a4508f83ccc8dffd8692aac24d
     .agents/skills/configure-models/scripts/configure-models.mjs: sha256:dd8403f3897135f9e10323c39c58c1e42532a0138cb5c261983975e7ff6ebfd9
     .agents/skills/configure-models/scripts/detect-active-tool.mjs: sha256:eba0aa861786a9832c563a0da883f9c222ece9bccc2b4e2878a55e7fba1ce3ff
     .agents/skills/configure-models/scripts/post-apm-apply.mjs: sha256:3434b2005e6c234dd59eba9020a4d1248f139092d5703d2492dd665d5b5cf7d2
@@ -485,7 +474,7 @@ dependencies:
     .agents/skills/docs-review/assets/CONTRIBUTING.template.md: sha256:505a0def3cdf8a18089542a3524633065b804076e4e39184fbe0e00ecfdfa45e
     .agents/skills/docs-review/assets/LICENSE.template: sha256:9d60e67825f35011194323f72c0df6e6902134a102a32603d06d7225a478474f
     .agents/skills/docs-review/assets/NOTICE.template: sha256:efc603c9607e0239b6dd61394838222586242f9d349580723f4a892aa3520780
-    .agents/skills/docs-review/assets/README.template.md: sha256:0f94990bcf5166766bbb859514abfa9e8655d3b1cb7f9810d1d528a2069b5b2b
+    .agents/skills/docs-review/assets/README.template.md: sha256:36aabe445cc231c0a0cd071fc6131f80c3871af66f59ca998e83338264fd2995
     .agents/skills/docs-review/assets/SECURITY.template.md: sha256:1c705db86887efe27f08987e6c616e10013dc14e49de9efbc88a8c6d55a97dd8
     .agents/skills/docs-review/assets/env.example.template: sha256:5a15dacf2efd0ecd0ed576d3d379d62d59cd48bcdec0c92bb7679875293ebf90
     .agents/skills/docs-review/assets/reference.md: sha256:b48aa5291c7da79733e84bc70ee9c3f6aebf58fdbd8936e788e01edb7722addd
@@ -598,10 +587,10 @@ dependencies:
     .agents/skills/repo-map/scripts/render.py: sha256:d861d62d62dddd54c1b6850287f1e6ca298731754f324476e672d8111f5ddb08
     .agents/skills/repo-map/scripts/survey.py: sha256:6f128b0bb8ab59815c9763b035801ed5973e14fcad42947090807567b9f55c14
     .agents/skills/report-feedback/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .agents/skills/report-feedback/SKILL.md: sha256:7047a8f921ddcb03c25eeb693c15705d4dbfd827b6ad06a6d0dcf55aa1313108
-    .agents/skills/report-feedback/scripts/ensure-feedback-label.sh: sha256:d098507a170326632095594a4a8df1476c5dec43ac739451a2dfd32ab5f51a07
+    .agents/skills/report-feedback/SKILL.md: sha256:7ed13b62bb9bf71baf2772912bfb59d55b4a83fdbb7fd0b75d2f11f235ca3566
+    .agents/skills/report-feedback/scripts/ensure-feedback-label.sh: sha256:56192e733ce351d42876091f4a4fdc41c65bcd42f8fa393c3c034aede2bde02f
     .agents/skills/report-feedback/scripts/phoenix-spans.mjs: sha256:ae960cdac052b1cdaa1dd1a062a45486489fea7f9e1e3a7677632be123b7b9f2
-    .agents/skills/report-feedback/scripts/report-feedback.mjs: sha256:58513af7579e0870b7dc0e7b84e8a341a179441c8ed90305f2c5225b2fea8311
+    .agents/skills/report-feedback/scripts/report-feedback.mjs: sha256:d8ff656695c9ba785f44e99e1691aea1c7ff6a17ebef7e221923d060721ecd1c
     .agents/skills/review-pr/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/review-pr/SKILL.md: sha256:22051ecb94bd1bc1e024ea18efd2d12c9f2e2ff3d8c52ceeeef2e1150c07d1f1
     .agents/skills/review-pr/scripts/create-report-dir.mjs: sha256:2098f62a100645b849f60b6dd398f8fac5947f2cbf119918e50f8e07e4340c72
@@ -611,11 +600,11 @@ dependencies:
     .agents/skills/say-it-straight/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/say-it-straight/SKILL.md: sha256:635ec726e2307491943b3c84c778f564c24937f1e6218de5537f455af2496f43
     .agents/skills/setup-anythingllm/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .agents/skills/setup-anythingllm/SKILL.md: sha256:adadf2ae1a5939fe0a60f3ef81a8f3bc683e897b483de25cdc52139058df9600
-    .agents/skills/setup-anythingllm/scripts/setup-anythingllm.mjs: sha256:4c9132be266ddfc87f33fa9ebb7b8fa60f1f506fd854e13223ad4ded975ae8f1
+    .agents/skills/setup-anythingllm/SKILL.md: sha256:5fdc61168840bc3423c40a6f1d08d92eb028146c7c501ce5fff75263faaa205c
+    .agents/skills/setup-anythingllm/scripts/setup-anythingllm.mjs: sha256:6ceccb5fe5c7de008884e73a6bab9d3654551b15aa6ba912ee61a80a0af5a219
     .agents/skills/setup-auto-configure-models/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/setup-auto-configure-models/SKILL.md: sha256:e923ffbe29c0caaa6ee4abb43c15e25e527cbe9deb5a0cc9353f78f332623130
-    .agents/skills/setup-auto-configure-models/scripts/setup-auto-configure-models.mjs: sha256:9e4d60573c68fb74fd496a1ddb66e25cc4d91a49e85e3d25ebc607311334f038
+    .agents/skills/setup-auto-configure-models/scripts/setup-auto-configure-models.mjs: sha256:84ae681dac4c438af27b1d43b246bf8fe3510a781cfb3b3719a8930d68da0ce6
     .agents/skills/setup-compliance/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/setup-compliance/SKILL.md: sha256:e17daa6f5f0fe7f59ecc62b4cf6f541a20da2178da0e94ba9eb12519c491015f
     .agents/skills/setup-compliance/assets/ai-act-classification.md: sha256:ccaa579ed6f9076a3a81f592f3f9f329bb8712329f8b0c0d759ce6e17e213d54
@@ -668,14 +657,14 @@ dependencies:
     .agents/skills/setup-docs-rag/scripts/manifests.mjs: sha256:dca21ff60c24b559e66ebfd6facab8af93a720fd5473d43ebc3779508445cacb
     .agents/skills/setup-docs-rag/scripts/setup-docs-rag.mjs: sha256:65727c4d1ce7091394295c935a29e278082714512da78498c62e6fd643ee3b4b
     .agents/skills/setup-phoenix/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .agents/skills/setup-phoenix/SKILL.md: sha256:bf1803d993b949049759a128971e37bf37a36fd8237b7e1770fdf2be39915b1f
+    .agents/skills/setup-phoenix/SKILL.md: sha256:a720bf1367202f3cb49cc1dfffae078fc83d8eae83a42f928f1af15ea99819f2
     .agents/skills/setup-phoenix/assets/adapter-design.json: sha256:c7691c3a8a48e88ffc8d2dd869de20d1dcc80f1b8f0cae5fafc531bce13d3ba4
     .agents/skills/setup-phoenix/assets/opencode-plugin/index.ts: sha256:21b1f9ddf8f428460d03a87c869147fe7978f8d2486916d8a4398775b1c11ce1
     .agents/skills/setup-phoenix/assets/telemetry-capability-matrix.json: sha256:1cf1761ae160e1374fea06b87e82bc06d0802d86f52b04919acf252accf79d78
     .agents/skills/setup-phoenix/scripts/eval.mjs: sha256:44c8d5b580e8c275e7452426bafaf42c6a118a0bb78907f89efa54fe49b4375b
     .agents/skills/setup-phoenix/scripts/phoenix-process.mjs: sha256:613a65d96efda2f71c1b265b9eb72fba1d000af9c2ca28d37ebbd20d5d1a2ab0
     .agents/skills/setup-phoenix/scripts/phoenix-spans.mjs: sha256:ae960cdac052b1cdaa1dd1a062a45486489fea7f9e1e3a7677632be123b7b9f2
-    .agents/skills/setup-phoenix/scripts/setup-phoenix.mjs: sha256:c968b5d9ad00884e6dde981330aec159e9073ec30e7ca8651301c670983e6b2e
+    .agents/skills/setup-phoenix/scripts/setup-phoenix.mjs: sha256:53b32f8d3fc4ae128c0a747907aee24520fe105adfce568c861e84a59a5b3cb3
     .agents/skills/setup-phoenix/scripts/telemetry/adapters/claude.mjs: sha256:84009f859a82bd3347a2b86ed4953fe30c8c80f2fc69e152cf7b0cc8582fb63f
     .agents/skills/setup-phoenix/scripts/telemetry/adapters/codex.mjs: sha256:8381a606d4d8c1dea0cf3f29e09cbdccab0159e3a4ac35fce740f5f051e04c0c
     .agents/skills/setup-phoenix/scripts/telemetry/adapters/cursor.mjs: sha256:764014bd6490f1f2f76dc9e561eb521e596d2d206f80eecac7400841c7d79e46
@@ -689,7 +678,7 @@ dependencies:
     .agents/skills/setup-phoenix/scripts/telemetry/queue.mjs: sha256:b4c6f27f56366c51ef3fce865f02f99ec809f5a2e6c5672d0f9a9a8bcb451b40
     .agents/skills/setup-phoenix/scripts/telemetry/send.mjs: sha256:d556cb05b09b2ce4e312ec8dc13f1dc1bb20f27ddd8bb6b8a3843c752c9f1c41
     .agents/skills/setup-phoenix/scripts/telemetry/session-state.mjs: sha256:d112b28ecc7293d08be313126a51b66bcc249f3bfe3584abcef30f7acc373d40
-    .agents/skills/setup-phoenix/scripts/telemetry/version.mjs: sha256:bf9651cefe04d1013977e6a94342bf846b68a2dff68979f85d91dcc8285de58b
+    .agents/skills/setup-phoenix/scripts/telemetry/version.mjs: sha256:212844fc7c519f69590a4d4b5e4bc977c4118bd7921401cab003c99cdc61da28
     .agents/skills/setup-rules-guard/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/setup-rules-guard/SKILL.md: sha256:0db4ded19235c0f3e22704fb0f952f464c2ae67cecb3f0f9d3996e0f488bbaa0
     .agents/skills/setup-rules-guard/assets/opencode-plugin/index.ts: sha256:d39c5fe2a08cc2f1082c041020f528893a68f9b2e48a35cee97eac1a56727e58
@@ -728,16 +717,7 @@ dependencies:
     .agents/skills/stop-phoenix/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/stop-phoenix/SKILL.md: sha256:af426b585a7f083370fa0e452ed388be235dcf9f3d376c4f66fe5df7a41875ac
     .agents/skills/stop-phoenix/scripts/stop-phoenix.mjs: sha256:61a407e935634d32296bb47a2e3aa1e8e1eac59dcb85ca761b1edad9ef41f788
-    .opencode/agents/code-developer.md: sha256:ec73cc4028f60d8ef2243e43d9eda7ee850977d5ceb0aa321be24b394cb1f68b
-    .opencode/agents/code-tester.md: sha256:beee3fd8ebf5e1661565e27f082ad951b3c8cec1f8723bcfd25cdb1be0b1192f
-    .opencode/agents/concept-developer.md: sha256:0d3cd22975858ec1900c2d856d7761749f93d1ef0a939cd663b617d43e777622
-    .opencode/agents/concept-tester.md: sha256:534363d75d6bdaf22a62481cc45d62f751c5ee5c4776382efe8c571adb011f6f
-    .opencode/agents/legal-advisor.md: sha256:de5b1d3b7388186794ff2fa541d9db1513cdd4132185a83f91c8abe205d0535c
-    .opencode/agents/pr-judge.md: sha256:b0fc8a2b726644f16b3f4bf01708d2d8a6f55cbb68b83ecff07bcff917d3cafd
-    .opencode/agents/pr-reviewer.md: sha256:e6d685d833990303b7ed56240ceebacdac241803ff955c387ad7f1087ab391a1
-    .opencode/agents/pr-second-reviewer.md: sha256:ab8dcb26710b595d827c2e036b20e727ca616154477625b4b0bc5008020c40d9
-    .opencode/agents/repo-reader.md: sha256:62c2e4d495ae65c41f5dc657565cf003f672f39ae84e8f76171eb35f796e5b43
-  content_hash: sha256:ea04b0ba71414de95cbb07a11b05a116b01dd39b814fed51765f2e7a1d2a79cb
+  content_hash: sha256:3b4edfead9ca2f09ec55dffcdba1d40cac4d74a054f5ca716aa94050684b7176
   package_targets:
   - claude
   - codex
@@ -877,15 +857,164 @@ dependencies:
     source: LICENSE
     hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - repo_url: venturars/delivery-workflow
-  name: delivery-workflow-opencode-commands
+  name: delivery-workflow
   host: github.com
   resolved_commit: e455eda38b648f893eadcd05d576e0d21f20470f
-  resolved_ref: e455eda38b648f893eadcd05d576e0d21f20470f
+  version: 4.8.1
+  package_type: apm_package
+  deployed_files:
+  - .agents/skills/configure-models/assets/agent-profiles.json
+  deployed_file_hashes:
+    .agents/skills/configure-models/assets/agent-profiles.json: sha256:0db214e211a38a0cdcc27ac6e97710a49ade18a4508f83ccc8dffd8692aac24d
+  content_hash: sha256:ea04b0ba71414de95cbb07a11b05a116b01dd39b814fed51765f2e7a1d2a79cb
+  package_targets:
+  - claude
+  - codex
+  - cursor
+  - opencode
+  carried_licenses:
+  - path: .apm/skills/assign-author/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/assign-reviewers/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/check-status/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/close-issue/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/commit-changes/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/configure-models/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/data-protection-guideline/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/delivery-workflow/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/docker-best-practices/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/docs-review/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/edit-pull-request/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/expand-sandbox/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/github-cache/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/help-me-to-think/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/interview-free/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/interview-with-repo/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/issue-spec/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/launch-push/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/layered-architecture-guideline/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/link-pr-to-issue/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/manage-branch/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/manage-draft/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/manage-empty-commit/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/manage-issue/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/manage-pr/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/pull-changes/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/ready-pull-request/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/repo-map/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/report-feedback/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/review-pr/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/say-it-straight/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-anythingllm/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-auto-configure-models/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-compliance/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-constitution/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-discord-notifications/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-docs-rag/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-phoenix/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-rules-guard/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-sandbox/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-simple-mode/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-sonarqube/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/start-phoenix/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/stop-phoenix/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+- repo_url: venturars/almanzara
+  name: delivery-workflow-opencode-commands
+  host: github.com
+  resolved_commit: 4647336fb40edbb2490feb0f93cd9d4c12a0cb6c
+  resolved_ref: 4647336fb40edbb2490feb0f93cd9d4c12a0cb6c
   version: 0.0.0
   virtual_path: opencode-commands
   is_virtual: true
   depth: 2
-  resolved_by: venturars/delivery-workflow
+  resolved_by: venturars/almanzara
   package_type: apm_package
   deployed_files:
   - .opencode/commands/assign-author.md
@@ -977,67 +1106,51 @@ dependencies:
     .opencode/commands/setup-sonarqube.md: sha256:593d161cdf1d028a1082969307fff45f78139f44cb4725c6e5131b20b406b125
     .opencode/commands/start-phoenix.md: sha256:f675cb38b0206003aab0564de8e819e8c27e20f3c85366bb8937812c6b97c478
     .opencode/commands/stop-phoenix.md: sha256:fb4b2ad8bf4e1293ea85f88dd626e9ed0d56ab921dc220224098c53e5dafd0c0
-  content_hash: sha256:7e790a31dc13d1972f22dd24519abef68f099671a6b80daf305f07f5786b9d56
+  content_hash: sha256:e7e4813f75218c7fe07d6e386574e6522113baf6af1c1dadc5d45e7d4c15d845
   package_targets:
   - opencode
-  carried_licenses:
-  - path: LICENSE
-    source: LICENSE
-    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-- repo_url: venturars/delivery-workflow
+- repo_url: venturars/almanzara
   name: delivery-workflow-rules-guard-claude
   host: github.com
-  resolved_commit: e455eda38b648f893eadcd05d576e0d21f20470f
-  resolved_ref: e455eda38b648f893eadcd05d576e0d21f20470f
+  resolved_commit: 4647336fb40edbb2490feb0f93cd9d4c12a0cb6c
+  resolved_ref: 4647336fb40edbb2490feb0f93cd9d4c12a0cb6c
   version: 0.0.0
   virtual_path: rules-guard-claude
   is_virtual: true
   depth: 2
-  resolved_by: venturars/delivery-workflow
+  resolved_by: venturars/almanzara
   package_type: apm_package
-  content_hash: sha256:6ae8704c86d2e9bdbb18a64d45e14df949c1465f8e66a7f6a7f439b6a8eada0f
+  content_hash: sha256:e97f9c459bd2866c8a3a627ab15cfcbab2904619f28aa418a1c07444ea27d99c
   package_targets:
   - claude
-  carried_licenses:
-  - path: LICENSE
-    source: LICENSE
-    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-- repo_url: venturars/delivery-workflow
+- repo_url: venturars/almanzara
   name: delivery-workflow-rules-guard-codex
   host: github.com
-  resolved_commit: e455eda38b648f893eadcd05d576e0d21f20470f
-  resolved_ref: e455eda38b648f893eadcd05d576e0d21f20470f
+  resolved_commit: 4647336fb40edbb2490feb0f93cd9d4c12a0cb6c
+  resolved_ref: 4647336fb40edbb2490feb0f93cd9d4c12a0cb6c
   version: 0.0.0
   virtual_path: rules-guard-codex
   is_virtual: true
   depth: 2
-  resolved_by: venturars/delivery-workflow
+  resolved_by: venturars/almanzara
   package_type: apm_package
-  content_hash: sha256:1d5b46a7c58a36375caa0038be38d0aab2eac394a02b30c0bd2965be70362bda
+  content_hash: sha256:d74b561ed9e4d7d65f9c53b62f0aee8e817380c420743178c71ad98fecbbc534
   package_targets:
   - codex
-  carried_licenses:
-  - path: LICENSE
-    source: LICENSE
-    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-- repo_url: venturars/delivery-workflow
+- repo_url: venturars/almanzara
   name: delivery-workflow-rules-guard-cursor
   host: github.com
-  resolved_commit: e455eda38b648f893eadcd05d576e0d21f20470f
-  resolved_ref: e455eda38b648f893eadcd05d576e0d21f20470f
+  resolved_commit: 4647336fb40edbb2490feb0f93cd9d4c12a0cb6c
+  resolved_ref: 4647336fb40edbb2490feb0f93cd9d4c12a0cb6c
   version: 0.0.0
   virtual_path: rules-guard-cursor
   is_virtual: true
   depth: 2
-  resolved_by: venturars/delivery-workflow
+  resolved_by: venturars/almanzara
   package_type: apm_package
-  content_hash: sha256:be3bd3eb3b6768f2632406319766e2b7db2f9a66ba1d892917231ce60d21db97
+  content_hash: sha256:9b47358283d934cf9f567540d9c47e90c4a892114c7a1a02420bd94a2d10f752
   package_targets:
   - cursor
-  carried_licenses:
-  - path: LICENSE
-    source: LICENSE
-    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 deployments:
 - kind: uri
   target: mcp
@@ -1063,8 +1176,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -1072,8 +1185,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -1081,8 +1194,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b4edb96436e34516c5fe14cb1328ae6a0d2ced54c81466de7c235d050c643bb7
 - kind: project-relative
   target: opencode
@@ -1090,8 +1203,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -1099,8 +1212,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -1108,8 +1221,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -1117,8 +1230,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -1126,8 +1239,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:edca91a737c6687d47353b84e1f344aab4ab41b90170b5e8840fbd8ecf179946
 - kind: project-relative
   target: opencode
@@ -1135,8 +1248,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -1144,8 +1257,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -1153,8 +1266,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -1162,8 +1275,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -1171,8 +1284,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:958429468b9dddd1786731e0dce927412e3dd36122d5cb225dccf426231d45a3
 - kind: project-relative
   target: opencode
@@ -1180,8 +1293,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:925fe262f780bbf89c4bf7ea115680dec012d2a39e0d5dcc10cce51bece63bb5
 - kind: project-relative
   target: opencode
@@ -1189,8 +1302,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -1198,8 +1311,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -1207,8 +1320,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:63ea1ae570a23bfad5ca571833058d7c9cbb816f3d9b20c5edd216a420b42eed
 - kind: project-relative
   target: opencode
@@ -1216,8 +1329,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:57e82c1aeaa5a14049cbd69464cd48c740036fc1cfa883dd01f7fa5330e7019a
 - kind: project-relative
   target: opencode
@@ -1225,8 +1338,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -1234,8 +1347,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -1243,8 +1356,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5eeff66196f3ba237cd90f4c6d13cea7099518b1c4cff0104026fd9e69a36973
 - kind: project-relative
   target: opencode
@@ -1252,8 +1365,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -1261,8 +1374,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -1270,8 +1383,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -1279,8 +1392,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -1288,8 +1401,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:14658a5cb60d7eab32c3aa464be9a63b06845dce8bd47cf5e2bc093106c176c2
 - kind: project-relative
   target: opencode
@@ -1297,8 +1410,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:0c6b756fc0f4bfb77dd45a47e39b76de6553be06714ad808e0d46ca764aebbec
 - kind: project-relative
   target: opencode
@@ -1306,8 +1419,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:4fc1c0b82a0f9ead7db060851d805c72f8024490bc969451fa44632155085a2a
 - kind: project-relative
   target: opencode
@@ -1315,8 +1428,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b5865076e6ec42bae3b5e96388d0adb5a4180eee2b2eb047b0ab8007c456b038
 - kind: project-relative
   target: opencode
@@ -1324,8 +1437,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -1333,8 +1446,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -1342,8 +1455,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:37d91583cd109c6f30a7e4aef32d5cdbfaef7af1e6a891fb0567eb5923f5c62f
 - kind: project-relative
   target: opencode
@@ -1360,8 +1473,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:dd8403f3897135f9e10323c39c58c1e42532a0138cb5c261983975e7ff6ebfd9
 - kind: project-relative
   target: opencode
@@ -1369,8 +1482,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:eba0aa861786a9832c563a0da883f9c222ece9bccc2b4e2878a55e7fba1ce3ff
 - kind: project-relative
   target: opencode
@@ -1378,8 +1491,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:3434b2005e6c234dd59eba9020a4d1248f139092d5703d2492dd665d5b5cf7d2
 - kind: project-relative
   target: opencode
@@ -1387,8 +1500,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -1396,8 +1509,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -1405,8 +1518,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:40fed224b7d2ca51421f0aeced7c3143c11f66386ff0a04aed36bccbe2163e72
 - kind: project-relative
   target: opencode
@@ -1414,8 +1527,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:492ff0e6a5c3ba9150957944e35c99394a0f23049e2676f5b6cc7b707e21e822
 - kind: project-relative
   target: opencode
@@ -1423,8 +1536,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:7724d30a88ee121785622e60905d8fc414e20beae6fb5f0e82da0b8fcd58a112
 - kind: project-relative
   target: opencode
@@ -1432,8 +1545,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b6b0c4788c3f41bfbce5e3785d34296c73c875b051636bcaae1b8e9470c97fcf
 - kind: project-relative
   target: opencode
@@ -1441,8 +1554,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:3b3d7fe5399ea457eb3084c9039ad8f2ba5abce42c968b677ebaac5d5aa5df9d
 - kind: project-relative
   target: opencode
@@ -1450,8 +1563,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:eab72a181a0d02e05342d552860482ca23c41ea1f3bb94adbc1b15e19558cb4e
 - kind: project-relative
   target: opencode
@@ -1459,8 +1572,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:714647c01d0074dd25c280e16144e6c2689dc645b3205fbc91b6429d080f09f4
 - kind: project-relative
   target: opencode
@@ -1468,8 +1581,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:c7c85da3771e18bb5e5d209b879d2d551fd01a391a978f8e4a6958f0447e2e0a
 - kind: project-relative
   target: opencode
@@ -1477,8 +1590,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:ab3968d36cff358c46472e3b17fa3a36aec01184aa8b9d1344588b2d396c0620
 - kind: project-relative
   target: opencode
@@ -1486,8 +1599,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:42998b9825554709a3de3e9af90c2f7fe8e41f94605b44d5dda0f2690d3d8ce5
 - kind: project-relative
   target: opencode
@@ -1495,8 +1608,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:93a5c753b30a7b588beb443ae7fddfcc2059f5dc94883631bb84af1b585529a5
 - kind: project-relative
   target: opencode
@@ -1504,8 +1617,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:522af8125a9565fcef7c302e42a0e7237bd60d9caa6a7ed4f4374a0c10b71ec6
 - kind: project-relative
   target: opencode
@@ -1513,8 +1626,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:f41ea33b07dd97eb2454db7643672909e60101080b7913a4d408642ee1ff983f
 - kind: project-relative
   target: opencode
@@ -1522,8 +1635,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:6b6c849897ff50837b1e3447b67cca568ec268c5a5ea0d6d08560f880a5672f4
 - kind: project-relative
   target: opencode
@@ -1531,8 +1644,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:c7a5724c3accdd8dd7d1ff1f7865bae35269675920a30be0350012590360392c
 - kind: project-relative
   target: opencode
@@ -1540,8 +1653,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5f72fb8505b809e40046d0c1a5267af4d700ff20b2b7ce3a84d385ce3ffa47d3
 - kind: project-relative
   target: opencode
@@ -1549,8 +1662,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:0ec5728b2eb45b931d8382f716e1fa9152a0bca0c921d05b6646787055379897
 - kind: project-relative
   target: opencode
@@ -1558,8 +1671,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5319ccb1c1e14af0b0e7e173e102c827ed9ee766b04c46ddc90007501a7d9669
 - kind: project-relative
   target: opencode
@@ -1567,8 +1680,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b5561a46843a612ec801b4ab18619deddd01341d4a003816a129fd3ab79ab309
 - kind: project-relative
   target: opencode
@@ -1576,8 +1689,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:700613615829c253733858d1f9da32e120af4964c717d205bd19250da2b4ee9c
 - kind: project-relative
   target: opencode
@@ -1585,8 +1698,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:66eb54ea0c5863c2a0b863802dbe0e4db61acea646ff993855224debae569f48
 - kind: project-relative
   target: opencode
@@ -1594,8 +1707,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:1b744e47f37a526a92e4079dd9723bd4dd8332a70cfa2050dd6dca333d12f925
 - kind: project-relative
   target: opencode
@@ -1603,8 +1716,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:ce0f38ba66808b6a280f65b090f8cc42b634ea74acf9b2056697967fd233fa50
 - kind: project-relative
   target: opencode
@@ -1612,8 +1725,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:6a41a6eec4352c346b70fba54de4705d3fdcb6df90505c9cee79967f39d5e92a
 - kind: project-relative
   target: opencode
@@ -1621,8 +1734,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:ae7d8f71c59042e0bcc2304c0aab428ec8d1d13d2cac2a41058cbbce29c62163
 - kind: project-relative
   target: opencode
@@ -1630,8 +1743,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:45ee0b282d9c9128c29eb6e971868eaa531fd5f59c50372b66e18c72e1ce8a77
 - kind: project-relative
   target: opencode
@@ -1639,8 +1752,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:4aa199eac6da8fece14ee66a2a67864eef77d27be9176a6c0651fa219ba10dd2
 - kind: project-relative
   target: opencode
@@ -1648,8 +1761,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:3f129020809b41091dc21a4c7f812bff4abd038a4315e4d002d6734d8343ec06
 - kind: project-relative
   target: opencode
@@ -1657,8 +1770,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:745f15d6c16b6c2201623969df5b7ec4f6fadb7e7bd030deb4c46b6729780910
 - kind: project-relative
   target: opencode
@@ -1666,8 +1779,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:2d23a4c694443a450d0409fa03a3a324b9473fdbcbe41454aab3d2d217ca91b3
 - kind: project-relative
   target: opencode
@@ -1675,8 +1788,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:7360ec07b49d487fe718dc02ac0ca8cdd72b829d46a0b56e0f6ffec1e38d0f39
 - kind: project-relative
   target: opencode
@@ -1684,8 +1797,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:7bdd9133502e490a0d3a74b233991b47b7086d22a29af88d7c4dcf1e98b030cb
 - kind: project-relative
   target: opencode
@@ -1693,8 +1806,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:7319856caa4c7c44bb7d05a87ca9ad61a3ce2f67d1336a10cc9366535af44bcf
 - kind: project-relative
   target: opencode
@@ -1702,8 +1815,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:81e2e32189db9193b793c21456202155fb8990812c2886f798478f467b43341d
 - kind: project-relative
   target: opencode
@@ -1711,8 +1824,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -1720,8 +1833,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -1729,8 +1842,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5713e33484d463d2d465e72ee534bba5d0a4654c8e891652f766aa740e963ec3
 - kind: project-relative
   target: opencode
@@ -1738,8 +1851,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b21ea0d5af6cd153db56b99b57b2c104c8ce3ef8c6431d33fe030a6a1b9002a8
 - kind: project-relative
   target: opencode
@@ -1747,8 +1860,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b66507ed8f86e7c99fd629b14a1525179e6d81205ee51d2de46519d2281086fb
 - kind: project-relative
   target: opencode
@@ -1756,8 +1869,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:c73475ff3ed9a06d99a18795054b6de43a08338dbea4cc6923324ff09dc9f9db
 - kind: project-relative
   target: opencode
@@ -1765,8 +1878,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:15c859b3c94ad1429162b895ec33cb6d13f2aa5c1bfbcba3536264fe89de8721
 - kind: project-relative
   target: opencode
@@ -1774,8 +1887,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:60bc4428ca28374d40dd379c3c9cfc738fec8c5f1a335b92d6f0f0a4f91d14ed
 - kind: project-relative
   target: opencode
@@ -1783,8 +1896,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -1792,8 +1905,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -1801,8 +1914,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:2fb028c89bd69b275452336ef77b8980f149ad9e7f136035f2d125f1cf0e00b9
 - kind: project-relative
   target: opencode
@@ -1810,8 +1923,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:89598ffef9f0a9e197c8577a2abc3b0a94c2f32cb8967b725f3a5ec5b6378594
 - kind: project-relative
   target: opencode
@@ -1819,8 +1932,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:eb20e3ea483223046a740ae8a83da0348d0a377e5f1cb768d2fb1b28a9dcf856
 - kind: project-relative
   target: opencode
@@ -1828,8 +1941,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:2c696226e4deadb691303f9fbb1652b749e8075adeb37fb49b80193586a6d1c6
 - kind: project-relative
   target: opencode
@@ -1837,8 +1950,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:6770699ac240509834a3bdb6a97a8bca94bbc1d2187714263ac1364b926aa25d
 - kind: project-relative
   target: opencode
@@ -1846,8 +1959,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:f55a66d86798697f123c1b2e94d70cfa04bb0e443f42516499a4301ecce7d78f
 - kind: project-relative
   target: opencode
@@ -1855,8 +1968,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:00a03e3035f2f2dd5d2e4dc5d38e40f2eec22302c68ae5572a6417e7dda0f4ce
 - kind: project-relative
   target: opencode
@@ -1864,8 +1977,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:1014e72fb868502b9c2a743acb4f8bdbb8ad89a56741a1a44292d8268279f78a
 - kind: project-relative
   target: opencode
@@ -1873,8 +1986,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:502d57f3941c485e506e542c036c170be1307d95b6929a3ec13331eedec15e30
 - kind: project-relative
   target: opencode
@@ -1882,8 +1995,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -1891,8 +2004,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -1900,8 +2013,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:2127c65b19abdf50e57ceefb0ef4277debf12f4cdc7f1fdcdc3d6637ee84eac1
 - kind: project-relative
   target: opencode
@@ -1909,8 +2022,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:a7b64cb2bd489646506c8b9d1cb417e4a72c5c4acb8673ab1f15c54613f78545
 - kind: project-relative
   target: opencode
@@ -1918,8 +2031,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e54622af97af9a221de2cabbb17108d34ec13fd65828a0c45a4966824a4f8a61
 - kind: project-relative
   target: opencode
@@ -1927,8 +2040,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:505a0def3cdf8a18089542a3524633065b804076e4e39184fbe0e00ecfdfa45e
 - kind: project-relative
   target: opencode
@@ -1936,8 +2049,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:9d60e67825f35011194323f72c0df6e6902134a102a32603d06d7225a478474f
 - kind: project-relative
   target: opencode
@@ -1945,8 +2058,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:efc603c9607e0239b6dd61394838222586242f9d349580723f4a892aa3520780
 - kind: project-relative
   target: opencode
@@ -1954,17 +2067,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:0f94990bcf5166766bbb859514abfa9e8655d3b1cb7f9810d1d528a2069b5b2b
+  - venturars/almanzara
+  active_owner: venturars/almanzara
+  content_hash: sha256:36aabe445cc231c0a0cd071fc6131f80c3871af66f59ca998e83338264fd2995
 - kind: project-relative
   target: opencode
   value: .agents/skills/docs-review/assets/SECURITY.template.md
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:1c705db86887efe27f08987e6c616e10013dc14e49de9efbc88a8c6d55a97dd8
 - kind: project-relative
   target: opencode
@@ -1972,8 +2085,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5a15dacf2efd0ecd0ed576d3d379d62d59cd48bcdec0c92bb7679875293ebf90
 - kind: project-relative
   target: opencode
@@ -1981,8 +2094,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b48aa5291c7da79733e84bc70ee9c3f6aebf58fdbd8936e788e01edb7722addd
 - kind: project-relative
   target: opencode
@@ -1990,8 +2103,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:68bdcba364848c6c09e0268962cf3e95592eb8496f647a516108b350112509aa
 - kind: project-relative
   target: opencode
@@ -1999,8 +2112,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2008,8 +2121,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2017,8 +2130,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:573231965a627dcbe06ac829a494adb2185964e11322232b5ef682a844df52cc
 - kind: project-relative
   target: opencode
@@ -2026,8 +2139,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -2035,8 +2148,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -2044,8 +2157,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2053,8 +2166,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2062,8 +2175,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b1814b54a77e2d2d24d06f03287ee945bf15657e08b83f842cb59ebcd0d47d18
 - kind: project-relative
   target: opencode
@@ -2071,8 +2184,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:f3d4ed7361f59088a56b86bef71d38473d95598f81f86739d073a81598522963
 - kind: project-relative
   target: opencode
@@ -2080,8 +2193,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2089,8 +2202,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2098,8 +2211,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:56e008c39f65973d001dadd3097054b5e94f79b38539e0b6e344c57b4cdbc7d0
 - kind: project-relative
   target: opencode
@@ -2107,8 +2220,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -2116,8 +2229,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:0132bd57e6354a442349b7ec4e41c582ac69c065e50c3fd154e2682770528134
 - kind: project-relative
   target: opencode
@@ -2125,8 +2238,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -2134,8 +2247,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2143,8 +2256,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2152,8 +2265,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:984984b872941547a457caa8aad2a18b919d096b6a0be29d17dc3a7cc4bb734f
 - kind: project-relative
   target: opencode
@@ -2161,8 +2274,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2170,8 +2283,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2179,8 +2292,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cde4e496ea6c762dba4ab679693595aba27a018894ae73c2570c15013106b9d0
 - kind: project-relative
   target: opencode
@@ -2188,8 +2301,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2197,8 +2310,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2206,8 +2319,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:8d7cc530892a24e6fb88a31fc9b0935952c7c4a282177e15510f38f4ef009d8b
 - kind: project-relative
   target: opencode
@@ -2215,8 +2328,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2224,8 +2337,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2233,8 +2346,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:f5690345b1e6cc41b2315a44fd45f0773eed7b20c9c806eb5a281734ac4c0d06
 - kind: project-relative
   target: opencode
@@ -2242,8 +2355,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:ba9c10c831d04d9968cb5c6602c7644c6d5ce1f9b2778df661a13e1cb6275637
 - kind: project-relative
   target: opencode
@@ -2251,8 +2364,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:acc9b5b335dd3b476c6663ec8396295e7056231e7136210bba1eeac3a38c77b6
 - kind: project-relative
   target: opencode
@@ -2260,8 +2373,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:599224f420f80b066bbaf46cc39f65c7589aa3a88f0f0563692bd9c830a71e2c
 - kind: project-relative
   target: opencode
@@ -2269,8 +2382,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:7de3c73854f7f58a786eea536c76179224350bc62e188f563de17149828bbcbf
 - kind: project-relative
   target: opencode
@@ -2278,8 +2391,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -2287,8 +2400,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -2296,8 +2409,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e21ffc86bb6c54fe9cd6cbe8290825cf1ac9609524002a9c247b2673aca83355
 - kind: project-relative
   target: opencode
@@ -2305,8 +2418,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2314,8 +2427,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2323,8 +2436,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:1bd583242eeeb8b5af20775751ea436b852387f011a63e052726de6846b8b94d
 - kind: project-relative
   target: opencode
@@ -2332,8 +2445,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e4878b919643b38d779d9ad8b1cc77836183a4e32a238b85897c0052360f3763
 - kind: project-relative
   target: opencode
@@ -2341,8 +2454,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2350,8 +2463,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2359,8 +2472,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:513bd34be8ab3b0ffecaefeb96712ff7d7cfcb777b354857dfbbc90310e8da3f
 - kind: project-relative
   target: opencode
@@ -2368,8 +2481,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:a4e1186467c8faa2ac7885f42cd354dddd1fd7363c348697a344b2e1fd8684f5
 - kind: project-relative
   target: opencode
@@ -2377,8 +2490,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:a1f46b35e9fd0162072cb661b0ce73e9bf09108ad3fad7f91a0b4445bc27be5b
 - kind: project-relative
   target: opencode
@@ -2386,8 +2499,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:2644fbfb1e38760223a85bc52c56281faea161ed2c19312b674feb02a3791329
 - kind: project-relative
   target: opencode
@@ -2395,8 +2508,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:f2f81cfc20ac9784c1acb81b02fdd4d92e3e2052d81131d6b2e592afde9397e2
 - kind: project-relative
   target: opencode
@@ -2404,8 +2517,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:317bf35bbd96897ad905ac2c07b9f7b412bfe537b93fdf2fe50e37dbbc168d3a
 - kind: project-relative
   target: opencode
@@ -2413,8 +2526,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:da7e10574a5cbeb315e1225cad2519f4dc4d58676ab6a86eb4fdeb702b1cf8c8
 - kind: project-relative
   target: opencode
@@ -2422,8 +2535,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:c749423fae9b801c148c7b1c9b7f386aefbfbe353a7c0966e133ad15ce087169
 - kind: project-relative
   target: opencode
@@ -2431,8 +2544,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:557ffc89ed33a76ae28ae8034ff568302d36e97bf1670e4bd749bfbc630c20ec
 - kind: project-relative
   target: opencode
@@ -2440,8 +2553,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2449,8 +2562,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2458,8 +2571,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:36da705739ecd124a474453efd9bd7fe87bd294bbace84750d575fee640689b5
 - kind: project-relative
   target: opencode
@@ -2467,8 +2580,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -2476,8 +2589,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -2485,8 +2598,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2494,8 +2607,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2503,8 +2616,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:3b55a95d79c7d45dc7824af5d85bfe52ecd839ab0180d3074e4f68f8183558ca
 - kind: project-relative
   target: opencode
@@ -2512,8 +2625,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b4541ab75cc902c0aff2ddae2ef35e0f58ea69925879e0926413fe27c9777f4e
 - kind: project-relative
   target: opencode
@@ -2521,8 +2634,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2530,8 +2643,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2539,8 +2652,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:724c0d908f4ffe3b5785e751a3d3fb0818007025b51a9066a8ebcce83e20d026
 - kind: project-relative
   target: opencode
@@ -2548,8 +2661,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -2557,8 +2670,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -2566,8 +2679,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2575,8 +2688,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2584,8 +2697,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:8cdbddd1a9e8a4728b018c2cec00faf01f20ff33fccfe795ff41162ee44879d2
 - kind: project-relative
   target: opencode
@@ -2593,8 +2706,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:756b97417c6561665e9ce41a556fd40995ceac843b583aa375decb5aaa4bbea5
 - kind: project-relative
   target: opencode
@@ -2602,8 +2715,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2611,8 +2724,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2620,8 +2733,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:59ef515c3e17db55c19e7945c50c6cbd84fdb54f7b1ae4a42240601724648f76
 - kind: project-relative
   target: opencode
@@ -2629,8 +2742,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e4b4f9b169257d03eb80a93cf09f7f006d6695e1b66fa9b7b5758421ab1d8cf2
 - kind: project-relative
   target: opencode
@@ -2638,8 +2751,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:916e0089b4c38e4fd7fa5b9e11ab6c4c0cfefd0b1bd9539d51fdd14109181e0f
 - kind: project-relative
   target: opencode
@@ -2647,8 +2760,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:9733cadfddfe7a193b560b8192a343a0bb689873aef54243192b66c4ab14e129
 - kind: project-relative
   target: opencode
@@ -2656,8 +2769,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:061060e0552c0410cdb0973b905026399c7e386522e059e0848c9188b882ca02
 - kind: project-relative
   target: opencode
@@ -2665,8 +2778,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:3e3cf68b47ee04aa297b427fdf9d816310d53682a1f7de26c347d43b20b49ca8
 - kind: project-relative
   target: opencode
@@ -2674,8 +2787,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:84a9ea124d4254f1d3e3d37554d7441855bd7db2654c43a52bbe2910d6d34332
 - kind: project-relative
   target: opencode
@@ -2683,8 +2796,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:65f6c352588e2728a0e430227f653da85e1ac85799a448573cf4d4c85df09b8a
 - kind: project-relative
   target: opencode
@@ -2692,8 +2805,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:2c6cb8587300479b96a17fc8b15f1a508e0124ec420fcaef1e735ddbbde6dd80
 - kind: project-relative
   target: opencode
@@ -2701,8 +2814,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:33d9d232ba32b478368ca8c43d1bfdb07c4d5d49e9fb113e784c47dd6cab8e18
 - kind: project-relative
   target: opencode
@@ -2710,8 +2823,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -2719,8 +2832,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -2728,8 +2841,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:53c0ba3fd880691737861ebcdd160aaab26b655feb6b77144697c1c0905b42e4
 - kind: project-relative
   target: opencode
@@ -2737,8 +2850,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2746,8 +2859,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2755,8 +2868,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:27c52b92b7723f59c88ad7cb26c344adf356b3cafbe9f98ea500bb383f27b7ea
 - kind: project-relative
   target: opencode
@@ -2764,8 +2877,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:03295182f84f62a09a3953350168373442830498a1bc74d60f0270dfc81df3b9
 - kind: project-relative
   target: opencode
@@ -2773,8 +2886,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e6f0cde89f98ed3368054e5f3f18bd42637269b4bb5fc4da0add9ccd800e8e20
 - kind: project-relative
   target: opencode
@@ -2782,8 +2895,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52f15b7a5535c28eb0ddc05d869fe73017fdbd9abcda90fefe47c8d0d23dc78f
 - kind: project-relative
   target: opencode
@@ -2791,8 +2904,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:0091ed28f898865f13151d3cd2b62bd1ac2f1a91bdd1728cd1b531cc59877b83
 - kind: project-relative
   target: opencode
@@ -2800,8 +2913,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d25b278338fefda88f656b338e3230af7012594344f68f73be0d870276feb217
 - kind: project-relative
   target: opencode
@@ -2809,8 +2922,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:800c46befa1e88a5f75f991d4cdf8ee726a5102660532febf9e99603889dc72f
 - kind: project-relative
   target: opencode
@@ -2818,8 +2931,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:a0cbd2fe90ce3111bbdeb7fa6494d6d5451f63419d2d3caf6fdd7dbebb9250dc
 - kind: project-relative
   target: opencode
@@ -2827,8 +2940,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:2c6cb8587300479b96a17fc8b15f1a508e0124ec420fcaef1e735ddbbde6dd80
 - kind: project-relative
   target: opencode
@@ -2836,8 +2949,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:33d9d232ba32b478368ca8c43d1bfdb07c4d5d49e9fb113e784c47dd6cab8e18
 - kind: project-relative
   target: opencode
@@ -2845,8 +2958,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -2854,8 +2967,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -2863,8 +2976,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d6c37c1ea879f0d2db292fd9c2ae62e513c3c959a38e9ee70bc9b9ec807992a5
 - kind: project-relative
   target: opencode
@@ -2872,8 +2985,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2881,8 +2994,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2890,8 +3003,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5085cc8dfa80b2b6d5a6a9243990c9c71c4840e6fde6f2031de736935df5f707
 - kind: project-relative
   target: opencode
@@ -2899,8 +3012,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:bd0394d00d9f2e4964343ea9103ab2218755059594ed16f18d11c74e45924c40
 - kind: project-relative
   target: opencode
@@ -2908,8 +3021,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2917,8 +3030,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2926,8 +3039,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:9a909583e2aa455706fce5be7a503b393e825064048fed14901bbb41f91b2bfa
 - kind: project-relative
   target: opencode
@@ -2935,8 +3048,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -2944,8 +3057,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -2953,8 +3066,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -2962,8 +3075,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -2971,8 +3084,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:a316df5946a449010282cdcdf67392e5bfdbb4d9cdbfeb5e9d0b053082f06182
 - kind: project-relative
   target: opencode
@@ -2980,8 +3093,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:44cbb01e45ea5b7b1b93f9aa9190ec68ba0dc2e4b9825ff73d1cf0cb49d027ab
 - kind: project-relative
   target: opencode
@@ -2989,8 +3102,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:66415e99c63deb83d2f54d3e4c7b17cc8fa9f5395e62858ba802a263b0350369
 - kind: project-relative
   target: opencode
@@ -2998,8 +3111,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cbba9297e88ad514d7263ba70407ba5c764c8d79a6f26950b8104a1ed1ce78ff
 - kind: project-relative
   target: opencode
@@ -3007,8 +3120,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:bcd16ed11885a9d5c6937318137641bd160c0ce9930a091915a1c0a4315c01fc
 - kind: project-relative
   target: opencode
@@ -3016,8 +3129,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74b95925d6acfbea8ae88f999b52fe7b3a43fbd9ac21e693daa2c6ebf236beef
 - kind: project-relative
   target: opencode
@@ -3025,8 +3138,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5b1d6d5e90b0d79e6d814fb8ce666b6bc6c5268d5eea01aa43071746190fa84c
 - kind: project-relative
   target: opencode
@@ -3034,8 +3147,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:7895f18af52696205744a1004660f079ae26af37af5a766447272a836b5716f8
 - kind: project-relative
   target: opencode
@@ -3043,8 +3156,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:83977dd6189fb57d36b72185f8f0c11e0852a88d21c4b4b047d10fff4081698f
 - kind: project-relative
   target: opencode
@@ -3052,8 +3165,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:0b02ed671cdc52287493b454e68077a4eb328d30f530540fc342e32aab1aa25f
 - kind: project-relative
   target: opencode
@@ -3061,8 +3174,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:90c9b97ae9ccad5ebaef27c5ec57ed8e91dd030c743dea04cce2c4caf51bd10f
 - kind: project-relative
   target: opencode
@@ -3070,8 +3183,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:150df99640ea43769fcdb133080bdebf13951294936300a09eb9e29b0ece9ee3
 - kind: project-relative
   target: opencode
@@ -3079,8 +3192,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e862fb1bd10b4dd069b702cb9ca6fe9dc80376735d3794f006771fc2d86c1fdd
 - kind: project-relative
   target: opencode
@@ -3088,8 +3201,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:174eb23235f677600475ea782453390e55d727d6435f12f27f962812475171a1
 - kind: project-relative
   target: opencode
@@ -3097,8 +3210,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:47d2b70b86387a076ac1d1d16351a22d09cbfd105c3e08ece3e54d88205af0a5
 - kind: project-relative
   target: opencode
@@ -3106,8 +3219,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d861d62d62dddd54c1b6850287f1e6ca298731754f324476e672d8111f5ddb08
 - kind: project-relative
   target: opencode
@@ -3115,8 +3228,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:6f128b0bb8ab59815c9763b035801ed5973e14fcad42947090807567b9f55c14
 - kind: project-relative
   target: opencode
@@ -3124,8 +3237,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -3133,8 +3246,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -3142,26 +3255,26 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:7047a8f921ddcb03c25eeb693c15705d4dbfd827b6ad06a6d0dcf55aa1313108
+  - venturars/almanzara
+  active_owner: venturars/almanzara
+  content_hash: sha256:7ed13b62bb9bf71baf2772912bfb59d55b4a83fdbb7fd0b75d2f11f235ca3566
 - kind: project-relative
   target: opencode
   value: .agents/skills/report-feedback/scripts/ensure-feedback-label.sh
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:d098507a170326632095594a4a8df1476c5dec43ac739451a2dfd32ab5f51a07
+  - venturars/almanzara
+  active_owner: venturars/almanzara
+  content_hash: sha256:56192e733ce351d42876091f4a4fdc41c65bcd42f8fa393c3c034aede2bde02f
 - kind: project-relative
   target: opencode
   value: .agents/skills/report-feedback/scripts/phoenix-spans.mjs
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:ae960cdac052b1cdaa1dd1a062a45486489fea7f9e1e3a7677632be123b7b9f2
 - kind: project-relative
   target: opencode
@@ -3169,17 +3282,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:58513af7579e0870b7dc0e7b84e8a341a179441c8ed90305f2c5225b2fea8311
+  - venturars/almanzara
+  active_owner: venturars/almanzara
+  content_hash: sha256:d8ff656695c9ba785f44e99e1691aea1c7ff6a17ebef7e221923d060721ecd1c
 - kind: project-relative
   target: opencode
   value: .agents/skills/review-pr
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -3187,8 +3300,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -3196,8 +3309,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:22051ecb94bd1bc1e024ea18efd2d12c9f2e2ff3d8c52ceeeef2e1150c07d1f1
 - kind: project-relative
   target: opencode
@@ -3205,8 +3318,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:2098f62a100645b849f60b6dd398f8fac5947f2cbf119918e50f8e07e4340c72
 - kind: project-relative
   target: opencode
@@ -3214,8 +3327,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:52678dd36d3c0fca6c58177147d0c98bdc0e2d6cae6534195918d5f32a665e41
 - kind: project-relative
   target: opencode
@@ -3223,8 +3336,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:74a0391edc283d6768de2c68eafb8036ddc3a2530ae1cb050318af4dc9785c16
 - kind: project-relative
   target: opencode
@@ -3232,8 +3345,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:178a658e86a29a4263569595b7f622cdd06a77c567f293741328168b02723d83
 - kind: project-relative
   target: opencode
@@ -3241,8 +3354,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -3250,8 +3363,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -3259,8 +3372,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:635ec726e2307491943b3c84c778f564c24937f1e6218de5537f455af2496f43
 - kind: project-relative
   target: opencode
@@ -3268,8 +3381,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -3277,8 +3390,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -3286,26 +3399,26 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:adadf2ae1a5939fe0a60f3ef81a8f3bc683e897b483de25cdc52139058df9600
+  - venturars/almanzara
+  active_owner: venturars/almanzara
+  content_hash: sha256:5fdc61168840bc3423c40a6f1d08d92eb028146c7c501ce5fff75263faaa205c
 - kind: project-relative
   target: opencode
   value: .agents/skills/setup-anythingllm/scripts/setup-anythingllm.mjs
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:4c9132be266ddfc87f33fa9ebb7b8fa60f1f506fd854e13223ad4ded975ae8f1
+  - venturars/almanzara
+  active_owner: venturars/almanzara
+  content_hash: sha256:6ceccb5fe5c7de008884e73a6bab9d3654551b15aa6ba912ee61a80a0af5a219
 - kind: project-relative
   target: opencode
   value: .agents/skills/setup-auto-configure-models
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -3313,8 +3426,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -3322,8 +3435,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e923ffbe29c0caaa6ee4abb43c15e25e527cbe9deb5a0cc9353f78f332623130
 - kind: project-relative
   target: opencode
@@ -3331,17 +3444,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:9e4d60573c68fb74fd496a1ddb66e25cc4d91a49e85e3d25ebc607311334f038
+  - venturars/almanzara
+  active_owner: venturars/almanzara
+  content_hash: sha256:84ae681dac4c438af27b1d43b246bf8fe3510a781cfb3b3719a8930d68da0ce6
 - kind: project-relative
   target: opencode
   value: .agents/skills/setup-compliance
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -3349,8 +3462,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -3358,8 +3471,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e17daa6f5f0fe7f59ecc62b4cf6f541a20da2178da0e94ba9eb12519c491015f
 - kind: project-relative
   target: opencode
@@ -3367,8 +3480,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:ccaa579ed6f9076a3a81f592f3f9f329bb8712329f8b0c0d759ce6e17e213d54
 - kind: project-relative
   target: opencode
@@ -3376,8 +3489,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:a61f73650c7ec92dcd5467ab1e60d3bccf7a03a2dc43b36138404f73aabbffab
 - kind: project-relative
   target: opencode
@@ -3385,8 +3498,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:7de5a5f16a55ed11f435582d7f4d36b3dc4704caadf58e04f4ff71bda01c719e
 - kind: project-relative
   target: opencode
@@ -3394,8 +3507,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:9bb1e6a5a4cf07c1b6da7e9d7766388aff5ee8803494961dcd6e8b8ebff380a0
 - kind: project-relative
   target: opencode
@@ -3403,8 +3516,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:8ca1ce9ef59b2968f1166a53039e95e5092179bb31c682adacae7e4d6bd3cdf4
 - kind: project-relative
   target: opencode
@@ -3412,8 +3525,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:a44c7ff97492ee8e7121a6de32d30fa8479c0488bfff8d670f60eb5be160543d
 - kind: project-relative
   target: opencode
@@ -3421,8 +3534,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e34b49afc3bddc141ca19c0d8a00e80d65afc718b7998053a7b363b48b5d871a
 - kind: project-relative
   target: opencode
@@ -3430,8 +3543,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:f690038483a95a7a2cefd53d130caa1dfd1dd01b4460ff45fcf7c5ec4a3ad050
 - kind: project-relative
   target: opencode
@@ -3439,8 +3552,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:faeda03b49e6ad3ad61221c5fa9bc3a853a82be8c8227a43f8c23795249bb066
 - kind: project-relative
   target: opencode
@@ -3448,8 +3561,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:280704ccc4affec89734b6e8e8cdf554593396ada3b5187a6d44fae794a92419
 - kind: project-relative
   target: opencode
@@ -3457,8 +3570,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:dc39a0830308da5b0b3e8c826f93d316c4b764bb8030ff6dfe9f77b9a3040e1a
 - kind: project-relative
   target: opencode
@@ -3466,8 +3579,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:51549cde1615d0df18d12799d4e0e4bb7deee1e63aa5f62425b256e73f0d3a9c
 - kind: project-relative
   target: opencode
@@ -3475,8 +3588,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5f406b31f8c95b3175905ad6f2a53a309b881f2f14c4d868a3f361d8f01df85f
 - kind: project-relative
   target: opencode
@@ -3484,8 +3597,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -3493,8 +3606,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -3502,8 +3615,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e24f2d1c9d286a90ee6bde8e68ea07507f3a9d69944d49042525d3ddc7639ec4
 - kind: project-relative
   target: opencode
@@ -3511,8 +3624,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5448695a187226e100d1dead14e46c5e714b41929ed175c0ddf2a1b2356d32cd
 - kind: project-relative
   target: opencode
@@ -3520,8 +3633,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d1f1fa56912e12bdce803b56da0b1af731543866cc26b7e8fc5f5e31ed63d885
 - kind: project-relative
   target: opencode
@@ -3529,8 +3642,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:1a6e5cc04d948abbbf3065db5931ac2c95efb813127281976e730f293f2fb9ce
 - kind: project-relative
   target: opencode
@@ -3538,8 +3651,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -3547,8 +3660,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -3556,8 +3669,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:695c8182f222fef5bd4075fe097bfd07e87e559a4dad79684a2f641c9903924c
 - kind: project-relative
   target: opencode
@@ -3565,8 +3678,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:97e1fe763961edbb8a99090d9d929e71f20354610ce596e2f4acd47e31ba9da7
 - kind: project-relative
   target: opencode
@@ -3574,8 +3687,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:4d5022f106392799d2117923a4a37a44ccf5fb2824466665908d9aa9b55383e9
 - kind: project-relative
   target: opencode
@@ -3583,8 +3696,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d1cb3c5f8783eab54f17a4c26e7e55d39dbbf6831f0d616b00e59140c53a75bd
 - kind: project-relative
   target: opencode
@@ -3592,8 +3705,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e7c84cd254334d14c081f947bd0f621cc61e69a7c0ccd3c77824d7c51a58bd5c
 - kind: project-relative
   target: opencode
@@ -3601,8 +3714,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:12c4eb954041a52f4bdd0319ad5c2ed032033d6fb8ef68da00045817026c7d62
 - kind: project-relative
   target: opencode
@@ -3610,8 +3723,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:9ce36a519d3f5590641d6118498881e81c4d81ff67563039ea7530806b8fdf17
 - kind: project-relative
   target: opencode
@@ -3619,8 +3732,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:c47470e43b546d296380e8f43aad42224440d0c40a65d49630fe91d63ef313de
 - kind: project-relative
   target: opencode
@@ -3628,8 +3741,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:549dd9fc56546216b3f871d0499746898ebb970205b0e6a320d8f3d0350dac4d
 - kind: project-relative
   target: opencode
@@ -3637,8 +3750,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:eddf7488ceb1510264bcf8439b8b51b39f44165eb238d6fa0dfe58a1784ccbd1
 - kind: project-relative
   target: opencode
@@ -3646,8 +3759,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:0eb5b95c7bbe06530c5edc058939a52c4e238f1d26ff52885ac02d8590f690ea
 - kind: project-relative
   target: opencode
@@ -3655,8 +3768,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:bca1632d591a8fdeced64a7ffd6778905a552df6d65cda4032523b9faccd5b9a
 - kind: project-relative
   target: opencode
@@ -3664,8 +3777,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:07a093cf48fb21727b630e05975df431194cf5deb40fc5b72e7f660c8c204714
 - kind: project-relative
   target: opencode
@@ -3673,8 +3786,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:0aa0ae19874095a88bec3ff718eb2227cfc76dedff5bd840e3f79209a8d4405c
 - kind: project-relative
   target: opencode
@@ -3682,8 +3795,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -3691,8 +3804,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -3700,8 +3813,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:da5bf18bb4d7571326c00390a600ae5e48169ea1b1421e656e1ab8e629601d58
 - kind: project-relative
   target: opencode
@@ -3709,8 +3822,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:bcfa9f501d23197fdba0e72951951fed082a5285cd1a1ed61f1c416a3fbec692
 - kind: project-relative
   target: opencode
@@ -3718,8 +3831,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:50df771813ce51173e8be701be127b54107cdbf36a7a610ff488a49e719c17cb
 - kind: project-relative
   target: opencode
@@ -3727,8 +3840,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:ab8a37e68be5dfaeb0dba43d0b998ad1a4d9acdd7ddd8a4d8f17b1a401e8f0bc
 - kind: project-relative
   target: opencode
@@ -3736,8 +3849,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:646a3d0c1b7b5314c2a530e8f9a698e7cb5102bf467d7221c91442bd37e517c3
 - kind: project-relative
   target: opencode
@@ -3745,8 +3858,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:54aa36b6491f0102f627bacaf7c1b6704d4bca1ec366718918854f6e8bd11bc1
 - kind: project-relative
   target: opencode
@@ -3754,8 +3867,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d5ff73422749c3decd1753bfc64c311da5d0c33acfc41689c474e5b7928ac018
 - kind: project-relative
   target: opencode
@@ -3763,8 +3876,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:6c4e5e8a5682b519ec2b6c6669ae141612199975947e28224385f8f076ec104d
 - kind: project-relative
   target: opencode
@@ -3772,8 +3885,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:9c0774838fd92f3f9c2bf973048072341b68ce34f83e1f6d04c7e73d463e41c3
 - kind: project-relative
   target: opencode
@@ -3781,8 +3894,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:db6de38bb274d602988dd82f133dcf7baf1cb669bd52a0d699041a9425e9f59c
 - kind: project-relative
   target: opencode
@@ -3790,8 +3903,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:3f88f3868e1e9fd24541203f8127a3641e6cbe552c436113009ea565d13fb35a
 - kind: project-relative
   target: opencode
@@ -3799,8 +3912,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:92397eab2a7876dcc1f1618e3546fc2b3f6c1dd06ea23f99c2bb360c0d025ba0
 - kind: project-relative
   target: opencode
@@ -3808,8 +3921,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:f9c4bdf7412bb11c65ce1bd85559193e27df91953839ee552808a5f990af4bea
 - kind: project-relative
   target: opencode
@@ -3817,8 +3930,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:dca21ff60c24b559e66ebfd6facab8af93a720fd5473d43ebc3779508445cacb
 - kind: project-relative
   target: opencode
@@ -3826,8 +3939,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:65727c4d1ce7091394295c935a29e278082714512da78498c62e6fd643ee3b4b
 - kind: project-relative
   target: opencode
@@ -3835,8 +3948,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -3844,8 +3957,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -3853,17 +3966,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:bf1803d993b949049759a128971e37bf37a36fd8237b7e1770fdf2be39915b1f
+  - venturars/almanzara
+  active_owner: venturars/almanzara
+  content_hash: sha256:a720bf1367202f3cb49cc1dfffae078fc83d8eae83a42f928f1af15ea99819f2
 - kind: project-relative
   target: opencode
   value: .agents/skills/setup-phoenix/assets/adapter-design.json
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:c7691c3a8a48e88ffc8d2dd869de20d1dcc80f1b8f0cae5fafc531bce13d3ba4
 - kind: project-relative
   target: opencode
@@ -3871,8 +3984,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:21b1f9ddf8f428460d03a87c869147fe7978f8d2486916d8a4398775b1c11ce1
 - kind: project-relative
   target: opencode
@@ -3880,8 +3993,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:1cf1761ae160e1374fea06b87e82bc06d0802d86f52b04919acf252accf79d78
 - kind: project-relative
   target: opencode
@@ -3889,8 +4002,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:44c8d5b580e8c275e7452426bafaf42c6a118a0bb78907f89efa54fe49b4375b
 - kind: project-relative
   target: opencode
@@ -3898,8 +4011,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:613a65d96efda2f71c1b265b9eb72fba1d000af9c2ca28d37ebbd20d5d1a2ab0
 - kind: project-relative
   target: opencode
@@ -3907,8 +4020,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:ae960cdac052b1cdaa1dd1a062a45486489fea7f9e1e3a7677632be123b7b9f2
 - kind: project-relative
   target: opencode
@@ -3916,17 +4029,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:c968b5d9ad00884e6dde981330aec159e9073ec30e7ca8651301c670983e6b2e
+  - venturars/almanzara
+  active_owner: venturars/almanzara
+  content_hash: sha256:53b32f8d3fc4ae128c0a747907aee24520fe105adfce568c861e84a59a5b3cb3
 - kind: project-relative
   target: opencode
   value: .agents/skills/setup-phoenix/scripts/telemetry/adapters/claude.mjs
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:84009f859a82bd3347a2b86ed4953fe30c8c80f2fc69e152cf7b0cc8582fb63f
 - kind: project-relative
   target: opencode
@@ -3934,8 +4047,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:8381a606d4d8c1dea0cf3f29e09cbdccab0159e3a4ac35fce740f5f051e04c0c
 - kind: project-relative
   target: opencode
@@ -3943,8 +4056,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:764014bd6490f1f2f76dc9e561eb521e596d2d206f80eecac7400841c7d79e46
 - kind: project-relative
   target: opencode
@@ -3952,8 +4065,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:4db9e9e6425e72f44574af6c62338a68bf77b46ef1e848de6cb4bb0dfc201ff1
 - kind: project-relative
   target: opencode
@@ -3961,8 +4074,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:95793cc4849e6fed61a88ebd0960d5d976daa7d6994b77cae9a1d78cede5ace8
 - kind: project-relative
   target: opencode
@@ -3970,8 +4083,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5d5dd6d74a30a59832fe7f14719ef50c108958ae7bdb61d5d5e4a06e61b2edc0
 - kind: project-relative
   target: opencode
@@ -3979,8 +4092,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:05787fcce416e29c5be005ed0dff69f8eb00fd41a29542cad1d629a4c552e86b
 - kind: project-relative
   target: opencode
@@ -3988,8 +4101,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:0202b4a572eda6eefe7d813da899e0a070e726abff60c1c921c2e6a82ef918e2
 - kind: project-relative
   target: opencode
@@ -3997,8 +4110,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b82229c1693606131c501ee106e231a72af433be33e0a42247115e71a7e534e8
 - kind: project-relative
   target: opencode
@@ -4006,8 +4119,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:c7dd1ebd4dd471bf215950d56a0f2fb97b9f046ac791cab924a94acc45da6f65
 - kind: project-relative
   target: opencode
@@ -4015,8 +4128,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b4c6f27f56366c51ef3fce865f02f99ec809f5a2e6c5672d0f9a9a8bcb451b40
 - kind: project-relative
   target: opencode
@@ -4024,8 +4137,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d556cb05b09b2ce4e312ec8dc13f1dc1bb20f27ddd8bb6b8a3843c752c9f1c41
 - kind: project-relative
   target: opencode
@@ -4033,8 +4146,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d112b28ecc7293d08be313126a51b66bcc249f3bfe3584abcef30f7acc373d40
 - kind: project-relative
   target: opencode
@@ -4042,17 +4155,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:bf9651cefe04d1013977e6a94342bf846b68a2dff68979f85d91dcc8285de58b
+  - venturars/almanzara
+  active_owner: venturars/almanzara
+  content_hash: sha256:212844fc7c519f69590a4d4b5e4bc977c4118bd7921401cab003c99cdc61da28
 - kind: project-relative
   target: opencode
   value: .agents/skills/setup-rules-guard
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -4060,8 +4173,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -4069,8 +4182,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:0db4ded19235c0f3e22704fb0f952f464c2ae67cecb3f0f9d3996e0f488bbaa0
 - kind: project-relative
   target: opencode
@@ -4078,8 +4191,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d39c5fe2a08cc2f1082c041020f528893a68f9b2e48a35cee97eac1a56727e58
 - kind: project-relative
   target: opencode
@@ -4087,8 +4200,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:578b7d7aa43a29e7340d91f12220fbf1b4c72ff973ecbc084a68263514ae643a
 - kind: project-relative
   target: opencode
@@ -4096,8 +4209,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:9505a9fce355a4b7630a749e9ca0d87d14ed3b94b86f1967b735ba578fd82bb5
 - kind: project-relative
   target: opencode
@@ -4105,8 +4218,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:8db583bb5501caf6fb98d48aacf6e9372d0c8a54fea0085e6a8d625212929ef1
 - kind: project-relative
   target: opencode
@@ -4114,8 +4227,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:6acccd547ded08009dd6394d502412a04a2b266bca776b4a3f3a74be42748f67
 - kind: project-relative
   target: opencode
@@ -4123,8 +4236,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:3c9a700a79925ef57c38fd3436d3bf5989a6b5416b402953b051efb93bb5002a
 - kind: project-relative
   target: opencode
@@ -4132,8 +4245,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:bb56b90f1323062613c480b08e1da19882185ca4dff4c81d018172c9dcf14c7e
 - kind: project-relative
   target: opencode
@@ -4141,8 +4254,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:14f53b7b25dcf2f6ab1ac43f2ca765c0bf22d7ecec2b9a57c0f5f9e562c1cd00
 - kind: project-relative
   target: opencode
@@ -4150,8 +4263,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:83ca59933acbb6ab19ac887ed82b0b77b88739059e92e6a15eb610a95229ab1d
 - kind: project-relative
   target: opencode
@@ -4159,8 +4272,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:f4db91c87e5cdf37b1c4a2703b87134b9471d6565a3d8962e8895226b72acf07
 - kind: project-relative
   target: opencode
@@ -4168,8 +4281,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:20c196853a8d6abd426e589282931caee2e95e3e6e615a0de7770e979eaed181
 - kind: project-relative
   target: opencode
@@ -4177,8 +4290,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:07b3711f15e5b0e94c2fa0ca7011585710a63e43a006ae3a43709994ec8fe803
 - kind: project-relative
   target: opencode
@@ -4186,8 +4299,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e12593bf1a04dc34ada9adf86d4d5923787fa8a6adfcd2b4a32617e588029ae1
 - kind: project-relative
   target: opencode
@@ -4195,8 +4308,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -4204,8 +4317,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -4213,8 +4326,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:1956a08f48c649d94c96848087964abc665dcc70795727fdc434fc822fea8896
 - kind: project-relative
   target: opencode
@@ -4222,8 +4335,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d6f4ac9fbe10e0e91e8d78940729aa9d30d5e1e3d95d54014e2ba3a28a02a4e3
 - kind: project-relative
   target: opencode
@@ -4231,8 +4344,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -4240,8 +4353,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -4249,8 +4362,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:5ad3952295f45b9a3bdd6f05316a0f1292ab5af9896e243397eb0fabcbcf65da
 - kind: project-relative
   target: opencode
@@ -4258,8 +4371,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:c7595113f07b0880a5d17f3951d02de7dfcd0be421e3877c1815542e8dae13bf
 - kind: project-relative
   target: opencode
@@ -4267,8 +4380,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -4276,8 +4389,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -4285,8 +4398,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:0eb2462725d61a1edef2275cf16ae035dce683a045b006144c92a4b87343eac4
 - kind: project-relative
   target: opencode
@@ -4294,8 +4407,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:069ea3946ce271a564098ce05c7b408a2eaf46808d050ec2f8e7ae2a05c517df
 - kind: project-relative
   target: opencode
@@ -4303,8 +4416,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:4f0f6a9d4e9c76bafa6ec3bca841a54c00e4f8265615d98571c5422bcf4b6cb7
 - kind: project-relative
   target: opencode
@@ -4312,8 +4425,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:e9aeb2a28b070b3aa5310c0ac92db907a4617a58957b572c1a14618a93c27c38
 - kind: project-relative
   target: opencode
@@ -4321,8 +4434,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:ba191406ccb0394a84a2369f1cab3243f01072712910260df020cfb9a40b7b1d
 - kind: project-relative
   target: opencode
@@ -4330,8 +4443,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:a7a44a1ea80712c3ce2f74c2ede97e06e2bd1d7e4e526e8ce75ac94129af6d44
 - kind: project-relative
   target: opencode
@@ -4339,8 +4452,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:b8a8a3887dc99ce608c787ff088f8c3a31c20e7d7f0cd2f0ef3d62b95292c19b
 - kind: project-relative
   target: opencode
@@ -4348,8 +4461,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:2612a04ce07aa2a3d8f5cce519fd832579f51ab92ec17b3f0b38b3fa00025e9f
 - kind: project-relative
   target: opencode
@@ -4357,8 +4470,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d1b964398316144628997249949dc4ebe91480739115713f4db0b429f10f1ca9
 - kind: project-relative
   target: opencode
@@ -4366,8 +4479,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:d11f94323373d1becab06fff027c919f4925d8174365a3840f8d49d0ec7e731b
 - kind: project-relative
   target: opencode
@@ -4375,8 +4488,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -4384,8 +4497,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -4393,8 +4506,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:158f93af5a531ed0b6b54f357b03baa7f37d9165e87347ac608c07f7c56c8e8e
 - kind: project-relative
   target: opencode
@@ -4402,8 +4515,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:a33fb4b705040515e70d8f04392b5a3980829aceae6fa1750b423a453ed233ed
 - kind: project-relative
   target: opencode
@@ -4411,8 +4524,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: null
 - kind: project-relative
   target: opencode
@@ -4420,8 +4533,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - kind: project-relative
   target: opencode
@@ -4429,8 +4542,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:af426b585a7f083370fa0e452ed388be235dcf9f3d376c4f66fe5df7a41875ac
 - kind: project-relative
   target: opencode
@@ -4438,98 +4551,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
+  - venturars/almanzara
+  active_owner: venturars/almanzara
   content_hash: sha256:61a407e935634d32296bb47a2e3aa1e8e1eac59dcb85ca761b1edad9ef41f788
-- kind: project-relative
-  target: opencode
-  value: .opencode/agents/code-developer.md
-  runtime: null
-  scope: project
-  owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:ec73cc4028f60d8ef2243e43d9eda7ee850977d5ceb0aa321be24b394cb1f68b
-- kind: project-relative
-  target: opencode
-  value: .opencode/agents/code-tester.md
-  runtime: null
-  scope: project
-  owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:beee3fd8ebf5e1661565e27f082ad951b3c8cec1f8723bcfd25cdb1be0b1192f
-- kind: project-relative
-  target: opencode
-  value: .opencode/agents/concept-developer.md
-  runtime: null
-  scope: project
-  owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:0d3cd22975858ec1900c2d856d7761749f93d1ef0a939cd663b617d43e777622
-- kind: project-relative
-  target: opencode
-  value: .opencode/agents/concept-tester.md
-  runtime: null
-  scope: project
-  owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:534363d75d6bdaf22a62481cc45d62f751c5ee5c4776382efe8c571adb011f6f
-- kind: project-relative
-  target: opencode
-  value: .opencode/agents/legal-advisor.md
-  runtime: null
-  scope: project
-  owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:de5b1d3b7388186794ff2fa541d9db1513cdd4132185a83f91c8abe205d0535c
-- kind: project-relative
-  target: opencode
-  value: .opencode/agents/pr-judge.md
-  runtime: null
-  scope: project
-  owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:b0fc8a2b726644f16b3f4bf01708d2d8a6f55cbb68b83ecff07bcff917d3cafd
-- kind: project-relative
-  target: opencode
-  value: .opencode/agents/pr-reviewer.md
-  runtime: null
-  scope: project
-  owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:e6d685d833990303b7ed56240ceebacdac241803ff955c387ad7f1087ab391a1
-- kind: project-relative
-  target: opencode
-  value: .opencode/agents/pr-second-reviewer.md
-  runtime: null
-  scope: project
-  owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:ab8dcb26710b595d827c2e036b20e727ca616154477625b4b0bc5008020c40d9
-- kind: project-relative
-  target: opencode
-  value: .opencode/agents/repo-reader.md
-  runtime: null
-  scope: project
-  owners:
-  - venturars/delivery-workflow
-  active_owner: venturars/delivery-workflow
-  content_hash: sha256:62c2e4d495ae65c41f5dc657565cf003f672f39ae84e8f76171eb35f796e5b43
 - kind: project-relative
   target: opencode
   value: .opencode/commands/assign-author.md
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:31976beab113e066770bdc10b3b531388ffa1d07525f614eefd2559bc64cd92b
 - kind: project-relative
   target: opencode
@@ -4537,8 +4569,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:370d6fca97ef6899e70ddc390b74f6dc3af9e782c1a000bdec46679149ffdd8d
 - kind: project-relative
   target: opencode
@@ -4546,8 +4578,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:102cbb580298c2a4f67b7b7ef980b54c164492449f44e63b7efe3d149052dfe0
 - kind: project-relative
   target: opencode
@@ -4555,8 +4587,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:c5605ced62fc381e5859c3dbc5f474b20c49986f21b169f99be466c7e02c93e7
 - kind: project-relative
   target: opencode
@@ -4564,8 +4596,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:82d9bdffde9c7ee603d20d45b6b442c22913cc885e29e842ac8af1d86f0d9047
 - kind: project-relative
   target: opencode
@@ -4573,8 +4605,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:8d0dcbeab999383ba111ea47266f7b1206d8982df732e98145875f81bc388a2c
 - kind: project-relative
   target: opencode
@@ -4582,8 +4614,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:800639e6e52d8934da4bbb6c1e90e85427aefbbdbd5b26333ee2e881854b1ddd
 - kind: project-relative
   target: opencode
@@ -4591,8 +4623,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:fe8d3d366c6d2dd57aebbc67482e1b92a94272d4fbdded4b60f4f9fb5de483e7
 - kind: project-relative
   target: opencode
@@ -4600,8 +4632,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:4ef2fe8eeec30f16cee2a9cd9b527ad661b3c35f4eb793fab5d83da3ece4604e
 - kind: project-relative
   target: opencode
@@ -4609,8 +4641,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:f2f3ccb16ed91aa1767536e97a7c7d848d59cab9b3ccc6e72d494742fa42347a
 - kind: project-relative
   target: opencode
@@ -4618,8 +4650,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:ce3f1e8265d8cccda9027e709bcf76b70333f2062dfc5b79463f5811eb647e01
 - kind: project-relative
   target: opencode
@@ -4627,8 +4659,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:08a80e51f4045fdb8e42122988e4456b9d7f51d376fef7790e5f54abeb83837b
 - kind: project-relative
   target: opencode
@@ -4636,8 +4668,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:bb50b995b1ddf8983aa47de1c51cab01d38d47b8774dbd9b10a49fc5faf9a9bb
 - kind: project-relative
   target: opencode
@@ -4645,8 +4677,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:c3ac8b1d3ea6176e4b2758f7b9e6d9f0a96d31266712aab3f20beab461cb41fb
 - kind: project-relative
   target: opencode
@@ -4654,8 +4686,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:ad15b9b41c3df7d509992c8e3bec33d9eebdfdb463d4bd9c88a34bd7a747b460
 - kind: project-relative
   target: opencode
@@ -4663,8 +4695,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:de530d5a2969e7ee36740755d3ba19f8d92d9a44cfba835aa82b918bd7c74c15
 - kind: project-relative
   target: opencode
@@ -4672,8 +4704,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:71afbee8ede432a7037a883f43561bf25db341ea2f5be91455f239e657a2f5a2
 - kind: project-relative
   target: opencode
@@ -4681,8 +4713,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:e4057613fb2aa11161c87e61e6a24b9edac78de3aaf8e0e64f8d97f4afafbdc5
 - kind: project-relative
   target: opencode
@@ -4690,8 +4722,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:7866df0f493dff19a79c614b2188c083c65ca8d328d40bb18df8dec159e66226
 - kind: project-relative
   target: opencode
@@ -4699,8 +4731,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:e9b9b6996c8345177f806d9368d1034364b20a1ca030e6ae6df24715679ef303
 - kind: project-relative
   target: opencode
@@ -4708,8 +4740,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:aa0b15a5fc2ecfb82bb1bd8990ccfa375fd9676f28eec08eeedc86364409e845
 - kind: project-relative
   target: opencode
@@ -4717,8 +4749,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:e2d238150ddc86155b1e47a4813c525661b521df8885dfbf912986732945c100
 - kind: project-relative
   target: opencode
@@ -4726,8 +4758,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:d12fb1a7cd0400aeabc6924509ae6ac18e15db6f890d9d7ad81b4976c6454802
 - kind: project-relative
   target: opencode
@@ -4735,8 +4767,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:ee80d08b75b9c90171b73870c15c0a7cb31c86d528c42213441fa8d20e9aa671
 - kind: project-relative
   target: opencode
@@ -4744,8 +4776,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:cc653c8ada9ce1d0877ee8f7f7cc15296427ab9e7318b5717cd986d791fc6706
 - kind: project-relative
   target: opencode
@@ -4753,8 +4785,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:321c65a90488139fc007fec7b2c8b5a8d6f8ee931ee695ddaf5b0e4052e65b95
 - kind: project-relative
   target: opencode
@@ -4762,8 +4794,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:ccacccb3e234b975e3c747e72cea74255a2b4b481d121fc385f8aa4b2cfc2aa2
 - kind: project-relative
   target: opencode
@@ -4771,8 +4803,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:f2674e7a5673aa02bbf877dc738d2bac29dddf15042a20605dae0ee06610a4c2
 - kind: project-relative
   target: opencode
@@ -4780,8 +4812,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:add34c5327dab1cab914f2d1a4b269f7e951fe339d2b4a18c99d65f459b38355
 - kind: project-relative
   target: opencode
@@ -4789,8 +4821,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:e1e315360942daa59382ce5b86f36df0ab99b4ff3c9cd1ad3243919b9bf89ff1
 - kind: project-relative
   target: opencode
@@ -4798,8 +4830,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:1a9da391f4e1728aa03b23ebc6907b5a591ff49264a99f965d890d5eab09754b
 - kind: project-relative
   target: opencode
@@ -4807,8 +4839,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:ac1591a38ee59057d1c0130e6217740ee959d54ffaea6c32bded0897f3ba4af0
 - kind: project-relative
   target: opencode
@@ -4816,8 +4848,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:74c3befc35d1be3c8b75db47c63419a361b46fa8d53192fb51a84f58d5ccbbab
 - kind: project-relative
   target: opencode
@@ -4825,8 +4857,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:62cf9728ca3f3c02c24d2f6f7a0beff09063d45b049a255c79aa2ab7ff59e6aa
 - kind: project-relative
   target: opencode
@@ -4834,8 +4866,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:fc24c275bcddb7ba2ecaa47fb08d7fbeebfb396548b9259aeed307a246928505
 - kind: project-relative
   target: opencode
@@ -4843,8 +4875,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:01066688dc4a4f7b6df24d8fc381a8b4dd69514e7b0791e90423d20468f53a77
 - kind: project-relative
   target: opencode
@@ -4852,8 +4884,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:8a14b4e09a15840eb135a2274abe0978b62157cbd7074f583e2e839de7d61aee
 - kind: project-relative
   target: opencode
@@ -4861,8 +4893,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:92c63b5618c20cead0240015ae38828b63eff9684d72e773360f20c49d568d96
 - kind: project-relative
   target: opencode
@@ -4870,8 +4902,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:80472577748c8d873c8948add957737e119dcf0dd1c8aa4d834821eed24f29b5
 - kind: project-relative
   target: opencode
@@ -4879,8 +4911,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:e763c1c2bcd4664d0f3a0d010a3827663e1ffa1843c7138fb8daff578e506ef4
 - kind: project-relative
   target: opencode
@@ -4888,8 +4920,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:6e4ebcffbaa621e354566e2eab296f2fc0c81822ec72f71b3df0378df9d7a038
 - kind: project-relative
   target: opencode
@@ -4897,8 +4929,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:593d161cdf1d028a1082969307fff45f78139f44cb4725c6e5131b20b406b125
 - kind: project-relative
   target: opencode
@@ -4906,8 +4938,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:f675cb38b0206003aab0564de8e819e8c27e20f3c85366bb8937812c6b97c478
 - kind: project-relative
   target: opencode
@@ -4915,8 +4947,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - venturars/delivery-workflow/opencode-commands
-  active_owner: venturars/delivery-workflow/opencode-commands
+  - venturars/almanzara/opencode-commands
+  active_owner: venturars/almanzara/opencode-commands
   content_hash: sha256:fb4b2ad8bf4e1293ea85f88dd626e9ed0d56ab921dc220224098c53e5dafd0c0
 mcp_servers:
 - context7
