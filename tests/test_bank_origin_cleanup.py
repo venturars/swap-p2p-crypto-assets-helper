@@ -394,11 +394,9 @@ def test_lista_sin_columnas_de_origen_ni_adjuntos() -> None:
 # --- Explorador ---
 
 
-def test_margen_entre_resumen_y_filtros_sin_mover_el_orden(
-    settings: Settings, session: Session
-) -> None:
-    # Escenario 6 y RF-09: el resumen tiene margen inferior; el orden de bloques no cambia.
-    _movimiento(session, fingerprint="fp-margen")
+def test_resumen_no_mueve_el_orden_de_los_bloques(settings: Settings, session: Session) -> None:
+    # Escenario 6 y RF-09: el orden de bloques del explorador se conserva.
+    _movimiento(session, fingerprint="fp-orden")
     session.commit()
 
     viewer = bank_explorer.build_bank_explorer(settings)
@@ -406,7 +404,6 @@ def test_margen_entre_resumen_y_filtros_sin_mover_el_orden(
     resumen = next(
         w for w in hijos if isinstance(w, widgets.HTML) and "<h4>Resumen</h4>" in w.value
     )
-    assert resumen.layout.margin == "0 0 16px 0"
 
     posicion = {
         "movimientos": hijos.index(

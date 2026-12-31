@@ -8,7 +8,6 @@ cálculos y las reglas de negocio están en ``test_cash_service.py``.
 from __future__ import annotations
 
 import ast
-import json
 import re
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -18,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 import ipywidgets as widgets
 import pytest
+from cuaderno_helpers import celdas_de_codigo
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -35,6 +35,8 @@ from crypto_manager.ui.cash_explorer import (
     render_movement_detail,
 )
 from crypto_manager.ui.theme import ROW_SELECTED_CLASS
+
+pytestmark = [pytest.mark.ui, pytest.mark.cuadernos]
 
 
 def _walk(widget: widgets.Widget):
@@ -735,23 +737,14 @@ def test_ui_no_importa_modelos_ni_banking() -> None:
 
 
 def test_cuaderno_explorador_tiene_una_celda_de_arranque() -> None:
-    ruta = Path(cash_explorer.__file__).with_suffix(".ipynb")
-    cuaderno = json.loads(ruta.read_text(encoding="utf-8"))
-    fuentes = [
-        "".join(celda["source"]) for celda in cuaderno["cells"] if celda["cell_type"] == "code"
-    ]
-    arranques = [f for f in fuentes if "show_cash_explorer()" in f]
+    arranques = [f for f in celdas_de_codigo("cash_explorer") if "show_cash_explorer()" in f]
     assert arranques, "El cuaderno debe tener una celda que llame a show_cash_explorer()"
     assert "from crypto_manager.ui import show_cash_explorer" in arranques[0]
 
 
 def test_cuaderno_explorador_no_pide_credenciales_ni_red() -> None:
     # RNF-03: las celdas de código no llaman a red ni piden credenciales.
-    ruta = Path(cash_explorer.__file__).with_suffix(".ipynb")
-    cuaderno = json.loads(ruta.read_text(encoding="utf-8"))
-    codigo = "".join(
-        "".join(celda["source"]) for celda in cuaderno["cells"] if celda["cell_type"] == "code"
-    )
+    codigo = "".join(celdas_de_codigo("cash_explorer"))
     for prohibido in ("getpass", "requests", "http://", "https://"):
         assert prohibido not in codigo, prohibido
 

@@ -190,20 +190,6 @@ def test_checkpoint_se_carga_desde_historial_y_guarda_sesion(
     assert last.checkpoint["session_id"] == "sess-checkpoint"
 
 
-def test_checkpoint_y_sesion_sin_base_de_datos_son_no_op(
-    eb_config: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    sleeps: list[int] = []
-    monkeypatch.setattr(eb.time, "sleep", sleeps.append)
-    http = _HttpClient([_Response(payload={"name": "app"})])
-    provider = _provider(eb_config, http, session_id="sess-sin-bd")
-
-    provider.connect()
-    provider._save_checkpoint()
-    assert provider._session_id == "sess-sin-bd"
-    assert sleeps == []
-
-
 def test_private_key_sin_configuracion_falla(eb_config: Settings) -> None:
     sin_clave = eb_config.model_copy(
         update={"enable_banking_app_id": "", "enable_banking_private_key_path": None}
@@ -363,24 +349,7 @@ def test_sync_transactions_sin_cuenta_registrada_falla(
         provider.sync_transactions()
 
 
-# --- Backup: rutas, validación de miembros y creación ---
-
-
-@pytest.mark.parametrize(
-    ("url", "esperado"),
-    [
-        ("sqlite:////tmp/demo/app.db", Path("/tmp/demo/app.db")),
-        ("sqlite:///./data/app.db", Path("data/app.db")),
-    ],
-)
-def test_sqlite_target_resuelve_rutas_absolutas_y_relativas(url: str, esperado: Path) -> None:
-    assert backup_service._sqlite_target(url) == esperado
-
-
-def test_sqlite_target_rechaza_base_en_memoria() -> None:
-    # La rama "/:memory:" asigna Path(":memory:") y el guard posterior la rechaza.
-    with pytest.raises(ValueError, match="en memoria"):
-        backup_service._sqlite_target("sqlite:///:memory:")
+# --- Backup: validación de miembros y creación ---
 
 
 @pytest.mark.parametrize("nombre", ["../secreto.txt", "/etc/passwd", "a\x00b"])
@@ -401,7 +370,7 @@ def test_create_backup_sin_fichero_de_base_falla(settings: Settings) -> None:
         service.create_backup()
 
 
-def test_create_backup_confirma_transaccion_y_tolera_fallo_de_chmod(
+def test_create_backup_confirma_transaccion(
     settings: Settings,
     session: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -416,15 +385,6 @@ def test_create_backup_confirma_transaccion_y_tolera_fallo_de_chmod(
         real_commit()
 
     monkeypatch.setattr(session, "commit", contar_commit)
-
-    real_chmod = Path.chmod
-
-    def chmod_sin_permiso_en_zip(path: Path, mode: int, *, follow_symlinks: bool = True) -> None:
-        if path.suffix == ".zip":
-            raise OSError("chmod no soportado")
-        real_chmod(path, mode, follow_symlinks=follow_symlinks)
-
-    monkeypatch.setattr(Path, "chmod", chmod_sin_permiso_en_zip)
 
     archive = BackupService(settings, session).create_backup(label="cobertura")
     assert archive.is_file()

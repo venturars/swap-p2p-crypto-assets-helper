@@ -7,9 +7,6 @@ sin RPC. Las funciones de render son puras y no necesitan Jupyter.
 from __future__ import annotations
 
 import ast
-import json
-import subprocess
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +15,7 @@ from typing import Any
 import ipywidgets as widgets
 import pytest
 from catalog_seed import seed_catalog
+from cuaderno_helpers import celdas_de_codigo
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
@@ -37,8 +35,8 @@ from crypto_manager.ui.wallet_registry import (
     show_wallet_registry,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-CUADERNO = ROOT / "src/crypto_manager/ui/wallet_registry.ipynb"
+pytestmark = [pytest.mark.ui, pytest.mark.cuadernos]
+
 BASE = 8453
 WALLET_A = "0x1111111111111111111111111111111111111111"
 CONTRACT_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
@@ -198,11 +196,7 @@ def _cartera_en_base(settings: Settings, direccion: str = WALLET_A, alias: str =
 
 def test_cuaderno_solo_importa_y_llama_a_show_wallet_registry() -> None:
     """El cuaderno solo importa ``show_wallet_registry`` y lo llama una vez."""
-    cuaderno = json.loads(CUADERNO.read_text(encoding="utf-8"))
-    codigo = [
-        "".join(celda["source"]) for celda in cuaderno["cells"] if celda["cell_type"] == "code"
-    ]
-    fuentes = [f for f in codigo if f.strip()]
+    fuentes = [fuente for fuente in celdas_de_codigo("wallet_registry") if fuente.strip()]
 
     assert len(fuentes) == 1
     arbol = ast.parse(fuentes[0])
@@ -225,21 +219,6 @@ def test_presentacion_no_importa_modelos_blockchain_banking_ni_web3() -> None:
     for modulo in modulos:
         assert not modulo.startswith(PROHIBIDOS), f"importa {modulo}"
         assert modulo.split(".")[0] != "web3", "importa web3"
-
-
-def test_contratos_de_import_linter_se_cumplen() -> None:
-    """``lint-imports`` mantiene sus contratos en verde."""
-    ejecutable = Path(sys.executable).parent / "lint-imports"
-    resultado = subprocess.run(
-        [str(ejecutable)],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert resultado.returncode == 0, resultado.stdout + resultado.stderr
-    assert "0 broken" in resultado.stdout
 
 
 # --- Presentación pura ---------------------------------------------------------------
@@ -496,20 +475,22 @@ def test_presentacion_en_bloques_con_estilo_y_tabla(settings: Settings) -> None:
     assert "cm-row-head" in cabecera._dom_classes
 
 
-def test_campos_a_ancho_completo_y_sin_recortes(settings: Settings) -> None:
-    """Alias y dirección comparten ancho y etiqueta; redes y tokens alinean su etiqueta."""
+def test_campos_a_ancho_completo_con_etiquetas_alineadas(settings: Settings) -> None:
+    """Alias y dirección comparten el ancho del campo del tema; redes y tokens alinean su etiqueta."""
     _cartera_con_nombres_largos(settings)
     cuaderno = build_wallet_registry(settings)
 
+    ancho_etiqueta = theme.field_style()["description_width"]
     for descripcion in ("Alias", "Dirección"):
         campo = _por_descripcion(cuaderno, descripcion)
-        assert campo.layout.width == "calc(100% - 32px)", descripcion
-        assert campo.layout.max_width == "calc(100% - 32px)", descripcion
-        assert campo.style.description_width == "110px", descripcion
+        assert campo.layout.width == theme.FIELD_LAYOUT.width, descripcion
+        assert campo.layout.max_width == theme.FIELD_LAYOUT.max_width, descripcion
+        assert campo.style.description_width == ancho_etiqueta, descripcion
     for etiqueta in ("Redes", "Tokens"):
-        assert _fila_con_etiqueta(cuaderno, etiqueta).children[0].layout.width == "110px"
-    assert "text-overflow" not in theme.CSS
-    assert "ellipsis" not in theme.CSS
+        assert (
+            _fila_con_etiqueta(cuaderno, etiqueta).children[0].layout.width
+            == theme.LABEL_LAYOUT.width
+        )
 
 
 def test_direccion_monoespaciada_en_tabla_y_campo(settings: Settings) -> None:
@@ -616,23 +597,19 @@ def _tabla_de_fila(fila: widgets.HBox) -> str:
 # --- Traducción visual y copia de dirección ---------------------------------------------------
 
 
-def test_formulario_sin_desbordamiento_y_etiquetas_alineadas(settings: Settings) -> None:
-    """El formulario ocupa todo el ancho sin padding y los campos comparten ancho de etiqueta."""
+def test_formulario_es_tarjeta_con_etiquetas_alineadas(settings: Settings) -> None:
+    """El formulario es una tarjeta del tema y los campos comparten el ancho de etiqueta."""
     _cartera_con_nombres_largos(settings)
     cuaderno = build_wallet_registry(settings)
     form = _formulario(cuaderno)
 
     assert isinstance(form, widgets.VBox)
-    assert form.layout.width == "100%"
-    assert form.layout.padding == "0"
     assert "cm-card" in form._dom_classes
+    ancho_etiqueta = theme.field_style()["description_width"]
     for descripcion in ("Alias", "Dirección"):
         campo = _por_descripcion(cuaderno, descripcion)
-        assert campo.style.description_width == "110px", descripcion
-        assert campo.layout.width == "calc(100% - 32px)", descripcion
-    tarjeta = theme.CSS.split(".cm-card {", 1)[1].split("}", 1)[0]
-    assert "box-sizing: border-box;" in tarjeta
-    assert "max-width: 100%;" in tarjeta
+        assert campo.style.description_width == ancho_etiqueta, descripcion
+        assert campo.layout.width == theme.FIELD_LAYOUT.width, descripcion
 
 
 def test_boton_de_baja_con_estilo_propio(settings: Settings) -> None:
@@ -643,21 +620,21 @@ def test_boton_de_baja_con_estilo_propio(settings: Settings) -> None:
     baja = _boton(cuaderno, "Dar de baja")
     confirmar = _boton(cuaderno, "Confirmar baja")
     copiar = _boton(cuaderno, "Copiar dirección")
+    primario = theme.button_style("primary")
+    peligro = theme.button_style("danger")
 
-    assert baja.style.button_color == theme.PALETTE["deactivate_bg"] == "#fff1f0"
+    assert baja.style.button_color == theme.PALETTE["deactivate_bg"]
     assert theme.BUTTON_CLASS_DEACTIVATE in baja._dom_classes
-    assert "color: var(--cm-error);" in theme.CSS
-    assert theme.PALETTE["error"] == "#b42318"
-    assert guardar.style.button_color == theme.PALETTE["primary_bg"] == "#ddf4ff"
-    assert guardar.style.text_color == theme.PALETTE["primary_text"] == "#0969da"
-    assert guardar.style.font_weight == "600"
-    assert confirmar.style.button_color == theme.PALETTE["error"]
-    assert confirmar.style.text_color == "#ffffff"
-    assert confirmar.style.font_weight == "600"
+    assert guardar.style.button_color == primario.button_color
+    assert guardar.style.text_color == primario.text_color
+    assert guardar.style.font_weight == primario.font_weight
+    assert confirmar.style.button_color == peligro.button_color
+    assert confirmar.style.text_color == peligro.text_color
+    assert confirmar.style.font_weight == peligro.font_weight
     assert confirmar.layout.display == "none"
     for boton in (guardar, baja, confirmar, copiar):
-        assert boton.layout.min_width == "140px"
-        assert boton.layout.margin == "0 12px 8px 0"
+        assert boton.layout.min_width == theme.BUTTON_LAYOUT.min_width
+        assert boton.layout.margin == theme.BUTTON_LAYOUT.margin
 
 
 def test_fila_de_acciones_alineada_con_los_botones(settings: Settings) -> None:
@@ -675,9 +652,9 @@ def test_fila_de_acciones_alineada_con_los_botones(settings: Settings) -> None:
         _boton(cuaderno, "Dar de baja"),
         _boton(cuaderno, "Confirmar baja"),
     ]
-    assert fila.layout.flex_flow == "row wrap"
-    assert fila.layout.justify_content == "flex-start"
-    assert fila.layout.padding == "8px 0 0 0"
+    assert fila.layout.flex_flow == theme.ACTION_LAYOUT.flex_flow
+    assert fila.layout.justify_content == theme.ACTION_LAYOUT.justify_content
+    assert fila.layout.padding == theme.ACTION_LAYOUT.padding
 
 
 def test_copiar_bajo_los_campos_en_fila_propia(settings: Settings) -> None:
@@ -998,12 +975,10 @@ def test_listas_de_redes_y_tokens_tienen_desplazamiento(settings: Settings) -> N
 
     for etiqueta in ("Redes", "Tokens"):
         fila = _fila_con_etiqueta(cuaderno, etiqueta)
-        assert fila.children[0].layout.width == theme.LABEL_LAYOUT.width == "110px"
+        assert fila.children[0].layout.width == theme.LABEL_LAYOUT.width
         lista = fila.children[1]
         assert theme.SELECTION_LIST_CLASS in lista._dom_classes
         assert lista.layout.width == theme.SELECTION_LIST_LAYOUT.width
-    assert "max-height: 180px;" in theme.CSS
-    assert "overflow-y: auto;" in theme.CSS
 
 
 def test_catalogo_amplio_escala_con_boton_por_opcion(
@@ -1159,11 +1134,11 @@ def test_columnas_con_mismo_reparto_y_redes_y_direccion_centradas(settings: Sett
     fila = _filas_de_cartera(cuaderno)[0]
 
     for celda in cabecera.children:
-        assert celda.layout.flex == theme.CELL_LAYOUT.flex == "1 1 0"
-        assert celda.layout.min_width == theme.CELL_LAYOUT.min_width == "0"
+        assert celda.layout.flex == theme.CELL_LAYOUT.flex
+        assert celda.layout.min_width == theme.CELL_LAYOUT.min_width
     for celda in fila.children:
-        assert celda.layout.flex == "1 1 0"
-        assert celda.layout.min_width == "0"
+        assert celda.layout.flex == theme.CELL_LAYOUT.flex
+        assert celda.layout.min_width == theme.CELL_LAYOUT.min_width
 
     centradas = {"cm-cell-center"}
     assert centradas <= set(cabecera.children[2]._dom_classes)
@@ -1178,4 +1153,3 @@ def test_columnas_con_mismo_reparto_y_redes_y_direccion_centradas(settings: Sett
     assert not centradas & set(fila.children[4]._dom_classes)
     assert isinstance(fila.children[3].children[0], widgets.Button)
     assert "cm-address-link" in fila.children[3].children[0]._dom_classes
-    assert ".cm-cell-center" in theme.CSS

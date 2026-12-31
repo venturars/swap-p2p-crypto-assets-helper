@@ -13,6 +13,8 @@ from crypto_manager.config.settings import Settings
 from crypto_manager.ui import launcher
 from crypto_manager.ui.launcher import ensure_jupyter_token
 
+pytestmark = [pytest.mark.ui]
+
 
 def test_genera_y_reutiliza_token_en_env(tmp_path: Path, settings: Settings) -> None:
     env_path = tmp_path / ".env"

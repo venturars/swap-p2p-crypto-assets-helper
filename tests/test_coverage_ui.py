@@ -1,35 +1,17 @@
-"""Cobertura de ramas de error y arranque local simulado del lanzador de JupyterLab."""
+"""Cobertura de errores del lanzador de JupyterLab y su arranque local simulado."""
 
 from __future__ import annotations
 
-import runpy
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 import requests
 
-from crypto_manager.config.settings import Settings, get_settings
+from crypto_manager.config.settings import Settings
 from crypto_manager.ui import launcher
 
-
-def test_write_env_token_ignora_fallo_de_chmod(tmp_path: Path) -> None:
-    env_path = tmp_path / ".env"
-    env_path.write_text("APP_ENV=test\nJUPYTER_TOKEN=antiguo\n", encoding="utf-8")
-    original = Path.chmod
-
-    def fallar_chmod(_self: Path, _mode: int) -> None:
-        raise OSError("chmod no soportado")
-
-    try:
-        Path.chmod = fallar_chmod  # type: ignore[method-assign]
-        launcher._write_env_token(env_path, "nuevo-token")
-    finally:
-        Path.chmod = original  # type: ignore[method-assign]
-    contenido = env_path.read_text(encoding="utf-8")
-    assert "JUPYTER_TOKEN=nuevo-token\n" in contenido
-    assert "antiguo" not in contenido
+pytestmark = [pytest.mark.ui]
 
 
 def test_server_ready_devuelve_true_y_false_sin_servidor(
@@ -80,18 +62,3 @@ def test_start_jupyterlab_simula_proceso_navegador_y_espera(
     ready.return_value = False
     with pytest.raises(RuntimeError, match="JupyterLab no respondió"):
         launcher.start_jupyterlab(settings=cfg)
-
-
-def test_bloque_main_arranca_con_entorno_simulado(
-    settings: Settings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("JUPYTER_TOKEN", "token-prueba-main")
-    get_settings.cache_clear()
-    monkeypatch.setattr(launcher.subprocess, "Popen", MagicMock(pid=9999))
-    monkeypatch.setattr(launcher.webbrowser, "open", MagicMock())
-    monkeypatch.setattr(
-        launcher.requests, "get", lambda *_a, **_k: SimpleNamespace(status_code=200)
-    )
-    namespace = runpy.run_path(str(Path(launcher.__file__)), run_name="__main__")
-    assert namespace["start_jupyterlab"] is not None

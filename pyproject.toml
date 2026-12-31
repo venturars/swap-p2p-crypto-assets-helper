@@ -40,6 +40,10 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "ui: tests de la capa de presentación (crypto_manager.ui)",
+    "cuadernos: tests que leen los cuadernos .ipynb versionados",
+]
 filterwarnings = ["error::sqlalchemy.exc.SADeprecationWarning"]
 
 [tool.coverage.run]
