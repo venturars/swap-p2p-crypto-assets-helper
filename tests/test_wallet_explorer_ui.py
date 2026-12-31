@@ -1282,10 +1282,11 @@ def test_cuaderno_usa_tema_y_texto_actual(settings: Settings) -> None:
 
     widget = build_wallet_explorer(settings)
 
-    assert widget.children[0].value.startswith("<style>")
+    assert isinstance(widget.children[0], widgets.HTML)
+    assert widget.children[0].value == theme.style_tag().value
 
 
-# Revisión 1 de la PR #13: copia directa en la lista, paginación, detalle separado y scanner.
+# Criterio de presentación del explorador: copia directa en la lista, paginación, detalle separado y scanner.
 
 
 def _acciones_copiar(widget: widgets.Widget) -> list[widgets.Button]:
@@ -1723,7 +1724,7 @@ def test_lista_vacia_no_muestra_detalle(session: Session, settings: Settings) ->
     assert not any(isinstance(w, widgets.Button) and w.tooltip == "Anterior" for w in transacciones)
 
 
-# Revisión 3 de la PR #13: «Copiar dirección» vuelve a ser un botón y «Sincronizar cartera» no se corta.
+# Comportamiento: «Copiar dirección» es un botón y «Sincronizar cartera» no se corta.
 
 
 def test_copiar_direccion_es_boton_junto_a_sincronizar_sin_recorte(
@@ -1749,7 +1750,7 @@ def test_copiar_direccion_es_boton_junto_a_sincronizar_sin_recorte(
     assert any(c is copiar for c in fila.children), "Copiar dirección va junto a Sincronizar"
 
 
-# Revisión 4 de la PR #13: paginación debajo de la lista, separación de filtros y relleno de celdas.
+# Composición de la vista: paginación debajo de la lista, separación de filtros y relleno de celdas.
 
 
 def _regla_css(selector: str) -> str:
