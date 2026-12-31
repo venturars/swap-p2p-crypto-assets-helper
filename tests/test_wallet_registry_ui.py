@@ -487,7 +487,7 @@ def test_presentacion_en_bloques_con_estilo_y_tabla(settings: Settings) -> None:
     cuaderno = build_wallet_registry(settings)
 
     assert isinstance(cuaderno.children[0], widgets.HTML)
-    assert cuaderno.children[0].value.startswith("<style>")
+    assert cuaderno.children[0].value == theme.style_tag().value
     textos = " ".join(w.value for w in _walk(cuaderno) if isinstance(w, widgets.HTML))
     assert "Carteras registradas" in textos
     assert "Datos de la cartera" in textos

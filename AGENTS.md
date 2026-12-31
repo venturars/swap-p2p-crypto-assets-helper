@@ -33,6 +33,19 @@ La verificación de fronteras de capas vive en `docs/ARCHITECTURE.md` (`uv run l
 
 Las fases se ejecutan en orden y cada una entrega un resultado verificable antes de pasar a la siguiente. El código se organiza en `src/crypto_manager/` con cadena UI → servicios/repositorios → modelos/base de datos e integraciones aisladas (`banking/`, `blockchain/`), con los cuadernos de `src/crypto_manager/ui/` como raíz de composición. Los cuadernos son la interfaz interactiva: delegan el cálculo en los servicios, no acceden a modelos ORM ni a Web3, y desde ellos se pueden lanzar sincronizaciones de solo lectura contra los RPC configurados, sin firma ni envío de transacciones. Los datos reales y `.env` permanecen en local y no se versionan. JupyterLab se arranca solo en `127.0.0.1` con token o contraseña.
 
+### Criterio de pruebas
+
+Una aserción es significativa cuando comprueba comportamiento observable: el valor devuelto, la estructura renderizada con su tipo, el estado persistido o el error esperado. Es frágil cuando se acopla a detalles incidentales de la representación, que no se fijan:
+
+- El valor del `model_id` de Jupyter en las salidas de los cuadernos. `tests/test_cuadernos_sin_cambio.py` fija las celdas de código y exige que la salida del arranque sea un `execute_result` con la vista del widget y un `model_id` no vacío. Antes copiaba un identificador literal, comprobaba `execution_count` y pedía salidas vacías.
+- El `execution_count` de las celdas y la vacuidad de las salidas versionadas: los cuadernos proceden de ejecuciones locales y las pruebas aceptan ese estado.
+- Literales de CSS o HTML de otro módulo. Las pruebas del registro y del explorador de carteras comparan el bloque de estilo con `theme.style_tag().value` en lugar de repetir el HTML.
+- El orden interno de widgets cuando el orden no es lo comprobado.
+
+Una literal es válida cuando es el contrato del módulo probado: `tests/test_theme.py` comprueba las clases `cm-*` y sus reglas CSS porque ese es el compromiso propio del tema.
+
+Las salidas de cuadernos versionadas no contienen datos personales ni credenciales: no hay prueba que lo compruebe, se revisa al versionar los cuadernos.
+
 ## Idioma
 
 La documentación, los comentarios del código y las respuestas van en español declarativo y concreto. Los commits siguen el formato conventional commit en inglés.
