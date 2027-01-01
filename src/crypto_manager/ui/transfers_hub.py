@@ -1,12 +1,16 @@
-"""Intercambio en caliente: calculadora orientativa, refrescos, efectivo y emparejamiento 1:1.
+"""Centro de transferencias: calculadora, emparejamiento y secciones de envío informativas.
 
-Raíz de composición del cuaderno `hot_swap.ipynb`. Presenta lo devuelto por los servicios:
+Raíz de composición del cuaderno `transfers_hub.ipynb`. Presenta lo devuelto por los servicios:
 `AccountOverviewService` y `WalletService` para las patas, `quote_change` para el cálculo,
 `BankSyncService`/`WalletService` para los refrescos, `CashService` para el alta manual y
-`TransferLinkService` para los candidatos y el enlace. No importa `models`, `banking`,
+`TransferLinkService` para los candidatos y el enlace. Las secciones «Envío por transferencia
+bancaria» y «Envío desde wallet» son explicativas: muestran cómo se hace una transferencia desde
+el banco o desde la wallet propia y listan los movimientos ya registrados con filtro y paginación,
+sin ninguna acción que envíe dinero, firme o sincronice. No importa `models`, `banking`,
 `blockchain` ni `web3`. La calculadora es orientativa: sus cifras no se guardan ni se copian
-al enlace, que conserva la valoración real de cada movimiento. Los errores salen saneados por
-`error_message`. Importes, tipos y precios son `Decimal` de extremo a extremo.
+al enlace, que conserva la valoración real de cada movimiento, y la pantalla muestra la fuente
+de donde sale el tipo aplicado. Los errores salen saneados por `error_message`. Importes, tipos
+y precios son `Decimal` de extremo a extremo.
 """
 
 from __future__ import annotations
@@ -27,12 +31,22 @@ from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.account_overview import AccountOverviewService
 from crypto_manager.operations.catalog import CatalogService
 from crypto_manager.operations.errors import DomainError
-from crypto_manager.operations.schemas import CashMovementCreate, LinkLegInput, TransferLinkCreate
+from crypto_manager.operations.schemas import (
+    BankTransactionFilter,
+    CashMovementCreate,
+    LinkLegInput,
+    TransferLinkCreate,
+    WalletTransactionFilter,
+)
 from crypto_manager.operations.service import BankSyncService, CashService, WalletService
 from crypto_manager.operations.transfer_links import TransferLinkService
 from crypto_manager.ui.errors import error_message
 from crypto_manager.ui.theme import (
+    JOIN_ACTIVE_CLASS,
+    JOIN_CLASS,
+    JOIN_ITEM_CLASS,
     button_style,
+    empty_state,
     field_style,
     header,
     status_banner,
@@ -56,8 +70,15 @@ _AVISO_ORIENTATIVO = (
 )
 _HEADERS_QUOTE = ["Concepto", "Valor"]
 _HEADERS_LEGS = ["Sentido", "Movimiento", "Importe", "Activo", "Valor EUR", "Tipo aplicado"]
+_HEADERS_BANK_LIST = ["Fecha", "Sentido", "Importe EUR", "Contraparte", "Descripción"]
+_HEADERS_WALLET_LIST = ["Fecha", "Sentido", "Importe", "Activo", "Red", "Contraparte"]
 # Campos de la calculadora y de los formularios: ancho común para que las filas alineen.
 _FIELD_LAYOUT = widgets.Layout(width="420px")
+# Paginación de los listados de envío: el criterio de los exploradores, 10 filas y ventana de 5.
+_PAGE_SIZE = 10
+_PAGE_WINDOW = 5
+_FILTRO_CODE = "FILTRO_NO_VALIDO"
+_LIST_DIRECTIONS = [("Todos", None), ("Entradas", "incoming"), ("Salidas", "outgoing")]
 
 
 def _esc(value: Any) -> str:
@@ -95,6 +116,11 @@ def _parse_date(text: str, field: str, code: str) -> date:
         return date.fromisoformat(value)
     except ValueError as exc:
         raise DomainError(f"{field}: fecha no válida, use AAAA-MM-DD", code=code) from exc
+
+
+def _optional_date(text: str, field: str, code: str) -> date | None:
+    """Fecha opcional de los filtros: vacía devuelve `None`, lo demás va por `_parse_date`."""
+    return _parse_date(text, field, code) if text.strip() else None
 
 
 def _parse_amount(text: str, code: str) -> Decimal:
@@ -154,23 +180,43 @@ def _pct_plain(pct: Decimal) -> str:
     return text
 
 
-def render_quote(from_label: str, to_label: str, result: dict[str, Decimal]) -> str:
-    """Resultado de la calculadora: bruto, comisión, envío y tipo, con el aviso visible."""
+def _fuentes_texto(from_source: str | None, to_source: str | None) -> str:
+    """Texto de la fila «Fuente»: las fuentes del tipo sin repetirlas.
+
+    Sin fuentes (las dos patas son EUR) dice que el euro se valora por sí mismo, sin fuente
+    externa; si no, enlista las fuentes no nulas distintas separadas por el separador común.
+    """
+    fuentes = list(dict.fromkeys(source for source in (from_source, to_source) if source))
+    if not fuentes:
+        return "EUR se valora por sí mismo, sin fuente externa"
+    return _OPTION_SEP.join(fuentes)
+
+
+def render_quote(from_label: str, to_label: str, result: dict[str, Any]) -> str:
+    """Resultado de la calculadora: ingreso, envío, salida, comisión, tipo y fuente.
+
+    No pinta el aviso orientativo: ese es un aviso fijo de la pantalla y solo aparece una vez.
+    """
     rows = [
         _row(["Ingreso", _esc(from_label)]),
+        _row(["Ingreso", _num(result["gross_asset"])]),
         _row(["Envío", _esc(to_label)]),
-        _row(["Bruto", _num(result["gross_asset"])]),
+        _row(["Salida", _num(result["net_asset"])]),
         _row(
             [
                 "Comisión",
                 f"{_num(result['commission_asset'])} ({_pct_text(result['commission_pct'])})",
             ]
         ),
-        _row(["Envío neto", _num(result["net_asset"])]),
         _row(["Tipo", _num(result["rate"])]),
+        _row(
+            [
+                "Fuente",
+                _esc(_fuentes_texto(result["from_source"], result["to_source"])),
+            ]
+        ),
     ]
-    banner = status_banner(_AVISO_ORIENTATIVO, "warning")
-    return f'<div class="cm-card">{table_html(_HEADERS_QUOTE, rows)}{banner}</div>'
+    return f'<div class="cm-card">{table_html(_HEADERS_QUOTE, rows)}</div>'
 
 
 def render_link_legs(link: dict[str, Any]) -> str:
@@ -197,12 +243,115 @@ def render_link_legs(link: dict[str, Any]) -> str:
     return f'<div class="cm-card">{table_html(_HEADERS_LEGS, rows)}</div>'
 
 
-def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
-    """Construye la pantalla del intercambio en caliente con sus cuatro secciones.
+def _bank_list_row(row: dict[str, Any]) -> str:
+    """Fila del listado bancario: fecha, sentido, importe, contraparte y descripción."""
+    return _row(
+        [
+            row["booking_date"],
+            _SENTIDO.get(row["direction"], row["direction"]),
+            _num(row["amount_eur"]),
+            row["counterparty_name"] or "—",
+            row["description"] or "—",
+        ]
+    )
+
+
+def _wallet_list_row(row: dict[str, Any]) -> str:
+    """Fila del listado on-chain: fecha, sentido, importe, activo, red y contraparte abreviada."""
+    moment: datetime | None = row.get("occurred_at")
+    counterparty = row["to_address"] if row["direction"] == "enviada" else row["from_address"]
+    return _row(
+        [
+            moment.strftime("%Y-%m-%d %H:%M") if moment is not None else "—",
+            "enviada" if row["direction"] == "enviada" else "recibida",
+            _num(row["amount"]),
+            row["asset"],
+            row["network"],
+            _abbrev(counterparty) if counterparty else "—",
+        ]
+    )
+
+
+def _montar_paginacion(
+    state: dict[str, Any],
+    list_view: widgets.HTML,
+    page_view: widgets.HTML,
+    pagination_box: widgets.HBox,
+    headers: list[str],
+    render_row: Callable[[dict[str, Any]], str],
+    empty_message: str,
+) -> Callable[[], None]:
+    """Devuelve la función que pinta la página actual de un listado con filtro.
+
+    Diez filas por página con ventana de cinco botones, el patrón de `bank_explorer.py`. El
+    estado vacío se pinta con `empty_state` y sin controles de paginación (CB-02). El estado
+    recibe las filas en ``rows`` y el índice de página en ``page``.
+    """
+
+    def _go_to_page(page: int) -> None:
+        state["page"] = page
+        _render_page()
+
+    def _pagination_buttons(pages: int) -> list[widgets.Widget]:
+        current = state["page"]
+        first = max(0, min(current - _PAGE_WINDOW // 2, pages - _PAGE_WINDOW))
+        last = min(pages, first + _PAGE_WINDOW)
+        prev_button = widgets.Button(
+            description="«",
+            tooltip="Anterior",
+            disabled=current == 0,
+            layout=widgets.Layout(width="auto"),
+        )
+        next_button = widgets.Button(
+            description="»",
+            tooltip="Siguiente",
+            disabled=current >= pages - 1,
+            layout=widgets.Layout(width="auto"),
+        )
+        prev_button.on_click(lambda _b: _go_to_page(current - 1))
+        next_button.on_click(lambda _b: _go_to_page(current + 1))
+        buttons: list[widgets.Widget] = [prev_button]
+        for index in range(first, last):
+            numero = widgets.Button(
+                description=str(index + 1),
+                tooltip=f"Página {index + 1}",
+                layout=widgets.Layout(width="auto"),
+            )
+            if index == current:
+                numero.add_class(JOIN_ACTIVE_CLASS)
+            numero.on_click(lambda _b, destino=index: _go_to_page(destino))
+            buttons.append(numero)
+        buttons.append(next_button)
+        for boton in buttons:
+            boton.add_class(JOIN_ITEM_CLASS)
+        return buttons
+
+    def _render_page() -> None:
+        rows = state["rows"]
+        if not rows:
+            list_view.value = empty_state(empty_message)
+            page_view.value = ""
+            pagination_box.children = []
+            return
+        pages = max(1, -(-len(rows) // _PAGE_SIZE))
+        state["page"] = min(max(state["page"], 0), pages - 1)
+        start = state["page"] * _PAGE_SIZE
+        current = rows[start : start + _PAGE_SIZE]
+        tabla = table_html(headers, [render_row(r) for r in current])
+        list_view.value = f'<div class="cm-card">{tabla}</div>'
+        page_view.value = f"<p>Página {state['page'] + 1} de {pages} · {_esc(len(rows))} filas</p>"
+        pagination_box.children = _pagination_buttons(pages)
+
+    return _render_page
+
+
+def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
+    """Construye el centro de transferencias con sus seis secciones.
 
     Cada acción abre su propia `Session` corta y delega en los servicios. El cálculo de la
     calculadora usa clientes frescos sin `Session`: no escribe en la base de datos. Un error se
-    muestra saneado y no deja cifras parciales.
+    muestra saneado y no deja cifras parciales. Cambiar a mano un selector de pata o de
+    candidato borra los resultados cálidos; las recargas que la propia pantalla provoca no.
     """
     settings = settings or get_settings()
     engine = ensure_schema(settings.database_url)
@@ -213,7 +362,13 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
             yield session
             session.commit()
 
-    state: dict[str, Any] = {"legs": {}, "candidates": {"incoming": {}, "outgoing": {}}}
+    # `bulk` está activo mientras una recarga propia cambia opciones y valores de los selectores:
+    # los observers de limpieza no borran entonces el aviso de la acción que disparó la recarga.
+    state: dict[str, Any] = {
+        "legs": {},
+        "candidates": {"incoming": {}, "outgoing": {}},
+        "bulk": False,
+    }
 
     # -- Calculadora ---------------------------------------------------------------------------
     amount_text = widgets.Text(
@@ -293,6 +448,91 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
     )
     link_view = widgets.HTML(value="")
 
+    # -- Envío por transferencia bancaria ----------------------------------------------------------
+    bank_text = widgets.Text(
+        description="Texto", placeholder="Descripción o contraparte", style=field_style()
+    )
+    bank_date_from = widgets.Text(
+        description="Desde",
+        placeholder="AAAA-MM-DD",
+        layout=_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    bank_date_to = widgets.Text(
+        description="Hasta",
+        placeholder="AAAA-MM-DD",
+        layout=_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    bank_direction = widgets.Dropdown(
+        description="Sentido", options=_LIST_DIRECTIONS, style=field_style()
+    )
+    btn_bank_filter = widgets.Button(
+        description="Aplicar", icon="filter", style=button_style("primary")
+    )
+    btn_bank_clear = widgets.Button(description="Limpiar", style=button_style("neutral"))
+    bank_error = widgets.HTML(value="")
+    bank_pagination = widgets.HBox(layout=widgets.Layout(width="auto", margin="0 0 8px 0"))
+    bank_pagination.add_class(JOIN_CLASS)
+    bank_page_view = widgets.HTML(value="")
+    bank_list_view = widgets.HTML(value="")
+    bank_state: dict[str, Any] = {"rows": [], "page": 0, "filter": BankTransactionFilter()}
+    bank_howto = widgets.HTML(
+        value=(
+            "<p>Para enviar una transferencia bancaria, hazla desde tu banco: abre la aplicación o "
+            "la web del banco y emite una transferencia SEPA al IBAN del destinatario. Este cuaderno "
+            "no ejecuta transferencias: abajo se listan los movimientos bancarios ya registrados por "
+            "la sincronización de solo lectura, con filtro y paginación.</p>"
+        )
+    )
+
+    # -- Envío desde wallet -------------------------------------------------------------------------
+    wallet_dd = widgets.Dropdown(
+        description="Cartera",
+        options=[("sin carteras", None)],
+        layout=_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    wallet_counterparty = widgets.Text(
+        description="Contraparte", placeholder="Dirección parcial", style=field_style()
+    )
+    wallet_asset = widgets.Text(description="Activo", placeholder="USDC", style=field_style())
+    wallet_date_from = widgets.Text(
+        description="Desde",
+        placeholder="AAAA-MM-DD",
+        layout=_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    wallet_date_to = widgets.Text(
+        description="Hasta",
+        placeholder="AAAA-MM-DD",
+        layout=_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    btn_wallet_filter = widgets.Button(
+        description="Aplicar", icon="filter", style=button_style("primary")
+    )
+    btn_wallet_clear = widgets.Button(description="Limpiar", style=button_style("neutral"))
+    wallet_error = widgets.HTML(value="")
+    wallet_pagination = widgets.HBox(layout=widgets.Layout(width="auto", margin="0 0 8px 0"))
+    wallet_pagination.add_class(JOIN_CLASS)
+    wallet_page_view = widgets.HTML(value="")
+    wallet_list_view = widgets.HTML(value="")
+    wallet_state: dict[str, Any] = {
+        "rows": [],
+        "page": 0,
+        "filter": WalletTransactionFilter(),
+        "bulk": False,
+    }
+    wallet_howto = widgets.HTML(
+        value=(
+            "<p>Para enviar desde tu wallet, abre el monedero, selecciona el activo, indica la "
+            "dirección de destino y confirma firmando con tu clave privada. Esta aplicación no firma "
+            "ni envía transacciones: abajo se listan las transferencias on-chain ya sincronizadas de "
+            "la cartera elegida, con filtro y paginación.</p>"
+        )
+    )
+
     # -- Cargas ----------------------------------------------------------------------------------
 
     def _wallet_label(row: dict[str, Any]) -> str:
@@ -324,7 +564,7 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
             for balance in balances_by_chain.get(row["chain_id"], []):
                 symbol = symbols.get(balance["asset"])
                 if symbol is None:
-                    # CB-08: token sin mapeo de símbolo en el catálogo queda fuera de la calculadora.
+                    # Token sin mapeo de símbolo en el catálogo: queda fuera de la calculadora.
                     continue
                 option = _OPTION_SEP.join(["Wallet", label, row["network"], symbol])
                 legs[option] = {
@@ -335,31 +575,43 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
                 }
         state["legs"] = legs
         options = list(legs)
-        for dropdown in (from_dd, to_dd):
-            dropdown.options = options
-            if dropdown.value not in legs:
-                dropdown.value = _BANK_LEG
-        # Las dos patas no pueden quedar en la misma opción; el destino apunta a la primera cartera.
-        if to_dd.value == from_dd.value:
-            wallet_leg = next((key for key in options if key not in (_BANK_LEG, _CASH_LEG)), None)
-            to_dd.value = wallet_leg or (_CASH_LEG if from_dd.value == _BANK_LEG else _BANK_LEG)
+        # `bulk`: cambiar opciones y valores es recarga propia, no un cambio manual del selector.
+        state["bulk"] = True
+        try:
+            for dropdown in (from_dd, to_dd):
+                dropdown.options = options
+                if dropdown.value not in legs:
+                    dropdown.value = _BANK_LEG
+            # Las dos patas no pueden quedar en la misma opción; el destino apunta a la primera cartera.
+            if to_dd.value == from_dd.value:
+                wallet_leg = next(
+                    (key for key in options if key not in (_BANK_LEG, _CASH_LEG)), None
+                )
+                to_dd.value = wallet_leg or (_CASH_LEG if from_dd.value == _BANK_LEG else _BANK_LEG)
+        finally:
+            state["bulk"] = False
 
     def _candidate_option(row: dict[str, Any]) -> str:
         """Opción del desplegable: id exacto, cuenta y valor EUR separados por el separador común."""
         return _OPTION_SEP.join([row["id"], _esc(row["cuenta"]), _eur_label(row["valor_eur"])])
 
     def _refresh_candidates() -> None:
-        """Opciones de candidatos por lado (RF-09): los más recientes, sin resolver."""
+        """Opciones de candidatos por lado: los más recientes, sin resolver."""
         with _session() as session:
             service = TransferLinkService(session, settings)
             rows = {side: service.list_candidate_details(side) for side in ("incoming", "outgoing")}
         for side in ("incoming", "outgoing"):
             state["candidates"][side] = {_candidate_option(row): row["id"] for row in rows[side]}
-        for dropdown, side in ((in_dd, "incoming"), (out_dd, "outgoing")):
-            options = list(state["candidates"][side]) or [_EMPTY_CANDIDATE]
-            previous = dropdown.value
-            dropdown.options = options
-            dropdown.value = previous if previous in options else options[0]
+        # `bulk`: cambiar opciones y valores es recarga propia, no un cambio manual del selector.
+        state["bulk"] = True
+        try:
+            for dropdown, side in ((in_dd, "incoming"), (out_dd, "outgoing")):
+                options = list(state["candidates"][side]) or [_EMPTY_CANDIDATE]
+                previous = dropdown.value
+                dropdown.options = options
+                dropdown.value = previous if previous in options else options[0]
+        finally:
+            state["bulk"] = False
 
     def _seccion(aviso: widgets.HTML, accion: str, recargar: Callable[[], None]) -> None:
         """Ejecuta una carga con su propio aviso; un fallo no detiene las demás secciones."""
@@ -372,6 +624,167 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
     def _reload_loaded_views() -> None:
         _seccion(legs_error, "cargar las patas del cambio", _refresh_legs)
         _seccion(candidates_error, "cargar los candidatos", _refresh_candidates)
+        # CB-04: un refresco reaplica el filtro de cada listado y vuelve a la primera página.
+        _seccion(bank_error, "recargar los movimientos bancarios", _reload_bank_list)
+        _seccion(wallet_error, "cargar las carteras propias", _refresh_wallet_options)
+        _seccion(wallet_error, "recargar las transferencias de la cartera", _reload_wallet_list)
+
+    # -- Limpieza por selector ---------------------------------------------------------------------
+
+    def _on_pick(_change: dict[str, Any]) -> None:
+        """Cambio manual de selector: borra resultados y avisos cálidos, conserva el fijo.
+
+        Vacía la salida de la calculadora, los mensajes de refresco, el resultado del
+        emparejamiento y los errores de carga. No toca el aviso orientativo fijo ni las opciones
+        de los selectores. Con `bulk` activo (recarga propia) no borra nada: el aviso de la
+        acción que disparó la recarga sigue visible.
+        """
+        if state["bulk"]:
+            return
+        calc_view.value = ""
+        refresh_view.value = ""
+        link_view.value = ""
+        legs_error.value = ""
+        candidates_error.value = ""
+
+    # -- Envío por transferencia bancaria: listado de movimientos ya registrados ---------------------
+
+    _render_bank_page = _montar_paginacion(
+        bank_state,
+        bank_list_view,
+        bank_page_view,
+        bank_pagination,
+        _HEADERS_BANK_LIST,
+        _bank_list_row,
+        "Sin movimientos bancarios registrados.",
+    )
+
+    def _reload_bank_list() -> None:
+        """Refresco del listado: reaplica el filtro guardado y vuelve a la primera página (CB-04)."""
+        with _session() as session:
+            bank_state["rows"] = BankSyncService(session, settings).list_transactions(
+                bank_state["filter"], "date", True
+            )
+        bank_state["page"] = 0
+        _render_bank_page()
+
+    def _on_bank_filter(_button: widgets.Button | None = None) -> None:
+        """Aplica el filtro al listado. Un fallo avisa saneado y conserva lo cargado (CB-03)."""
+        try:
+            flt = BankTransactionFilter(
+                text=bank_text.value,
+                direction=bank_direction.value,
+                date_from=_optional_date(bank_date_from.value, "Desde", _FILTRO_CODE),
+                date_to=_optional_date(bank_date_to.value, "Hasta", _FILTRO_CODE),
+            )
+            with _session() as session:
+                rows = BankSyncService(session, settings).list_transactions(flt, "date", True)
+        except Exception as exc:
+            bank_error.value = render_error(exc, "listar los movimientos bancarios")
+            return
+        bank_error.value = ""
+        bank_state["filter"] = flt
+        bank_state["rows"] = rows
+        bank_state["page"] = 0
+        _render_bank_page()
+
+    def _on_bank_clear(_button: widgets.Button) -> None:
+        """Vacía el formulario y vuelve al listado completo."""
+        bank_text.value = ""
+        bank_date_from.value = ""
+        bank_date_to.value = ""
+        bank_direction.value = None
+        _on_bank_filter()
+
+    # -- Envío desde wallet: listado de transferencias on-chain ya registradas -----------------------
+
+    _render_wallet_page = _montar_paginacion(
+        wallet_state,
+        wallet_list_view,
+        wallet_page_view,
+        wallet_pagination,
+        _HEADERS_WALLET_LIST,
+        _wallet_list_row,
+        "Sin transferencias registradas para esta cartera.",
+    )
+
+    def _wallet_option(row: dict[str, Any]) -> str:
+        """Opción del selector de cartera: alias o dirección abreviada."""
+        alias = (row["alias"] or "").strip()
+        return alias or _abbrev(row["display_address"])
+
+    def _refresh_wallet_options() -> None:
+        """Carteras propias del registro. Cambiar opciones es recarga propia: no re-dispara."""
+        with _session() as session:
+            wallets = WalletService(session, settings).own_wallets()
+        options = [(_wallet_option(row), row["id"]) for row in wallets] or [("sin carteras", None)]
+        previous = wallet_dd.value
+        wallet_state["bulk"] = True
+        try:
+            wallet_dd.options = options
+            values = [value for _, value in options]
+            wallet_dd.value = previous if previous in values else values[0]
+        finally:
+            wallet_state["bulk"] = False
+
+    def _reload_wallet_list() -> None:
+        """Refresco del listado: reaplica el filtro guardado y vuelve a la primera página (CB-04)."""
+        if wallet_dd.value is None:
+            wallet_state["rows"] = []
+            wallet_state["page"] = 0
+            _render_wallet_page()
+            return
+        with _session() as session:
+            wallet_state["rows"] = WalletService(session, settings).wallet_transactions(
+                wallet_dd.value, wallet_state["filter"], "time", True
+            )
+        wallet_state["page"] = 0
+        _render_wallet_page()
+
+    def _on_wallet_filter(_button: widgets.Button | None = None) -> None:
+        """Aplica el filtro al listado on-chain. Un fallo avisa saneado y conserva lo cargado."""
+        try:
+            flt = WalletTransactionFilter(
+                counterparty=wallet_counterparty.value,
+                asset=wallet_asset.value,
+                date_from=_optional_date(wallet_date_from.value, "Desde", _FILTRO_CODE),
+                date_to=_optional_date(wallet_date_to.value, "Hasta", _FILTRO_CODE),
+            )
+            if wallet_dd.value is None:
+                wallet_state["filter"] = flt
+                wallet_state["rows"] = []
+                wallet_state["page"] = 0
+                _render_wallet_page()
+                return
+            with _session() as session:
+                rows = WalletService(session, settings).wallet_transactions(
+                    wallet_dd.value, flt, "time", True
+                )
+        except Exception as exc:
+            wallet_error.value = render_error(exc, "listar las transferencias de la cartera")
+            return
+        wallet_error.value = ""
+        wallet_state["filter"] = flt
+        wallet_state["rows"] = rows
+        wallet_state["page"] = 0
+        _render_wallet_page()
+
+    def _on_wallet_clear(_button: widgets.Button) -> None:
+        """Vacía el formulario y vuelve al listado completo de la cartera elegida."""
+        wallet_counterparty.value = ""
+        wallet_asset.value = ""
+        wallet_date_from.value = ""
+        wallet_date_to.value = ""
+        _on_wallet_filter()
+
+    def _on_wallet_pick(_change: dict[str, Any]) -> None:
+        """Elegir otra cartera carga su listado con el filtro vigente; no toca otras secciones."""
+        if wallet_state["bulk"]:
+            return
+        try:
+            _reload_wallet_list()
+        except Exception as exc:
+            wallet_error.value = render_error(exc, "cargar las transferencias de la cartera")
 
     # -- Calculadora: callbacks -------------------------------------------------------------------
 
@@ -449,7 +862,7 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
         try:
             refresh_view.value = _sync_bank()
         except Exception as exc:
-            # CB-05: el aviso muestra el error del servicio y la pantalla mantiene lo cargado.
+            # El aviso muestra el error del servicio y la pantalla mantiene lo cargado.
             refresh_view.value = render_error(exc, "sincronizar el banco")
             return
         _reload_loaded_views()
@@ -459,7 +872,7 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
         _reload_loaded_views()
 
     def _on_all(_button: widgets.Button) -> None:
-        """Refrescar todo: banco y wallets de las dos patas, y nada más (RF-08)."""
+        """Refrescar todo: banco y wallets de las dos patas, y nada más."""
         messages: list[str] = []
         try:
             messages.append(_sync_bank())
@@ -489,7 +902,7 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
             f"Movimiento de efectivo registrado como {_SENTIDO[side]}.", "ok"
         )
         cash_amount.value = ""
-        # RF-08: el movimiento nuevo aparece entre los seleccionables del lado correspondiente.
+        # El movimiento nuevo aparece entre los seleccionables del lado correspondiente.
         _seccion(candidates_error, "refrescar los candidatos", _refresh_candidates)
 
     # -- Emparejamiento: callbacks ------------------------------------------------------------------
@@ -536,6 +949,13 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
     btn_all.on_click(_on_all)
     btn_cash.on_click(_on_cash_add)
     btn_link.on_click(_on_create_link)
+    btn_bank_filter.on_click(_on_bank_filter)
+    btn_bank_clear.on_click(_on_bank_clear)
+    btn_wallet_filter.on_click(_on_wallet_filter)
+    btn_wallet_clear.on_click(_on_wallet_clear)
+    for dropdown in (from_dd, to_dd, in_dd, out_dd):
+        dropdown.observe(_on_pick, names="value")
+    wallet_dd.observe(_on_wallet_pick, names="value")
 
     _reload_loaded_views()
 
@@ -566,12 +986,39 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
         [candidates_error, in_dd, out_dd, widgets.HBox([link_notes, btn_link]), link_view]
     )
     link_box.add_class("cm-card")
+    bank_box = widgets.VBox(
+        [
+            bank_howto,
+            widgets.HBox([bank_text, bank_direction]),
+            widgets.HBox([bank_date_from, bank_date_to]),
+            widgets.HBox([btn_bank_filter, btn_bank_clear]),
+            bank_error,
+            bank_pagination,
+            bank_page_view,
+            bank_list_view,
+        ]
+    )
+    bank_box.add_class("cm-card")
+    wallet_box = widgets.VBox(
+        [
+            wallet_howto,
+            wallet_dd,
+            widgets.HBox([wallet_counterparty, wallet_asset]),
+            widgets.HBox([wallet_date_from, wallet_date_to]),
+            widgets.HBox([btn_wallet_filter, btn_wallet_clear]),
+            wallet_error,
+            wallet_pagination,
+            wallet_page_view,
+            wallet_list_view,
+        ]
+    )
+    wallet_box.add_class("cm-card")
     return widgets.VBox(
         [
             style_tag(),
             widgets.HTML(
                 value=header(
-                    "Intercambio en caliente", "calculadora orientativa · refrescos · enlaces"
+                    "Centro de transferencias", "calculadora orientativa · refrescos · enlaces"
                 )
             ),
             widgets.HTML(value="<h4>Calculadora</h4>"),
@@ -582,11 +1029,15 @@ def build_hot_swap(settings: Settings | None = None) -> widgets.VBox:
             cash_box,
             widgets.HTML(value="<h4>Emparejamiento</h4>"),
             link_box,
+            widgets.HTML(value="<h4>Envío por transferencia bancaria</h4>"),
+            bank_box,
+            widgets.HTML(value="<h4>Envío desde wallet</h4>"),
+            wallet_box,
         ],
         layout={"padding": "8px"},
     )
 
 
-def show_hot_swap(settings: Settings | None = None) -> widgets.VBox:
+def show_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     """Devuelve la pantalla; Jupyter la muestra como resultado de la celda."""
-    return build_hot_swap(settings)
+    return build_transfers_hub(settings)

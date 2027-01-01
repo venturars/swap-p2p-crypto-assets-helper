@@ -1,4 +1,8 @@
-"""Precios cripto y cambio orientativo (`accounting/prices.py`): escenarios 2 a 6 y CB-01 a CB-04.
+"""Precios cripto y cambio orientativo (`accounting/prices.py`): fórmula, sentidos, cotas
+y errores de la API.
+
+Incluye las fuentes del tipo de la revisión (RF-05, CB-01 y CB-06): `asset_eur_quote` y
+`quote_change` exponen `from_source` y `to_source` sin cambiar las cifras.
 
 Todo se prueba con dobles de `http` controlados: ninguna llamada sale a la red. El tipo EUR/USD
 viene del cliente Frankfurter existente y los precios cripto del cliente CoinGecko nuevo. Las
@@ -16,7 +20,14 @@ import requests
 from sqlalchemy import func, select
 
 from crypto_manager.accounting.fx import FrankfurterFxClient
-from crypto_manager.accounting.prices import CoinGeckoPriceClient, asset_price_eur, quote_change
+from crypto_manager.accounting.prices import (
+    SOURCE_COINGECKO,
+    SOURCE_FX,
+    CoinGeckoPriceClient,
+    asset_eur_quote,
+    asset_price_eur,
+    quote_change,
+)
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import ExchangeRate
 from crypto_manager.operations.errors import DomainError, ExternalError
@@ -139,15 +150,22 @@ def test_cambio_eur_a_stablecoin_descuenta_comision_por_defecto(settings: Settin
         Decimal("100"), "EUR", "USDC", settings=settings, fx=fx, coingecko=coingecko
     )
 
-    assert result == {
+    # CB-06: el dict ya no se compara de golpe; clave a clave, cifras numéricas y fuentes.
+    claves_numericas = ("gross_asset", "commission_asset", "net_asset", "commission_pct", "rate")
+    esperado = {
         "gross_asset": Decimal("125.000000"),
         "commission_asset": Decimal("3.125000"),
         "net_asset": Decimal("121.875000"),
         "commission_pct": Decimal("0.025"),
         "rate": Decimal("1.250000"),
     }
-    assert all(isinstance(value, Decimal) for value in result.values())
-    # La stablecoin USD se valora por el tipo EUR/USD, no por CoinGecko (RF-03).
+    assert set(result) == {*claves_numericas, "from_source", "to_source"}
+    for clave, valor in esperado.items():
+        assert isinstance(result[clave], Decimal), clave
+        assert result[clave] == valor, clave
+    assert result["from_source"] is None
+    assert result["to_source"] == SOURCE_FX
+    # La stablecoin USD se valora por el tipo EUR/USD, no por CoinGecko.
     assert len(fx_http.calls) == 1
     assert cg_http.calls == []
     # El descuento va sobre el envío: neto = bruto − comisión.
@@ -183,13 +201,21 @@ def test_cambio_cripto_a_eur_y_cripto_a_cripto(settings: Settings) -> None:
 
     coingecko, _ = _cg(settings, ETH_OK)
     salida = quote_change(Decimal("2"), "ETH", "EUR", settings=settings, fx=fx, coingecko=coingecko)
-    assert salida == {
+    # CB-06: igualdad clave a clave; origen cripto con fuente, destino EUR sin ella.
+    claves_numericas = ("gross_asset", "commission_asset", "net_asset", "commission_pct", "rate")
+    esperado = {
         "gross_asset": Decimal("6000.000000"),
         "commission_asset": Decimal("150.000000"),
         "net_asset": Decimal("5850.000000"),
         "commission_pct": Decimal("0.025"),
         "rate": Decimal("3000.000000"),
     }
+    assert set(salida) == {*claves_numericas, "from_source", "to_source"}
+    for clave, valor in esperado.items():
+        assert isinstance(salida[clave], Decimal), clave
+        assert salida[clave] == valor, clave
+    assert salida["from_source"] == SOURCE_COINGECKO
+    assert salida["to_source"] is None
 
     coingecko, _ = _cg(settings, ETH_OK)
     entrada = quote_change(
@@ -240,7 +266,7 @@ def test_comision_fuera_de_rango_rechazada(settings: Settings, comision: Decimal
 
 
 def test_asset_price_eur_reparte_rutas(settings: Settings) -> None:
-    """EUR vale 1; USD y stablecoins van por Frankfurter; el resto, por CoinGecko (RF-03)."""
+    """EUR vale 1; USD y stablecoins van por Frankfurter; el resto, por CoinGecko."""
     fx, fx_http = _fx(settings)
     coingecko, cg_http = _cg(settings, ETH_OK)
 
@@ -253,6 +279,74 @@ def test_asset_price_eur_reparte_rutas(settings: Settings) -> None:
 
     assert asset_price_eur("ETH", settings=settings, fx=fx, coingecko=coingecko) == Decimal(ETH_EUR)
     assert len(cg_http.calls) == 1
+
+
+def test_asset_eur_quote_devuelve_valor_y_fuente(settings: Settings) -> None:
+    """RF-05: `asset_eur_quote` devuelve el valor en EUR y la fuente de cada regla de ruta."""
+    fx, fx_http = _fx(settings)
+    coingecko, cg_http = _cg(settings, ETH_OK)
+
+    assert asset_eur_quote("EUR", settings=settings, fx=fx, coingecko=coingecko) == (
+        Decimal(1),
+        None,
+    )
+    assert fx_http.calls == [] and cg_http.calls == []
+
+    usdc, fuente = asset_eur_quote("USDC", settings=settings, fx=fx, coingecko=coingecko)
+    assert usdc == Decimal(1) / Decimal(FX_TIPO)
+    assert fuente == SOURCE_FX
+    assert len(fx_http.calls) == 1 and cg_http.calls == []
+
+    eth, fuente = asset_eur_quote("ETH", settings=settings, fx=fx, coingecko=coingecko)
+    assert eth == Decimal(ETH_EUR)
+    assert fuente == SOURCE_COINGECKO
+    assert len(cg_http.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("desde", "hasta", "esperado", "llamadas"),
+    [
+        ("EUR", "USDC", (None, SOURCE_FX), (1, 0)),
+        ("ETH", "EUR", (SOURCE_COINGECKO, None), (0, 1)),
+        ("ETH", "USDC", (SOURCE_COINGECKO, SOURCE_FX), (1, 1)),
+    ],
+    ids=["eur_a_usdc", "eth_a_eur", "eth_a_usdc"],
+)
+def test_quote_change_expone_fuente_por_pata(
+    settings: Settings, session, desde: str, hasta: str, esperado: tuple, llamadas: tuple
+) -> None:
+    """Escenario 5: `from_source` y `to_source` por pata, cifras `Decimal` y cero escrituras."""
+    fx, fx_http = _fx(settings)
+    coingecko, cg_http = _cg(settings, ETH_OK)
+
+    result = quote_change(
+        Decimal("100"), desde, hasta, settings=settings, fx=fx, coingecko=coingecko
+    )
+
+    assert (result["from_source"], result["to_source"]) == esperado
+    for clave in ("gross_asset", "commission_asset", "net_asset", "commission_pct", "rate"):
+        assert isinstance(result[clave], Decimal), clave
+    # RF-05: sin consultas nuevas: cada pata usa su fuente de siempre, ninguna se persiste.
+    assert (len(fx_http.calls), len(cg_http.calls)) == llamadas
+    assert session.scalar(select(func.count(ExchangeRate.id))) == 0
+
+
+def test_eur_a_eur_sin_fuente_externa(settings: Settings) -> None:
+    """CB-01: patas EUR↔EUR → tipo 1, `from_source` y `to_source` nulos y ninguna consulta."""
+    fx, fx_http = _fx(settings)
+    coingecko, cg_http = _cg(settings, ETH_OK)
+
+    result = quote_change(
+        Decimal("50"), "EUR", "EUR", settings=settings, fx=fx, coingecko=coingecko
+    )
+
+    assert result["rate"] == Decimal("1.000000")
+    assert result["from_source"] is None
+    assert result["to_source"] is None
+    assert result["gross_asset"] == Decimal("50.000000")
+    assert result["commission_asset"] == Decimal("1.250000")
+    assert result["net_asset"] == Decimal("48.750000")
+    assert fx_http.calls == [] and cg_http.calls == []
 
 
 def test_quote_change_no_escribe_en_base_de_datos(settings: Settings, session) -> None:

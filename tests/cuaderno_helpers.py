@@ -33,6 +33,12 @@ def celdas_markdown(nombre: str) -> list[str]:
     return ["".join(celda["source"]) for celda in _celdas(nombre, "markdown")]
 
 
+def orden_de_celdas(nombre: str) -> list[str]:
+    """Tipos de las celdas del cuaderno versionado ``nombre``, en su orden real."""
+    cuaderno = json.loads((UI / f"{nombre}.ipynb").read_text(encoding="utf-8"))
+    return [celda["cell_type"] for celda in cuaderno["cells"]]
+
+
 def comprobar_arranque(nombre: str) -> None:
     """La primera salida de la primera celda de código es un ``execute_result`` con la vista del
     widget y un ``model_id`` no vacío."""

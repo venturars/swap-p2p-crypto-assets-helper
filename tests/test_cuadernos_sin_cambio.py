@@ -19,7 +19,7 @@ CUADERNOS = (
     "bank_explorer",
     "cash_explorer",
     "catalog",
-    "hot_swap",
+    "transfers_hub",
     "wallet_explorer",
     "wallet_registry",
 )

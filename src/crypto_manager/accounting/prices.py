@@ -2,13 +2,16 @@
 
 El tipo de cambio procede siempre de la API y no se persiste: el par fiat EUR/USD usa el
 cliente Frankfurter existente sin `Session` (no cachea en `exchange_rates`) y los criptoactivos
-consultan CoinGecko público (sin clave). Ninguna función de este módulo escribe en la base de
+consultan CoinGecko público (sin clave). Cada valoración en EUR va acompañada de la fuente de
+donde sale la cotización (`SOURCE_FX`, `SOURCE_COINGECKO` o `None` para el EUR) y `quote_change`
+la devuelve en `from_source` y `to_source`. Ninguna función de este módulo escribe en la base de
 datos ni inventa un precio: sin cotización o con fallo de red, lanza `ExternalError`.
 """
 
 from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 import requests
 
@@ -18,6 +21,9 @@ from crypto_manager.config.settings import Settings
 from crypto_manager.operations.errors import DomainError, ExternalError
 
 _AMOUNT_QUANT = Decimal("0.000001")
+
+SOURCE_FX = "Frankfurter (BCE)"
+SOURCE_COINGECKO = "CoinGecko"
 
 
 class CoinGeckoPriceClient:
@@ -59,6 +65,32 @@ class CoinGeckoPriceClient:
         return price
 
 
+def asset_eur_quote(
+    symbol: str,
+    *,
+    settings: Settings,
+    fx: FrankfurterFxClient | None = None,
+    coingecko: CoinGeckoPriceClient | None = None,
+) -> tuple[Decimal, str | None]:
+    """Valor en EUR de una unidad del activo y la fuente de donde sale la cotización.
+
+    EUR vale por sí mismo y su fuente es `None`; USD y las stablecoins USD configuradas usan el
+    tipo EUR/USD del cliente Frankfurter sin `Session` (sin cachear en `exchange_rates`) y valen
+    `SOURCE_FX`; el resto de símbolos se valora en EUR con su precio de CoinGecko y vale
+    `SOURCE_COINGECKO`. Reglas de error: símbolo sin mapeo, `DomainError` con
+    código `ACTIVO_SIN_PRECIO`; fallo de red o cotización no usable, `ExternalError`.
+    """
+    code = symbol.strip().upper()
+    if code == ASSET_EUR:
+        return Decimal(1), None
+    if code == "USD" or code in settings.stablecoin_symbols():
+        client = fx or FrankfurterFxClient(settings)
+        rate = round_rate(Decimal(str(client.get_rate()["rate"])))
+        return Decimal(1) / rate, SOURCE_FX
+    client = coingecko or CoinGeckoPriceClient(settings)
+    return client.get_price(code, vs="eur"), SOURCE_COINGECKO
+
+
 def asset_price_eur(
     symbol: str,
     *,
@@ -68,19 +100,10 @@ def asset_price_eur(
 ) -> Decimal:
     """Valor en EUR de una unidad del activo, siempre leído de la API.
 
-    EUR vale por sí mismo (Decimal(1)); USD y las stablecoins USD configuradas usan el tipo
-    EUR/USD del cliente Frankfurter sin `Session` (sin cachear en `exchange_rates`); el resto
-    de símbolos se valora en EUR con su precio de CoinGecko.
+    Delega en `asset_eur_quote` y descarta la fuente: conserva firma y retorno `Decimal`.
     """
-    code = symbol.strip().upper()
-    if code == ASSET_EUR:
-        return Decimal(1)
-    if code == "USD" or code in settings.stablecoin_symbols():
-        client = fx or FrankfurterFxClient(settings)
-        rate = round_rate(Decimal(str(client.get_rate()["rate"])))
-        return Decimal(1) / rate
-    client = coingecko or CoinGeckoPriceClient(settings)
-    return client.get_price(code, vs="eur")
+    price, _ = asset_eur_quote(symbol, settings=settings, fx=fx, coingecko=coingecko)
+    return price
 
 
 def quote_change(
@@ -92,13 +115,16 @@ def quote_change(
     settings: Settings,
     fx: FrankfurterFxClient | None = None,
     coingecko: CoinGeckoPriceClient | None = None,
-) -> dict[str, Decimal]:
+) -> dict[str, Any]:
     """Cambio orientativo: envío = entrada × tipo × (1 − comisión), con descuento sobre el envío.
 
     `tipo` es el cociente de los valores en EUR de las unidades de origen y destino, válido en
     ambos sentidos y también entre dos criptoactivos. La comisión se resuelve con
     `resolve_commission_pct` (rango [0, 1)). Devuelve bruto, comisión, envío, comisión aplicada
-    y tipo, todos en `Decimal` cuantizados a seis decimales con ROUND_HALF_UP. No persiste nada.
+    y tipo, todos en `Decimal` cuantizados a seis decimales con ROUND_HALF_UP, más `from_source`
+    y `to_source`: la fuente de la cotización de cada pata (`SOURCE_FX`, `SOURCE_COINGECKO` o
+    `None` para el EUR). Las fuentes son texto y nunca importes. No añade peticiones, no
+    persiste nada y ningún cliente lleva `Session`.
     """
     if isinstance(amount, float):
         raise DomainError("El importe debe ser un decimal, no un float")
@@ -107,8 +133,10 @@ def quote_change(
     if isinstance(commission_pct, float):
         raise DomainError("La comisión debe ser un decimal, no un float")
     pct = resolve_commission_pct(commission_pct, settings)
-    price_from = asset_price_eur(from_symbol, settings=settings, fx=fx, coingecko=coingecko)
-    price_to = asset_price_eur(to_symbol, settings=settings, fx=fx, coingecko=coingecko)
+    price_from, from_source = asset_eur_quote(
+        from_symbol, settings=settings, fx=fx, coingecko=coingecko
+    )
+    price_to, to_source = asset_eur_quote(to_symbol, settings=settings, fx=fx, coingecko=coingecko)
     if price_to <= 0:
         raise ExternalError("La API de precios devolvió un destino sin valor EUR positivo")
     rate = price_from / price_to
@@ -120,4 +148,6 @@ def quote_change(
         "net_asset": gross - fee,
         "commission_pct": pct,
         "rate": rate.quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP),
+        "from_source": from_source,
+        "to_source": to_source,
     }
