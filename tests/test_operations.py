@@ -44,6 +44,23 @@ def _operation_data(**overrides: object) -> OperationCreate:
     return OperationCreate(**payload)
 
 
+@pytest.mark.parametrize(
+    ("campo", "valor"),
+    [
+        ("eur_amount", Decimal("10.999")),
+        ("fee_eur", Decimal("0.001")),
+        ("exchange_rate", Decimal("1.12345678901")),
+        ("commission_pct", Decimal("0.9999999")),
+    ],
+)
+def test_esquemas_rechazan_mas_decimales_que_la_columna(campo: str, valor: Decimal) -> None:
+    """SQLite no impone escala: el esquema rechaza valores que se leerían redondeados."""
+    with pytest.raises(ValidationError, match="decimales"):
+        _operation_data(**{campo: valor})
+    with pytest.raises(ValidationError, match="decimales"):
+        OperationUpdate(**{campo: valor})
+
+
 def _audits(session: Session, entity_type: str, entity_id: str) -> list[AuditLog]:
     session.flush()
     return list(

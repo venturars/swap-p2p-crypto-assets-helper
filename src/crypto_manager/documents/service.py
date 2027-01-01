@@ -15,6 +15,8 @@ from crypto_manager.config.settings import Settings
 from crypto_manager.models import BankTransaction, Document
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.repositories.audit import record_audit
+from crypto_manager.repositories.base import escape_like
+from crypto_manager.repositories.retention import active_filter
 
 _MAGIC: dict[str, bytes] = {
     ".pdf": b"%PDF-",
@@ -264,18 +266,20 @@ class DocumentService:
         *,
         bank_transaction_id: int | None = None,
     ) -> list[Document]:
-        stmt = select(Document)
+        stmt = select(Document).where(
+            active_filter(session=self.session, entity_type="documents", id_column=Document.id)
+        )
         if operation_id:
             stmt = stmt.where(Document.operation_id == operation_id)
         if bank_transaction_id is not None:
             stmt = stmt.where(Document.bank_transaction_id == bank_transaction_id)
         if query:
-            pattern = f"%{query.strip()}%"
+            pattern = f"%{escape_like(query.strip())}%"
             stmt = stmt.where(
                 or_(
-                    Document.original_filename.ilike(pattern),
-                    Document.description.ilike(pattern),
-                    Document.category.ilike(pattern),
+                    Document.original_filename.ilike(pattern, escape="\\"),
+                    Document.description.ilike(pattern, escape="\\"),
+                    Document.category.ilike(pattern, escape="\\"),
                 )
             )
         stmt = stmt.order_by(Document.uploaded_at.desc())

@@ -154,7 +154,7 @@ class _CallbackHandler(BaseHTTPRequestHandler):
             return
         query = parse_qs(parts.query, keep_blank_values=True)
         received_state = _first(query, "state")
-        if received_state is not None and received_state != callback.state:
+        if received_state != callback.state:
             self._respond(400, _PAGE_BAD)
             return
         error = _first(query, "error")

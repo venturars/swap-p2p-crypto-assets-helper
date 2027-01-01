@@ -274,6 +274,19 @@ def test_error_de_sincronizacion_pasa_por_redact_text(
     assert "access_token=***" in texto
 
 
+def test_render_error_enmascara_url_y_no_filtra_cuerpo_del_aspsp() -> None:
+    """Los avisos del explorador bancario ocultan URLs con clave y texto genérico de HTTP."""
+    url = "https://api.enablebanking.com/accounts/acc-1/transactions?key=clave-ais-123"
+    texto = bank_explorer.render_error(
+        RuntimeError(f"HTTP 400 ({url}) IBAN ES9121000418450200051332")
+    )
+
+    assert url not in texto
+    assert "clave-ais-123" not in texto
+    assert "ES9121000418450200051332" not in texto
+    assert "No se pudo completar la acción" in texto
+
+
 def test_error_sin_sesion_se_muestra_al_titular(
     monkeypatch: pytest.MonkeyPatch, settings: Settings, session: Session
 ) -> None:

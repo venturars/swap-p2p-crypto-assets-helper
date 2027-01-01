@@ -51,6 +51,22 @@ def _non_negative_decimal(value: Decimal | None, field_name: str) -> Decimal | N
     return value
 
 
+def _check_scale(value: Decimal | None, places: int, field_name: str) -> Decimal | None:
+    """Rechaza decimales con más cifras que la columna Numeric destino.
+
+    SQLite no impone precisión ni escala: sin esta comprobación, un valor con más decimales se
+    guarda crudo y se lee redondeado, o puede romper un CHECK al volver a cargarlo.
+    """
+    if value is None:
+        return None
+    if not value.is_finite():
+        raise ValueError(f"{field_name} debe ser un número finito")
+    exponent = value.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -places:
+        raise ValueError(f"{field_name} admite como máximo {places} decimales")
+    return value
+
+
 def _utc_datetime(value: datetime | None) -> datetime | None:
     if value is None:
         return None
@@ -61,7 +77,7 @@ class OperationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     operation_type: OperationType
-    status: str = "pending"
+    status: str = Field(default="pending", max_length=32)
     occurred_at: datetime
     eur_amount: Decimal | None = None
     crypto_amount: Decimal | None = None
@@ -71,7 +87,7 @@ class OperationCreate(BaseModel):
     fee_crypto: Decimal | None = None
     commission_pct: Decimal | None = None
     counterparty_id: int | None = None
-    tax_classification: str = "unclassified"
+    tax_classification: str = Field(default="unclassified", max_length=64)
     tax_notes: str | None = None
     description: str | None = None
     notes: str | None = None
@@ -92,16 +108,22 @@ class OperationCreate(BaseModel):
     @field_validator("eur_amount", "crypto_amount", "exchange_rate")
     @classmethod
     def check_positive(cls, value: Decimal | None, info: object) -> Decimal | None:
-        return _positive_decimal(value, getattr(info, "field_name", "importe"))
+        name = getattr(info, "field_name", "importe")
+        places = 10 if name == "exchange_rate" else (64 if name == "crypto_amount" else 2)
+        _check_scale(value, places, name)
+        return _positive_decimal(value, name)
 
     @field_validator("fee_eur", "fee_crypto")
     @classmethod
     def check_non_negative(cls, value: Decimal | None, info: object) -> Decimal | None:
-        return _non_negative_decimal(value, getattr(info, "field_name", "comisión"))
+        name = getattr(info, "field_name", "comisión")
+        _check_scale(value, 2 if name == "fee_eur" else 64, name)
+        return _non_negative_decimal(value, name)
 
     @field_validator("commission_pct")
     @classmethod
     def check_commission_pct(cls, value: Decimal | None) -> Decimal | None:
+        _check_scale(value, 6, "commission_pct")
         if value is not None and not (Decimal(0) <= value < Decimal(1)):
             raise ValueError("commission_pct debe estar en [0, 1)")
         return value
@@ -118,7 +140,7 @@ class OperationUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     operation_type: OperationType | None = None
-    status: str | None = None
+    status: str | None = Field(default=None, max_length=32)
     occurred_at: datetime | None = None
     eur_amount: Decimal | None = None
     crypto_amount: Decimal | None = None
@@ -128,7 +150,7 @@ class OperationUpdate(BaseModel):
     fee_crypto: Decimal | None = None
     commission_pct: Decimal | None = None
     counterparty_id: int | None = None
-    tax_classification: str | None = None
+    tax_classification: str | None = Field(default=None, max_length=64)
     tax_notes: str | None = None
     description: str | None = None
     notes: str | None = None
@@ -149,16 +171,22 @@ class OperationUpdate(BaseModel):
     @field_validator("eur_amount", "crypto_amount", "exchange_rate")
     @classmethod
     def check_positive(cls, value: Decimal | None, info: object) -> Decimal | None:
-        return _positive_decimal(value, getattr(info, "field_name", "importe"))
+        name = getattr(info, "field_name", "importe")
+        places = 10 if name == "exchange_rate" else (64 if name == "crypto_amount" else 2)
+        _check_scale(value, places, name)
+        return _positive_decimal(value, name)
 
     @field_validator("fee_eur", "fee_crypto")
     @classmethod
     def check_non_negative(cls, value: Decimal | None, info: object) -> Decimal | None:
-        return _non_negative_decimal(value, getattr(info, "field_name", "comisión"))
+        name = getattr(info, "field_name", "comisión")
+        _check_scale(value, 2 if name == "fee_eur" else 64, name)
+        return _non_negative_decimal(value, name)
 
     @field_validator("commission_pct")
     @classmethod
     def check_commission_pct(cls, value: Decimal | None) -> Decimal | None:
+        _check_scale(value, 6, "commission_pct")
         if value is not None and not (Decimal(0) <= value < Decimal(1)):
             raise ValueError("commission_pct debe estar en [0, 1)")
         return value
@@ -188,6 +216,7 @@ class CashMovementCreate(BaseModel):
     @field_validator("amount_eur")
     @classmethod
     def check_amount(cls, value: Decimal) -> Decimal:
+        _check_scale(value, 2, "amount_eur")
         checked = _positive_decimal(value, "amount_eur")
         assert checked is not None
         return checked
@@ -227,6 +256,7 @@ class CashMovementUpdate(BaseModel):
     def check_amount(cls, value: Decimal | None) -> Decimal | None:
         if value is None:
             raise ValueError("amount_eur no puede quedar vacío")
+        _check_scale(value, 2, "amount_eur")
         return _positive_decimal(value, "amount_eur")
 
     @field_validator("occurred_at")
@@ -295,6 +325,7 @@ class WalletTransactionFilter(BaseModel):
     @field_validator("amount")
     @classmethod
     def check_amount(cls, value: Decimal | None) -> Decimal | None:
+        _check_scale(value, 2, "amount")
         return _positive_decimal(value, "amount")
 
     @field_validator("asset", "counterparty", "tx_hash", mode="before")
@@ -322,6 +353,12 @@ class BankTransactionFilter(BaseModel):
     @classmethod
     def reject_floats(cls, value: object) -> object:
         return _no_float(value, "amount")
+
+    @field_validator("amount")
+    @classmethod
+    def check_amount(cls, value: Decimal | None) -> Decimal | None:
+        _check_scale(value, 2, "amount")
+        return _positive_decimal(value, "amount")
 
     @field_validator("text", mode="before")
     @classmethod

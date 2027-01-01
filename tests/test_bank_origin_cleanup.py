@@ -35,7 +35,7 @@ from crypto_manager.ui.theme import CSS
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIA = "e7c4b2a9d310"
-HEAD = "d8f3a6c2e917"
+HEAD = "a7e1c3d9b502"
 RETIRADAS = {"provider", "provider_tx_id", "source_file", "source_format"}
 INDICE_RETIRADO = "uq_bank_transactions_account_provider_tx"
 PDF = b"%PDF-1.4\n%%EOF\n"
@@ -492,8 +492,8 @@ def test_sincronizacion_repetida_no_duplica_tras_retirar_origen(
         "creditor": {"name": "Carlos"},
         "remittance_information": [],
     }
-    fp_1 = _fingerprint("enable_banking", "acc-1", payload_1, 0)
-    fp_2 = _fingerprint("enable_banking", "acc-1", payload_2, 1)
+    fp_1 = _fingerprint("enable_banking", 1, payload_1)
+    fp_2 = _fingerprint("enable_banking", 1, payload_2)
     _sembrar_previa(settings)
     eng = _engine(settings)
     try:

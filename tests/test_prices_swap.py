@@ -15,12 +15,13 @@ en ambos sentidos y también cripto a cripto.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
 import requests
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from crypto_manager.accounting.fx import FrankfurterFxClient
 from crypto_manager.accounting.prices import (
@@ -395,6 +396,30 @@ def test_quote_change_no_escribe_en_base_de_datos(settings: Settings, session) -
     quote_change(Decimal("1"), "ETH", "EUR", settings=settings, fx=fx, coingecko=coingecko)
 
     assert session.scalar(select(func.count(ExchangeRate.id))) == 0
+
+
+def test_quote_change_usa_tipo_manual_sin_red(settings: Settings, session: Session) -> None:
+    """Con `FX_RATE_SOURCE=manual`, la calculadora lee el tipo guardado sin llamar a la API."""
+    cfg = settings.model_copy(update={"fx_rate_source": "manual"})
+    session.add(
+        ExchangeRate(
+            rate_date=date(2026, 6, 10),
+            base_currency="EUR",
+            quote_currency="USD",
+            rate=Decimal("1.2500"),
+            source="manual",
+            fetched_at=datetime.now(UTC),
+        )
+    )
+    session.commit()
+
+    result = quote_change(Decimal("100"), "EUR", "USD", settings=cfg, session=session)
+
+    assert result["commission_eur"] == Decimal("2.500000")
+    assert result["net_asset"] == Decimal("121.875000")
+    assert result["rate"] == Decimal("1.250000")
+    assert result["from_source"] is None
+    assert result["to_source"] == SOURCE_FX
 
 
 def test_cliente_sin_sesion_contrato_rf03() -> None:

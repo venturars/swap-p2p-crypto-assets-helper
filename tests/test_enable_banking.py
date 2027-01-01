@@ -243,6 +243,55 @@ def test_get_transactions_asigna_signo_por_direccion(
     assert otro[0]["direction"] == "outgoing"
 
 
+def test_fingerprint_estable_si_entra_un_movimiento_nuevo(
+    rsa_key: tuple[Settings, RSA.RsaKey], session: Session
+) -> None:
+    """Una nueva transacción no desplaza la huella de las ya importadas (sin duplicados)."""
+    cfg, _ = rsa_key
+    http = _http_with_session()
+    provider = EnableBankingProvider(cfg, session, http=http)
+    provider.complete_authorization("code-from-callback")
+
+    first = provider.sync_transactions(date(2026, 6, 1), date(2026, 6, 30))
+    assert first["inserted"] == 2
+    huellas = {r.fingerprint for r in session.scalars(select(BankTransaction)).all()}
+
+    nuevo = {
+        "entry_reference": "ref-nuevo",
+        "booking_date": "2026-06-12",
+        "transaction_amount": {"currency": "EUR", "amount": "12.34"},
+        "credit_debit_indicator": "CRDT",
+        "status": "BOOK",
+    }
+    anteriores = [
+        {
+            "entry_reference": "ref-1",
+            "booking_date": "2026-06-10",
+            "value_date": "2026-06-10",
+            "transaction_amount": {"currency": "EUR", "amount": "1500.50"},
+            "credit_debit_indicator": "CRDT",
+            "status": "BOOK",
+        },
+        {
+            "entry_reference": "ref-2",
+            "booking_date": "2026-06-11",
+            "value_date": "2026-06-11",
+            "transaction_amount": {"currency": "EUR", "amount": "200.25"},
+            "credit_debit_indicator": "DEBT",
+            "status": "BOOK",
+        },
+    ]
+    http.handlers[("GET", "/accounts/acc-1/transactions")] = lambda _body, params: FakeResponse(
+        {"transactions": [nuevo, *anteriores], "continuation_key": None}
+    )
+
+    second = provider.sync_transactions(date(2026, 6, 1), date(2026, 6, 30))
+    assert second["inserted"] == 1
+    assert second["duplicates"] == 2
+    assert huellas <= {r.fingerprint for r in session.scalars(select(BankTransaction)).all()}
+    assert len(session.scalars(select(BankTransaction)).all()) == 3
+
+
 def test_fingerprint_sigue_el_importe_bruto_de_la_api(
     rsa_key: tuple[Settings, RSA.RsaKey], session: Session
 ) -> None:
@@ -255,7 +304,7 @@ def test_fingerprint_sigue_el_importe_bruto_de_la_api(
 
     esperado = _fingerprint(
         "enable_banking",
-        "acc-1",
+        1,
         {
             "entry_reference": "ref-2",
             "booking_date": "2026-06-11",
@@ -266,7 +315,6 @@ def test_fingerprint_sigue_el_importe_bruto_de_la_api(
             "creditor": {"name": "Carlos"},
             "remittance_information": [],
         },
-        1,
     )
     fila = session.scalars(
         select(BankTransaction).where(BankTransaction.fingerprint == esperado)

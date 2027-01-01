@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+
+def escape_like(text: str) -> str:
+    """Escapa `%`, `_` y `\\` para búsquedas literales con LIKE/ILIKE."""
+    return re.sub(r"([\\%_])", r"\\\1", text)
 
 
 def get_by_id[T](session: Session, model: type[T], entity_id: Any) -> T | None:

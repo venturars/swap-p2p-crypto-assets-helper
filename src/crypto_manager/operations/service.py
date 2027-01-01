@@ -42,6 +42,8 @@ from crypto_manager.operations.schemas import (
 )
 from crypto_manager.repositories import catalog
 from crypto_manager.repositories.audit import record_audit
+from crypto_manager.repositories.base import escape_like
+from crypto_manager.repositories.retention import active_filter, is_blocked
 
 
 def _snapshot(entity: Any) -> dict[str, Any]:
@@ -226,7 +228,11 @@ class CashService:
 
     def cash_balance(self) -> Decimal:
         """Suma de entradas menos salidas, calculada en Decimal."""
-        rows = self.session.execute(select(CashMovement.direction, CashMovement.amount_eur)).all()
+        rows = self.session.execute(
+            select(CashMovement.direction, CashMovement.amount_eur).where(
+                active_filter(self.session, "cash_movements", CashMovement.id)
+            )
+        ).all()
         total = Decimal("0.00")
         for direction, amount in rows:
             value = Decimal(amount)
@@ -250,7 +256,9 @@ class CashService:
         operation_id = operation_id or params.get("operation_id")
         limit = params.get("limit", limit)
 
-        stmt = select(CashMovement)
+        stmt = select(CashMovement).where(
+            active_filter(self.session, "cash_movements", CashMovement.id)
+        )
         if date_from is not None:
             stmt = stmt.where(CashMovement.occurred_at >= as_utc(date_from))
         if date_to is not None:
@@ -277,11 +285,13 @@ class CashService:
             raise DomainError("El rango de fechas está invertido", code="FILTRO_NO_VALIDO")
 
         tz = ZoneInfo(DISPLAY_TZ)
-        stmt = select(CashMovement)
+        stmt = select(CashMovement).where(
+            active_filter(self.session, "cash_movements", CashMovement.id)
+        )
         if flt.direction is not None:
             stmt = stmt.where(CashMovement.direction == flt.direction)
         if flt.text is not None:
-            pattern = f"%{_escape_like(flt.text)}%"
+            pattern = f"%{escape_like(flt.text)}%"
             stmt = stmt.where(
                 or_(
                     CashMovement.counterparty_reference.ilike(pattern, escape="\\"),
@@ -305,7 +315,7 @@ class CashService:
         ``None`` si no existe. Lanza ``NotFoundError`` si el movimiento no existe.
         """
         movement = self.session.get(CashMovement, mov_id)
-        if movement is None:
+        if movement is None or is_blocked(self.session, "cash_movements", mov_id):
             raise NotFoundError(f"Movimiento de efectivo {mov_id} no encontrado")
         created = self.session.scalar(
             select(AuditLog.created_at)
@@ -313,6 +323,7 @@ class CashService:
                 AuditLog.entity_type == "cash_movement",
                 AuditLog.entity_id == str(mov_id),
                 AuditLog.action == "create",
+                AuditLog.blocked_until.is_(None),
             )
             .order_by(AuditLog.id.asc())
             .limit(1)
@@ -330,7 +341,7 @@ class CashService:
 
 
 class AccountingService:
-    """Resumen contable por activo y red; Fase 1 sin saldo bancario importado."""
+    """Resumen contable por activo y red, con saldo bancario de la última lectura AIS."""
 
     def __init__(self, session: Session) -> None:
         self.session = session
@@ -565,18 +576,22 @@ class BankSyncService:
         if flt.date_from is not None and flt.date_to is not None and flt.date_from > flt.date_to:
             raise DomainError("El rango de fechas está invertido", code="FILTRO_NO_VALIDO")
 
-        stmt = select(BankTransaction).options(selectinload(BankTransaction.documents))
+        stmt = (
+            select(BankTransaction)
+            .options(selectinload(BankTransaction.documents))
+            .where(active_filter(self.session, "bank_transactions", BankTransaction.id))
+        )
         if flt.direction is not None:
             stmt = stmt.where(BankTransaction.direction == flt.direction)
         if flt.status is not None:
             stmt = stmt.where(BankTransaction.status == flt.status)
         if flt.text is not None:
-            pattern = f"%{flt.text}%"
+            pattern = f"%{escape_like(flt.text)}%"
             stmt = stmt.where(
                 or_(
-                    BankTransaction.description.ilike(pattern),
-                    BankTransaction.counterparty_name.ilike(pattern),
-                    BankTransaction.reference.ilike(pattern),
+                    BankTransaction.description.ilike(pattern, escape="\\"),
+                    BankTransaction.counterparty_name.ilike(pattern, escape="\\"),
+                    BankTransaction.reference.ilike(pattern, escape="\\"),
                 )
             )
         if flt.date_from is not None:
@@ -619,7 +634,7 @@ class BankSyncService:
             .where(BankTransaction.id == transaction_id)
         )
         tx = self.session.scalar(stmt)
-        if tx is None:
+        if tx is None or is_blocked(self.session, "bank_transactions", transaction_id):
             raise NotFoundError(f"Transacción bancaria {transaction_id} no encontrada")
         return _bank_transaction_dict(tx)
 
@@ -644,11 +659,6 @@ def _summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "net": incoming - outgoing,
         "count": len(rows),
     }
-
-
-def _escape_like(text: str) -> str:
-    """Escapa los comodines de LIKE para que ``%``, ``_`` y ``\\`` se busquen literalmente."""
-    return re.sub(r"([\\%_])", r"\\\1", text)
 
 
 def _cash_movement_dict(mov: CashMovement) -> dict[str, Any]:
@@ -914,7 +924,7 @@ class WalletService:
                 finished_at=now,
             )
         )
-        self.session.commit()
+        self.session.flush()
         return {
             "chain_id": chain_id,
             "network": row.name,
@@ -1321,7 +1331,7 @@ class WalletService:
             return None
 
 
-_EUR_QUANT = Decimal("0.000001")
+_EUR_QUANT = Decimal("0.01")
 
 
 def _eur_value(

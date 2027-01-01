@@ -12,7 +12,8 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from crypto_manager.accounting.fx import FrankfurterFxClient, quote_commission
+from crypto_manager.accounting.fx import FrankfurterFxClient
+from crypto_manager.accounting.prices import quote_change
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import ExchangeRate, Operation
 from crypto_manager.operations.errors import ExternalError
@@ -30,6 +31,16 @@ class FakeResponse:
 
     def json(self) -> dict[str, object]:
         return self._payload
+
+
+class _FxFijo:
+    """Cliente de tipos con tipo EUR/USD fijo, sin red."""
+
+    def __init__(self, rate: Decimal) -> None:
+        self.rate = rate
+
+    def get_rate(self, *_args: object, **_kwargs: object) -> dict[str, object]:
+        return {"rate": self.rate}
 
 
 class FakeHttp:
@@ -73,7 +84,10 @@ def test_sin_red_no_inventa_tipo_y_permite_manual(settings: Settings, session: S
         client.get_rate(date(2026, 6, 10))
     assert session.scalars(select(ExchangeRate)).all() == []
     assert (
-        quote_commission(Decimal("100.00"), Decimal("1.1539"), settings=settings)["net_asset"] > 0
+        quote_change(
+            Decimal("100.00"), "EUR", "USD", settings=settings, fx=_FxFijo(Decimal("1.1539"))
+        )["net_asset"]
+        > 0
     )
 
 
@@ -105,20 +119,20 @@ def test_fuente_manual_solo_lee_exchange_rates_sin_red(
 
 def test_comision_global_25_por_ciento_y_sustitucion_individual(settings: Settings) -> None:
     assert settings.default_commission_pct == Decimal("0.025")
-    default = quote_commission(Decimal("1000.00"), Decimal("1.1000"), settings=settings)
-    assert default["gross_asset"] == Decimal("1100.000000")
-    assert default["commission_asset"] == Decimal("27.500000")
+    fx = _FxFijo(Decimal("1.1000"))
+    default = quote_change(Decimal("1000.00"), "EUR", "USD", settings=settings, fx=fx)
+    assert default["commission_eur"] == Decimal("25.000000")
     assert default["net_asset"] == Decimal("1072.500000")
     assert default["commission_pct"] == Decimal("0.025")
 
-    individual = quote_commission(
-        Decimal("1000.00"), Decimal("1.1000"), Decimal("0.010000"), settings=settings
+    individual = quote_change(
+        Decimal("1000.00"), "EUR", "USD", Decimal("0.010000"), settings=settings, fx=fx
     )
-    assert individual["commission_asset"] == Decimal("11.000000")
+    assert individual["commission_eur"] == Decimal("10.000000")
     assert individual["net_asset"] == Decimal("1089.000000")
 
-    zero = quote_commission(Decimal("1000.00"), Decimal("1.1000"), Decimal("0"), settings=settings)
-    assert zero["commission_asset"] == Decimal("0.000000")
+    zero = quote_change(Decimal("1000.00"), "EUR", "USD", Decimal("0"), settings=settings, fx=fx)
+    assert zero["commission_eur"] == Decimal("0.000000")
 
 
 def test_operacion_guarda_comision_individual_y_rechaza_rango(
