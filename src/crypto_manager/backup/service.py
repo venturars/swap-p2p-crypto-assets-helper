@@ -1,11 +1,13 @@
-"""Creación y restauración verificada de copias ZIP de la BD y documentos."""
+"""Creación y restauración verificada y cifrada de copias ZIP de la BD y documentos."""
 
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import tempfile
@@ -14,15 +16,29 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from Crypto.Cipher import AES
 from sqlalchemy.orm import Session
 
 from crypto_manager.config.settings import Settings
 from crypto_manager.database.session import get_engine, reset_engine
 from crypto_manager.models.types import iso_utc, utcnow
+from crypto_manager.operations.errors import DomainError
 
 DB_ARCNAME = "app.db"
 DOCS_ARCNAME = "private_documents"
 MANIFEST_ARCNAME = "manifest.json"
+HEADER_ARCNAME = "backup.header.json"
+PAYLOAD_ARCNAME = "backup.enc"
+CIPHER = "AES-256-GCM"
+KDF = "scrypt"
+_SCRYPT_N = 2**14
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_KEY_BYTES = 32
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 def _sha256(path: Path) -> str:
@@ -53,19 +69,91 @@ def _safe_member(name: str) -> Path:
     return candidate
 
 
+def _require_key(settings: Settings) -> str:
+    key = settings.backup_encryption_key.strip()
+    if not key:
+        raise DomainError(
+            "Configure BACKUP_ENCRYPTION_KEY en .env para crear o restaurar copias",
+            code="CLAVE_RESPALDO_REQUERIDA",
+        )
+    return key
+
+
+def _derive_key(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(
+        password.encode("utf-8"), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, dklen=_KEY_BYTES
+    )
+
+
+def _encrypt_payload(plain: bytes, password: str) -> tuple[bytes, dict[str, Any]]:
+    salt = secrets.token_bytes(16)
+    nonce = secrets.token_bytes(12)
+    cipher = AES.new(_derive_key(password, salt), AES.MODE_GCM, nonce=nonce)
+    ciphertext, tag = cipher.encrypt_and_digest(plain)
+    header = {
+        "version": 2,
+        "cipher": CIPHER,
+        "kdf": KDF,
+        "salt": salt.hex(),
+        "nonce": nonce.hex(),
+        "payload_sha256": _sha256_bytes(tag + ciphertext),
+    }
+    return tag + ciphertext, header
+
+
+def _decrypt_payload(payload: bytes, header: dict[str, Any], password: str) -> bytes:
+    if header.get("cipher") != CIPHER or header.get("kdf") != KDF:
+        raise ValueError("Copia inválida: cifrado no soportado")
+    if header.get("payload_sha256") != _sha256_bytes(payload):
+        raise ValueError("Verificación fallida del contenido cifrado; datos sin modificar")
+    try:
+        salt = bytes.fromhex(str(header["salt"]))
+        nonce = bytes.fromhex(str(header["nonce"]))
+        tag, ciphertext = payload[:16], payload[16:]
+        return AES.new(_derive_key(password, salt), AES.MODE_GCM, nonce=nonce).decrypt_and_verify(
+            ciphertext, tag
+        )
+    except (KeyError, ValueError):
+        raise ValueError("No se pudo descifrar la copia; compruebe BACKUP_ENCRYPTION_KEY") from None
+
+
+def read_plain_backup(archive_path: Path | str, key: str) -> bytes:
+    """Devuelve el ZIP interior descifrado; útil para inspeccionar o preparar copias de prueba."""
+    with zipfile.ZipFile(archive_path, "r") as outer:
+        if HEADER_ARCNAME not in outer.namelist():
+            raise ValueError("Copia sin cifrar: no se puede abrir con clave")
+        header = json.loads(outer.read(HEADER_ARCNAME).decode("utf-8"))
+        return _decrypt_payload(outer.read(PAYLOAD_ARCNAME), header, key)
+
+
+def _open_inner_zip(archive_path: Path, settings: Settings, *, allow_plain: bool) -> bytes:
+    """Abre el ZIP interior cifrado, o el ZIP directo si se permite explícitamente una copia antigua."""
+    with zipfile.ZipFile(archive_path, "r") as outer:
+        if HEADER_ARCNAME in outer.namelist():
+            header = json.loads(outer.read(HEADER_ARCNAME).decode("utf-8"))
+            return _decrypt_payload(outer.read(PAYLOAD_ARCNAME), header, _require_key(settings))
+    if allow_plain:
+        return archive_path.read_bytes()
+    raise ValueError(
+        "Copia sin cifrar: para restaurar copias anteriores pase allow_plain=True "
+        "y compruebe el origen del archivo"
+    )
+
+
 class BackupService:
-    """Empaqueta la base de datos activa mediante sqlite3.Connection.backup()."""
+    """Empaqueta y cifra la base de datos activa mediante sqlite3.Connection.backup()."""
 
     def __init__(self, settings: Settings, session: Session) -> None:
         self.settings = settings
         self.session = session
 
     def create_backup(self, label: str | None = None) -> Path:
-        """Crea un ZIP con app.db, private_documents/ y manifest.json verificado.
+        """Crea un ZIP cifrado con app.db, private_documents/ y manifest.json verificado.
 
-        Si la sesión tiene cambios pendientes, los confirma antes de copiar para
-        que la instantánea sea coherente y no bloquee el backup de SQLite.
+        Si la sesión tiene cambios pendientes, los confirma antes de copiar para que la
+        instantánea sea coherente y no bloquee el backup de SQLite.
         """
+        key = _require_key(self.settings)
         self.settings.ensure_directories()
         db_path = _sqlite_target(self.settings.database_url)
         if not db_path.is_file():
@@ -108,15 +196,21 @@ class BackupService:
                 encoding="utf-8",
             )
 
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as inner:
+                for item in sorted(staging.rglob("*")):
+                    if item.is_file():
+                        inner.write(item, item.relative_to(staging).as_posix())
+            payload, header = _encrypt_payload(buffer.getvalue(), key)
+
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
             safe_label = re.sub(r"[^A-Za-z0-9_-]+", "_", label or "").strip("_")
             name = f"backup_{stamp}_{safe_label}.zip" if safe_label else f"backup_{stamp}.zip"
             final_path = self.settings.backup_dir / name
             temp_zip = final_path.with_suffix(".zip.tmp")
-            with zipfile.ZipFile(temp_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-                for item in sorted(staging.rglob("*")):
-                    if item.is_file():
-                        archive.write(item, item.relative_to(staging).as_posix())
+            with zipfile.ZipFile(temp_zip, "w", compression=zipfile.ZIP_STORED) as outer:
+                outer.writestr(HEADER_ARCNAME, json.dumps(header, sort_keys=True))
+                outer.writestr(PAYLOAD_ARCNAME, payload)
             os.replace(temp_zip, final_path)
             try:
                 final_path.chmod(0o600)
@@ -124,21 +218,24 @@ class BackupService:
                 pass
             return final_path
 
-    def restore_backup(self, archive_path: Path | str, *, confirm: bool = False) -> None:
-        """Verifica manifiesto y hashes antes de reemplazar BD y documentos."""
+    def restore_backup(
+        self, archive_path: Path | str, *, confirm: bool = False, allow_plain: bool = False
+    ) -> None:
+        """Verifica cifrado, manifiesto, hashes, integridad SQLite y auditoría antes de reemplazar."""
         if not confirm:
             raise ValueError("Se requiere confirm=True para restaurar una copia")
         archive_path = Path(archive_path)
         if not archive_path.is_file():
             raise FileNotFoundError(f"No existe el archivo: {archive_path}")
 
+        plain_zip = _open_inner_zip(archive_path, self.settings, allow_plain=allow_plain)
         db_path = _sqlite_target(self.settings.database_url)
         docs_root = self.settings.documents_dir.resolve()
 
         with tempfile.TemporaryDirectory(prefix="crypto-restore-") as tmp:
             extracted = Path(tmp) / "content"
             extracted.mkdir()
-            with zipfile.ZipFile(archive_path, "r") as archive:
+            with zipfile.ZipFile(io.BytesIO(plain_zip), "r") as archive:
                 for info in archive.infolist():
                     rel = _safe_member(info.filename)
                     target = extracted / rel
@@ -164,6 +261,22 @@ class BackupService:
             with db_copy.open("rb") as handle:
                 if handle.read(16) != b"SQLite format 3\x00":
                     raise ValueError("app.db no es una base de datos SQLite válida")
+            conn = sqlite3.connect(db_copy)
+            try:
+                if conn.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                    raise ValueError("app.db falla PRAGMA integrity_check; datos sin modificar")
+                if conn.execute("PRAGMA foreign_key_check").fetchall():
+                    raise ValueError("app.db tiene claves foráneas rotas; datos sin modificar")
+                columnas = {
+                    row[1] for row in conn.execute("PRAGMA table_info(audit_log)").fetchall()
+                }
+                if (
+                    not {"entity_type", "entity_id", "action", "before_json", "after_json"}
+                    <= columnas
+                ):
+                    raise ValueError("app.db no tiene la tabla de auditoría esperada")
+            finally:
+                conn.close()
 
             # Todo verificado: sustituir BD y documentos con vuelta atrás si falla.
             get_engine().dispose()

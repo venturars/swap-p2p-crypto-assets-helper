@@ -18,12 +18,31 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
-    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from crypto_manager.models.base import Base
 from crypto_manager.models.types import ExactDecimal, UTCDateTime, utcnow
+
+
+def _decimal_check(column: str, *, positive: bool = False) -> str:
+    """CHECK de decimal canónico no negativo (y opcionalmente > 0) sobre ExactDecimal.
+
+    SQLite compara `TEXT` con `0` léxicamente: un CHECK `>= 0` no valida números y acepta
+    basura como `'abc'` o `'1e-18'`. Este patrón garantiza `[0-9]+(\\.[0-9]+)?` de hasta 64
+    caracteres; para `positive=True` exige además algún dígito distinto de cero.
+    """
+    canonical = (
+        f"length({column}) BETWEEN 1 AND 64 AND {column} GLOB '[0-9]*' "
+        f"AND {column} NOT GLOB '*[^0-9.]*' AND {column} GLOB '*[0-9]' "
+        f"AND length({column}) - length(replace({column}, '.', '')) <= 1"
+    )
+    if positive:
+        return (
+            f"{column} IS NOT NULL AND {canonical}"
+            f" AND length(replace(replace({column}, '0', ''), '.', '')) > 0"
+        )
+    return f"{column} IS NULL OR ({canonical})"
 
 
 class Asset(Base):
@@ -67,14 +86,6 @@ class BankAccount(Base):
     __tablename__ = "bank_accounts"
     __table_args__ = (
         UniqueConstraint("provider", "external_account_id", name="uq_provider_external"),
-        Index(
-            "uq_bank_accounts_provider_external_partial",
-            "provider",
-            "external_account_id",
-            unique=True,
-            sqlite_where=text("external_account_id IS NOT NULL"),
-            postgresql_where=text("external_account_id IS NOT NULL"),
-        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -107,11 +118,9 @@ class Operation(Base):
         Index("ix_operations_operation_type", "operation_type"),
         Index("ix_operations_status", "status"),
         CheckConstraint("eur_amount IS NULL OR eur_amount >= 0", name="eur_amount_non_negative"),
-        CheckConstraint(
-            "crypto_amount IS NULL OR crypto_amount >= 0", name="crypto_amount_non_negative"
-        ),
+        CheckConstraint(_decimal_check("crypto_amount"), name="crypto_amount_non_negative"),
         CheckConstraint("fee_eur IS NULL OR fee_eur >= 0", name="fee_eur_non_negative"),
-        CheckConstraint("fee_crypto IS NULL OR fee_crypto >= 0", name="fee_crypto_non_negative"),
+        CheckConstraint(_decimal_check("fee_crypto"), name="fee_crypto_non_negative"),
         CheckConstraint(
             "commission_pct IS NULL OR (commission_pct >= 0 AND commission_pct < 1)",
             name="commission_pct_range",
@@ -316,7 +325,7 @@ class WalletToken(Base):
 
 
 class CatalogNetwork(Base):
-    """Red del catálogo: datos públicos de la red, sin URL de RPC (solo el nombre de variable)."""
+    """Red del catálogo: datos públicos de la red y URL del RPC (puede incluir clave de acceso)."""
 
     __tablename__ = "catalog_networks"
     __table_args__ = (
@@ -369,7 +378,7 @@ class BlockchainTransaction(Base):
         Index("ix_bctx_chain_block", "chain_id", "block_number"),
         Index("ix_bctx_wallet_id", "wallet_id"),
         Index("ix_bctx_block_timestamp", "block_timestamp"),
-        CheckConstraint("amount >= 0", name="amount_non_negative"),
+        CheckConstraint(_decimal_check("amount"), name="amount_non_negative"),
         CheckConstraint("direction IN ('incoming', 'outgoing')", name="direction_valid"),
     )
 
@@ -435,15 +444,15 @@ class Document(Base):
 class TaxLot(Base):
     __tablename__ = "tax_lots"
     __table_args__ = (
-        CheckConstraint("quantity > 0", name="quantity_positive"),
-        CheckConstraint("remaining_quantity >= 0", name="remaining_non_negative"),
+        CheckConstraint(_decimal_check("quantity", positive=True), name="quantity_positive"),
+        CheckConstraint(_decimal_check("remaining_quantity"), name="remaining_non_negative"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False)
     acquisition_date: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
-    quantity: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False)
-    remaining_quantity: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(ExactDecimal(64), nullable=False)
+    remaining_quantity: Mapped[Decimal] = mapped_column(ExactDecimal(64), nullable=False)
     cost_basis_eur: Mapped[Decimal] = mapped_column(Numeric(20, 2), nullable=False)
     fee_eur: Mapped[Decimal] = mapped_column(
         Numeric(20, 2), default=Decimal("0.00"), nullable=False
@@ -482,7 +491,7 @@ class TaxEvent(Base):
     disposal_blockchain_tx_id: Mapped[int | None] = mapped_column(
         ForeignKey("blockchain_transactions.id"), nullable=True
     )
-    quantity: Mapped[Decimal | None] = mapped_column(Numeric(38, 6), nullable=True)
+    quantity: Mapped[Decimal | None] = mapped_column(ExactDecimal(64), nullable=True)
     proceeds_eur: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
     cost_basis_eur: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
     fee_eur: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
@@ -617,10 +626,7 @@ class TransferLinkLeg(Base):
             " + CASE WHEN blockchain_transaction_id IS NULL THEN 0 ELSE 1 END = 1",
             name="one_source",
         ),
-        CheckConstraint(
-            "fx_rate_eur_usd IS NULL OR fx_rate_eur_usd > 0",
-            name="fx_rate_positive",
-        ),
+        CheckConstraint("fx_rate_eur_usd > 0", name="fx_rate_positive"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -646,3 +652,22 @@ class TransferLinkLeg(Base):
     bank_transaction: Mapped[BankTransaction | None] = relationship()
     cash_movement: Mapped[CashMovement | None] = relationship()
     blockchain_transaction: Mapped[BlockchainTransaction | None] = relationship()
+
+
+class RetentionBlock(Base):
+    """Bloqueo RGPD de una fila de cualquier tabla: oculta de lecturas hasta su purga explícita."""
+
+    __tablename__ = "retention_blocks"
+    __table_args__ = (
+        UniqueConstraint("entity_type", "entity_id", name="uq_retention_blocks_entity"),
+        Index("ix_retention_blocks_blocked_until", "blocked_until"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    entity_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    blocked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )

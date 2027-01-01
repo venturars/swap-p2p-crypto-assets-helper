@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 from crypto_manager.config.settings import get_settings
 from crypto_manager.documents.service import DocumentService
 from crypto_manager.models import CashMovement, Operation
+from crypto_manager.repositories.audit import record_audit
+from crypto_manager.repositories.retention import active_filter
 
 
 def _cell(value: Any) -> Any:
@@ -74,7 +76,12 @@ def export_operations(session: Session, path: Path, fmt: str = "csv") -> Path:
 
     No incluye ``counterparty_id`` (RNF-12, DP-01): la exportación no necesita la contraparte.
     """
-    ops = session.scalars(select(Operation).order_by(Operation.occurred_at)).all()
+    ops = session.scalars(
+        select(Operation)
+        .where(active_filter(session, "operations", Operation.id))
+        .order_by(Operation.occurred_at)
+    ).all()
+    _audit_export(session, "operations", len(ops), fmt)
     rows = [
         {
             "id": op.id,
@@ -104,7 +111,12 @@ def export_cash_movements(session: Session, path: Path, fmt: str = "csv") -> Pat
     No incluye la referencia de contraparte (RNF-12, DP-01): es un dato personal que la
     exportación no necesita.
     """
-    movements = session.scalars(select(CashMovement).order_by(CashMovement.occurred_at)).all()
+    movements = session.scalars(
+        select(CashMovement)
+        .where(active_filter(session, "cash_movements", CashMovement.id))
+        .order_by(CashMovement.occurred_at)
+    ).all()
+    _audit_export(session, "cash_movements", len(movements), fmt)
     rows = [
         {
             "id": mov.id,
@@ -124,4 +136,19 @@ def export_cash_movements(session: Session, path: Path, fmt: str = "csv") -> Pat
 def export_documents_inventory(session: Session, path: Path, fmt: str = "csv") -> Path:
     """Exporta el inventario de documentos con SHA-256 y operación asociada."""
     rows = DocumentService(get_settings(), session).inventory_rows()
+    _audit_export(session, "documents", len(rows), fmt)
     return export_rows(rows, fmt, path, sheet_title="Documentos")
+
+
+def _audit_export(session: Session, entity_type: str, count: int, fmt: str) -> None:
+    """Deja traza de cada exportación sin valores personales ni nombres de fichero."""
+    record_audit(
+        session,
+        "export",
+        entity_type,
+        "export",
+        None,
+        {"entity_type": entity_type, "rows": count, "format": fmt.lower()},
+        reason="Exportación local",
+    )
+    session.flush()

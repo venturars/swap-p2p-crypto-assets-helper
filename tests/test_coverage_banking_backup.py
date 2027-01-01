@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
 import sqlite3
@@ -418,7 +419,7 @@ def test_restore_rechaza_zip_sin_manifiesto(
     archive = tmp_path / "sin-manifiesto.zip"
     archive.write_bytes(_zip_contenido({DB_ARCNAME: b"SQLite format 3\x00" + b"\x00" * 48}))
     with pytest.raises(ValueError, match="falta manifest.json"):
-        BackupService(settings, session).restore_backup(archive, confirm=True)
+        BackupService(settings, session).restore_backup(archive, confirm=True, allow_plain=True)
 
 
 def test_restore_rechaza_manifiesto_sin_app_db(
@@ -439,7 +440,7 @@ def test_restore_rechaza_manifiesto_sin_app_db(
         )
     )
     with pytest.raises(ValueError, match="falta app.db"):
-        BackupService(settings, session).restore_backup(archive, confirm=True)
+        BackupService(settings, session).restore_backup(archive, confirm=True, allow_plain=True)
 
 
 def test_restore_rechaza_app_db_que_no_es_sqlite(
@@ -452,7 +453,7 @@ def test_restore_rechaza_app_db_que_no_es_sqlite(
         _zip_contenido({DB_ARCNAME: contenido, MANIFEST_ARCNAME: json.dumps(manifest)})
     )
     with pytest.raises(ValueError, match="no es una base de datos SQLite válida"):
-        BackupService(settings, session).restore_backup(archive, confirm=True)
+        BackupService(settings, session).restore_backup(archive, confirm=True, allow_plain=True)
 
 
 def test_restore_crea_directorios_del_zip_y_recupera_documentos_anidados(
@@ -467,7 +468,8 @@ def test_restore_crea_directorios_del_zip_y_recupera_documentos_anidados(
     anidado = "private_documents/sub/otra.txt"
     payload = b"documento anidado"
     con_directorios = tmp_path / "con-directorios.zip"
-    with zipfile.ZipFile(original) as src, zipfile.ZipFile(con_directorios, "w") as dst:
+    inner = backup_service.read_plain_backup(original, settings.backup_encryption_key)
+    with zipfile.ZipFile(io.BytesIO(inner)) as src, zipfile.ZipFile(con_directorios, "w") as dst:
         manifest = json.loads(src.read(MANIFEST_ARCNAME))
         dst.writestr(f"{backup_service.DOCS_ARCNAME}/", b"")
         dst.writestr(f"{backup_service.DOCS_ARCNAME}/sub/", b"")
@@ -480,7 +482,7 @@ def test_restore_crea_directorios_del_zip_y_recupera_documentos_anidados(
 
     doc.write_bytes(b"contenido alterado")
     session.close()
-    BackupService(settings, session).restore_backup(con_directorios, confirm=True)
+    BackupService(settings, session).restore_backup(con_directorios, confirm=True, allow_plain=True)
     session.expire_all()
 
     assert session.scalars(select(Asset)).one().code == "EUR"
@@ -511,7 +513,7 @@ def test_restore_revierte_documentos_si_falla_la_copia(
     session.close()
 
     with pytest.raises(OSError, match="recreación de documentos fallida"):
-        BackupService(settings, session).restore_backup(archive, confirm=True)
+        BackupService(settings, session).restore_backup(archive, confirm=True, allow_plain=True)
 
     assert doc.read_bytes() == b"version actual"
     assert not (settings.backup_dir.parent / "previous_documents").exists()

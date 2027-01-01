@@ -21,7 +21,6 @@ from typing import Any
 import ipywidgets as widgets
 from sqlalchemy.orm import Session
 
-from crypto_manager.config.logging import redact_text
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.errors import DomainError
@@ -30,6 +29,7 @@ from crypto_manager.operations.schemas import WalletTransactionFilter
 from crypto_manager.operations.service import WalletService
 from crypto_manager.operations.wallets import WalletRegistryService
 from crypto_manager.ui.clipboard import copy_text
+from crypto_manager.ui.errors import error_message, mask_urls
 from crypto_manager.ui.theme import (
     CELL_LAYOUT,
     FILTER_FIELD_CLASS,
@@ -124,8 +124,9 @@ def _row(cells: list[Any]) -> str:
 
 
 def _error_text(exc_or_text: Any) -> str:
-    """Texto de error saneado: sin credenciales y con direcciones abreviadas."""
-    return _abbreviate_addresses(redact_text(str(exc_or_text)))
+    """Texto de error saneado: sin URLs ni credenciales y con direcciones abreviadas."""
+    text = error_message(exc_or_text) if isinstance(exc_or_text, Exception) else str(exc_or_text)
+    return _abbreviate_addresses(mask_urls(text))
 
 
 def render_wallet_summary(summary: dict[str, Any]) -> str:

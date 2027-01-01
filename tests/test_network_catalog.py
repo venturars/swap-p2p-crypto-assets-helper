@@ -237,7 +237,8 @@ def test_edicion_de_red_registra_before_y_after_y_valida_nombre(session: Session
     assert cambio.before_json["rpc_url"] == "https://polygon.drpc.org"
     assert cambio.after_json["name"] == "matic"
     assert cambio.after_json["explorer_url"] == "https://polygonscan.com/"
-    assert cambio.after_json["rpc_url"] == "https://polygon.gateway.tenderly.co/abc123"
+    assert cambio.after_json["rpc_url"] == "https://polygon.gateway.tenderly.co/…"
+    assert service.network_config(POLYGON).rpc_url == "https://polygon.gateway.tenderly.co/abc123"
     assert service.network_config(POLYGON).name == "matic"
 
     antes = _count(session, AuditLog)
@@ -553,7 +554,9 @@ def test_cuaderno_nombre_explorador_y_rpc_son_editables(settings: Settings, engi
     selector.value = BASE
     assert name.value == "base"
     assert explorer.value == "https://basescan.org"
-    assert rpc.value == "https://mainnet.base.org"
+    # La URL guardada no se envía al widget; vacío conserva la actual al guardar.
+    assert rpc.value == ""
+    assert "conserva la actual" in rpc.placeholder
     assert inicio.value == "2026-01-02"
     assert chain.disabled
     assert not name.disabled and not explorer.disabled and not rpc.disabled and not inicio.disabled
@@ -601,15 +604,20 @@ def test_fecha_inicio_por_red_se_edita_y_se_valida(session: Session) -> None:
     assert invalida.value.code == "FECHA_NO_VALIDA"
 
 
-def test_servicio_guarda_url_en_auditoria(session: Session) -> None:
-    """La auditoría registra la URL del RPC del catálogo en el alta de la red."""
+def test_servicio_no_guarda_clave_rpc_en_auditoria(session: Session) -> None:
+    """La auditoría y el listado enmascaran la URL del RPC; la fila conserva el endpoint completo."""
     url = "https://bnb.gateway.tenderly.co/jm3N5Xsw84XodHisqqBTZ"
-    CatalogService(session).create_network(_net(chain_id=56, name="bsc", rpc_url=url))
+    service = CatalogService(session)
+    service.create_network(_net(chain_id=56, name="bsc", rpc_url=url))
     session.commit()
 
     (alta,) = _audit(session, "catalog_network", "56")
     assert alta.after_json is not None
-    assert alta.after_json["rpc_url"] == url
+    assert alta.after_json["rpc_url"] == "https://bnb.gateway.tenderly.co/…"
+    assert "jm3N5Xsw84XodHisqqBTZ" not in str(alta.after_json)
+    assert service.network_config(56).rpc_url == url
+    redes = {n["chain_id"]: n for n in service.list_catalog()["networks"]}
+    assert "jm3N5Xsw84XodHisqqBTZ" not in str(redes[56])
 
 
 def test_network_config_lleva_url_de_rpc(session: Session) -> None:

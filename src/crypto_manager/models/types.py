@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import Enum
@@ -62,21 +63,39 @@ class UTCDateTime(TypeDecorator):
         return as_utc(parsed)
 
 
+_DECIMAL_TEXT = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
+
+
 class ExactDecimal(TypeDecorator):
-    """Guarda Decimal como cadena exacta en SQLite, sin pasar por float."""
+    """Guarda Decimal como cadena decimal exacta y no negativa en SQLite, sin pasar por float."""
 
     impl = String(64)
     cache_ok = True
 
+    @classmethod
+    def _canonical(cls, value: Decimal | str) -> str:
+        if isinstance(value, (Decimal, int)) and not isinstance(value, bool):
+            number = value if isinstance(value, Decimal) else Decimal(value)
+            if not number.is_finite() or number < 0:
+                raise ValueError("ExactDecimal requiere un decimal finito y no negativo")
+            text = format(number, "f")
+        elif isinstance(value, str):
+            text = value
+        else:
+            raise TypeError("ExactDecimal espera un Decimal, un entero o una cadena decimal")
+        if len(text) > cls.impl.length or not _DECIMAL_TEXT.fullmatch(text):
+            raise ValueError("ExactDecimal requiere una cadena decimal no negativa canónica")
+        return text
+
     def process_bind_param(self, value: Decimal | str | None, dialect: Any) -> str | None:
         if value is None:
             return None
-        return format(value if isinstance(value, Decimal) else Decimal(str(value)), "f")
+        return self._canonical(value)
 
     def process_result_value(self, value: str | Decimal | None, dialect: Any) -> Decimal | None:
         if value is None:
             return None
-        return value if isinstance(value, Decimal) else Decimal(str(value))
+        return Decimal(self._canonical(value))
 
 
 def json_serializer(obj: Any) -> str:

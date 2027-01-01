@@ -982,7 +982,9 @@ def test_copia_sin_portapapeles_muestra_error(
     session.close()
 
     def _sin_herramienta(_texto: str) -> None:
-        raise RuntimeError("No hay una herramienta de portapapeles disponible en este sistema.")
+        raise clipboard.ClipboardError(
+            "No hay una herramienta de portapapeles disponible en este sistema."
+        )
 
     monkeypatch.setattr(wallet_explorer, "copy_text", _sin_herramienta)
     widget = _abrir(settings)
@@ -1112,7 +1114,8 @@ def test_error_se_muestra_saneado(
     assert "Error al cargar la cartera" in texto
     assert "clave-secreta-123" not in texto
     assert WALLET_A not in texto
-    assert CORTA_A in texto
+    assert CORTA_A not in texto
+    assert "No se pudo completar la acción" in texto
 
 
 def test_render_error_acepta_la_accion_pedida() -> None:
@@ -1120,6 +1123,16 @@ def test_render_error_acepta_la_accion_pedida() -> None:
 
     assert "Error al aplicar el filtro" in texto
     assert "clave-456" not in texto
+
+
+def test_render_error_enmascara_url_de_rpc_con_clave() -> None:
+    """Un HTTPError con la URL completa del RPC no filtra la clave al banner."""
+    url = "https://base.gateway.tenderly.co/secreto-rpc-123"
+    texto = render_error(RuntimeError(f"403 Client Error: Forbidden ({url})"), "sincronizar")
+
+    assert url not in texto
+    assert "secreto-rpc-123" not in texto
+    assert "No se pudo completar la acción" in texto
 
 
 def test_render_escapa_valores_de_la_base(session: Session, settings: Settings) -> None:

@@ -28,7 +28,6 @@ REQUIRED_ENV_VARS = (
     "DATABASE_URL",
     "DOCUMENTS_DIR",
     "BACKUP_DIR",
-    "SYNC_ON_STARTUP",
     "LOG_LEVEL",
 )
 
