@@ -473,7 +473,8 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     )
     action_view = widgets.HTML(value="")
 
-    form_title = widgets.HTML(value="<h4>Nuevo enlace</h4>")
+    # El encabezado del formulario solo se rellena al corregir un enlace existente.
+    form_title = widgets.HTML(value="")
     form_notes = widgets.Text(
         description="Nota",
         placeholder="Opcional, sin NIF, DNI, NIE ni IBAN (máx. 500)",
@@ -650,7 +651,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
 
     def _clear_form() -> None:
         state["editing"] = None
-        form_title.value = "<h4>Nuevo enlace</h4>"
+        form_title.value = ""
         form_notes.value = ""
         in_id.value = ""
         out_id.value = ""

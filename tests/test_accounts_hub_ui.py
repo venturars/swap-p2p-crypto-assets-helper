@@ -1293,6 +1293,46 @@ def test_corregir_carga_la_nota_y_guardar_la_actualiza(
     assert _boton_de_fila(_rejilla(viewer), primero).description == "Seleccionado"
 
 
+def test_formulario_sin_encabezado_de_alta(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-01 y escenario 1: «Nuevo enlace» no aparece en el estado inicial, al limpiar ni tras guardar.
+
+    El encabezado «Corregir enlace ...» sigue apareciendo al editar un enlace existente.
+    """
+    primero, _segundo = _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+
+    assert "Nuevo enlace" not in _html(viewer)
+    assert not any(
+        isinstance(w, widgets.HTML) and "Nuevo enlace" in w.value for w in _recorrer(viewer)
+    )
+
+    _boton_de_fila(_rejilla(viewer), primero).click()
+    _boton(viewer, "Corregir seleccionado").click()
+    assert any(
+        isinstance(w, widgets.HTML) and f"Corregir enlace {primero}" in w.value
+        for w in _recorrer(viewer)
+    )
+
+    _boton(viewer, "Nuevo").click()
+
+    assert "Nuevo enlace" not in _html(viewer)
+    assert "Corregir enlace" not in _html(viewer)
+
+    _boton_de_fila(_rejilla(viewer), primero).click()
+    _boton(viewer, "Corregir seleccionado").click()
+    nota = next(
+        w for w in _recorrer(viewer) if isinstance(w, widgets.Text) and w.description == "Nota"
+    )
+    nota.value = "Nota tras guardar"
+    _boton(viewer, "Guardar corrección").click()
+
+    assert "Nuevo enlace" not in _html(viewer)
+    session.expire_all()
+    assert TransferLinkService(session, settings).get_link(primero)["notes"] == "Nota tras guardar"
+
+
 # ----- RF-44: resultado por periodo con selector, columnas y fila Total ----------------------
 
 
