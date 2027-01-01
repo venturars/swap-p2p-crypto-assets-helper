@@ -20,6 +20,8 @@ El lanzador sirve `src/crypto_manager/ui/` como raíz de JupyterLab y abre esa r
 
 Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base SQLite vive en `data/app.db`, los justificantes en `private_documents/` y los respaldos en `backups/`.
 
+El cuaderno `hot_swap.ipynb` es la pantalla del intercambio en caliente: calculadora orientativa cuyo tipo de cambio sale siempre de la API, refrescos del banco y de las wallets implicadas, alta manual de efectivo y emparejamiento 1:1 de los movimientos reales. Sus cifras no son vinculantes y no se guardan.
+
 ## Configuración en `.env`
 
 | Variable                                                                               | Uso                                                                                                                                                                                |
@@ -28,6 +30,7 @@ Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base S
 | `JUPYTER_TOKEN`, `jupyter_port` (`JUPYTER_PORT`)                                       | Token y puerto del servidor local; el token nunca se muestra en celdas ni logs.                                                                                                    |
 | `DEFAULT_COMMISSION_PCT`                                                               | Comisión global por defecto (`0.025` = 2,5 %), sustituible por operación.                                                                                                          |
 | `FX_API_BASE_URL`, `FX_RATE_SOURCE`, `FX_RATE_PROVIDER`, `USD_STABLECOIN_SYMBOLS`      | Fuente del tipo EUR/USD para valorar saldos en EUR (`frankfurter` con caché en `exchange_rates`, o `manual` leyendo solo esa tabla) y símbolos de stablecoins USD con paridad 1:1. |
+| `COINGECKO_API_BASE_URL`, `COINGECKO_IDS`                                              | Precios cripto para la calculadora del intercambio en caliente: URL de la API pública de CoinGecko (sin clave) y mapeo `SÍMBOLO:id` separado por comas.                             |
 | `RPC_MAX_BLOCK_RANGE`                                                                  | Lotes máximos de `eth_getLogs`; el cliente reduce el rango si el proveedor anuncia un tope menor.                                                                                  |
 | `ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY_PATH`, `ENABLEBANKING_REDIRECT_URL` | Lectura AIS autónoma de Revolut (opcional; ver `bank_explorer.ipynb`). La clave RSA queda fuera del repositorio.                                                                   |
 | `TAX_REPURCHASE_RULE`                                                                  | `allow_loss` (por defecto) o `defer_loss`; política fiscal de recompra con pérdidas.                                                                                               |

@@ -1,0 +1,123 @@
+"""Precios de activos y cálculo orientativo del cambio en caliente, con Decimal.
+
+El tipo de cambio procede siempre de la API y no se persiste: el par fiat EUR/USD usa el
+cliente Frankfurter existente sin `Session` (no cachea en `exchange_rates`) y los criptoactivos
+consultan CoinGecko público (sin clave). Ninguna función de este módulo escribe en la base de
+datos ni inventa un precio: sin cotización o con fallo de red, lanza `ExternalError`.
+"""
+
+from __future__ import annotations
+
+from decimal import ROUND_HALF_UP, Decimal
+
+import requests
+
+from crypto_manager.accounting.fx import FrankfurterFxClient, resolve_commission_pct, round_rate
+from crypto_manager.config.constants import ASSET_EUR
+from crypto_manager.config.settings import Settings
+from crypto_manager.operations.errors import DomainError, ExternalError
+
+_AMOUNT_QUANT = Decimal("0.000001")
+
+
+class CoinGeckoPriceClient:
+    """Consulta `api.coingecko.com` (público, sin clave) y no escribe en base de datos."""
+
+    def __init__(self, settings: Settings, http: requests.Session | None = None) -> None:
+        self.settings = settings
+        self.http = http or requests.Session()
+
+    def get_price(self, symbol: str, vs: str = "eur") -> Decimal:
+        """Precio de una unidad del activo en la divisa `vs`, a cuatro decimales.
+
+        Traduce el símbolo al identificador de CoinGecko con el mapa de ajustes; sin mapeo
+        lanza `DomainError` con código `ACTIVO_SIN_PRECIO`. Fallo de red, error HTTP, payload
+        sin precio, precio no positivo o que redondea a cero: `ExternalError`.
+        """
+        code = symbol.strip().upper()
+        asset_id = self.settings.coingecko_id_map().get(code)
+        if asset_id is None:
+            raise DomainError(
+                f"Activo sin precio: {code} no tiene identificador de CoinGecko mapeado",
+                code="ACTIVO_SIN_PRECIO",
+            )
+        vs_key = vs.strip().lower()
+        url = f"{self.settings.coingecko_api_base_url.rstrip('/')}/simple/price"
+        try:
+            response = self.http.get(
+                url, params={"ids": asset_id, "vs_currencies": vs_key}, timeout=15
+            )
+            response.raise_for_status()
+            payload = response.json()
+            price = round_rate(Decimal(str(payload[asset_id][vs_key])))
+        except (requests.RequestException, KeyError, TypeError, ValueError, ArithmeticError) as exc:
+            raise ExternalError("La API de precios no devolvió una cotización usable") from exc
+        if not price.is_finite() or price <= 0:
+            raise ExternalError(
+                "La API de precios devolvió un precio no positivo o que redondea a cero"
+            )
+        return price
+
+
+def asset_price_eur(
+    symbol: str,
+    *,
+    settings: Settings,
+    fx: FrankfurterFxClient | None = None,
+    coingecko: CoinGeckoPriceClient | None = None,
+) -> Decimal:
+    """Valor en EUR de una unidad del activo, siempre leído de la API.
+
+    EUR vale por sí mismo (Decimal(1)); USD y las stablecoins USD configuradas usan el tipo
+    EUR/USD del cliente Frankfurter sin `Session` (sin cachear en `exchange_rates`); el resto
+    de símbolos se valora en EUR con su precio de CoinGecko.
+    """
+    code = symbol.strip().upper()
+    if code == ASSET_EUR:
+        return Decimal(1)
+    if code == "USD" or code in settings.stablecoin_symbols():
+        client = fx or FrankfurterFxClient(settings)
+        rate = round_rate(Decimal(str(client.get_rate()["rate"])))
+        return Decimal(1) / rate
+    client = coingecko or CoinGeckoPriceClient(settings)
+    return client.get_price(code, vs="eur")
+
+
+def quote_change(
+    amount: Decimal,
+    from_symbol: str,
+    to_symbol: str,
+    commission_pct: Decimal | None = None,
+    *,
+    settings: Settings,
+    fx: FrankfurterFxClient | None = None,
+    coingecko: CoinGeckoPriceClient | None = None,
+) -> dict[str, Decimal]:
+    """Cambio orientativo: envío = entrada × tipo × (1 − comisión), con descuento sobre el envío.
+
+    `tipo` es el cociente de los valores en EUR de las unidades de origen y destino, válido en
+    ambos sentidos y también entre dos criptoactivos. La comisión se resuelve con
+    `resolve_commission_pct` (rango [0, 1)). Devuelve bruto, comisión, envío, comisión aplicada
+    y tipo, todos en `Decimal` cuantizados a seis decimales con ROUND_HALF_UP. No persiste nada.
+    """
+    if isinstance(amount, float):
+        raise DomainError("El importe debe ser un decimal, no un float")
+    if not isinstance(amount, Decimal) or not amount.is_finite() or amount <= 0:
+        raise DomainError("El importe de entrada debe ser un decimal positivo")
+    if isinstance(commission_pct, float):
+        raise DomainError("La comisión debe ser un decimal, no un float")
+    pct = resolve_commission_pct(commission_pct, settings)
+    price_from = asset_price_eur(from_symbol, settings=settings, fx=fx, coingecko=coingecko)
+    price_to = asset_price_eur(to_symbol, settings=settings, fx=fx, coingecko=coingecko)
+    if price_to <= 0:
+        raise ExternalError("La API de precios devolvió un destino sin valor EUR positivo")
+    rate = price_from / price_to
+    gross = (amount * rate).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP)
+    fee = (gross * pct).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP)
+    return {
+        "gross_asset": gross,
+        "commission_asset": fee,
+        "net_asset": gross - fee,
+        "commission_pct": pct,
+        "rate": rate.quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP),
+    }

@@ -1,6 +1,6 @@
 """Andamiaje compartido de comprobación de los cuadernos versionados.
 
-Los seis cuadernos de ``src/crypto_manager/ui/`` son raíces de composición. Este helper lee el
+Los siete cuadernos de ``src/crypto_manager/ui/`` son raíces de composición. Este helper lee el
 ``.ipynb`` versionado, lista sus celdas y exige que la salida del arranque sea un ``execute_result``
 con la vista del widget (``application/vnd.jupyter.widget-view+json``) y un ``model_id`` no vacío.
 El identificador cambia en cada arranque de Jupyter, así que no se fija su valor, y tampoco se
