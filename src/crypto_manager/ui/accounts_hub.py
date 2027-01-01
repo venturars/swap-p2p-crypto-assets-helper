@@ -32,9 +32,18 @@ from crypto_manager.operations.schemas import (
 from crypto_manager.operations.transfer_links import TransferLinkService
 from crypto_manager.ui.errors import error_message
 from crypto_manager.ui.theme import (
-    PALETTE,
+    CELL_LAYOUT,
+    FILTER_FIELD_CLASS,
+    FILTER_GROUP_CLASS,
+    FILTER_ROW_CLASS,
+    JOIN_ACTIVE_CLASS,
+    JOIN_CLASS,
+    JOIN_ITEM_CLASS,
+    ROW_SELECTED_CLASS,
+    badge,
     button_style,
     empty_state,
+    field_style,
     header,
     status_banner,
     style_tag,
@@ -43,6 +52,11 @@ from crypto_manager.ui.theme import (
 
 _SOURCE_LABEL = {"bank": "banco", "cash": "efectivo", "chain": "on-chain"}
 _PERIODS = [("Día", "day"), ("Semana ISO", "week"), ("Mes", "month"), ("Año", "year")]
+_PAGE_WINDOW = 5
+# Filas por página del listado de enlaces: el mismo reparto que los exploradores.
+PAGE_SIZE = 10
+# Campos de filtro: ancho común para que las filas alineen; la etiqueta fija ``field_style()``.
+_FILTER_FIELD_LAYOUT = widgets.Layout(width="300px")
 _DEFAULT_CANCEL_REASON = "Baja de enlace de transferencia"
 _FORM_CODE = "ENLACE_NO_VALIDO"
 _FILTER_CODE = "FILTRO_NO_VALIDO"
@@ -59,7 +73,6 @@ _STATUS_REASON = {
     "dado de baja": "Dado de baja: no suma en los periodos.",
     "cartera inactiva": "Cartera inactiva: una cartera de este enlace está inactiva.",
 }
-_LINKS_COLUMNS = " ".join(["auto"] * (len(_HEADERS_LINKS) + 1))
 _HEADERS_LEGS = [
     "Sentido",
     "Origen",
@@ -73,7 +86,8 @@ _HEADERS_LEGS = [
 _CANCEL_LABEL = "Dar de baja"
 _CANCEL_ARMED_LABEL = "Confirmar baja · pulsa de nuevo"
 _ABORT_LABEL = "Cancelar"
-_HEADERS_SUMMARY = [
+_ROW_TOOLTIP = "Ver el detalle de este enlace"
+_SUMMARY_LABELS = [
     "Id",
     "Fecha",
     "Tanto efectivo %",
@@ -81,6 +95,8 @@ _HEADERS_SUMMARY = [
     "Estado",
     "Nota",
 ]
+# Etiquetas de la ficha cuyo valor es un importe: llevan el estilo de importe del tema.
+_DETAIL_AMOUNT_LABELS = {"Tanto efectivo %", "Beneficio EUR"}
 _HEADERS_BALANCES = ["Cuenta", "Valor EUR"]
 _ID_PLACEHOLDER = "banco:3 · efectivo:3 · on-chain:46 · o solo el número"
 _NO_TYPE = "sin tipo"
@@ -136,7 +152,7 @@ def _wallet_cell(wallet: dict[str, Any]) -> str:
 
 
 def render_balances(summary: dict[str, Any]) -> str:
-    """Saldos de banco, efectivo y una fila por cartera, con el tipo vigente y el aviso de incompletas."""
+    """Saldos en tarjeta del tema: tabla, tipo vigente, total y aviso de carteras incompletas."""
     rows = [
         _row(["Banco EUR (último saldo AIS)", _num(summary["eur_bank"])]),
         _row(["Efectivo EUR", _num(summary["eur_cash"])]),
@@ -162,7 +178,7 @@ def render_balances(summary: dict[str, Any]) -> str:
         incomplete = status_banner(
             "Hay wallets con tokens sin valor EUR: el total no los incluye.", "warning"
         )
-    return f"{table}{fx_line}{total}{incomplete}"
+    return f'<div class="cm-card">{table}{fx_line}{total}{incomplete}</div>'
 
 
 def _eur_label(value: Decimal | None) -> str:
@@ -218,8 +234,13 @@ def _link_status(link: dict[str, Any]) -> str:
     return "ok"
 
 
+def _status_badge(status: str) -> str:
+    """Estado como distintivo del tema: los no activos, tipo inactivo; «ok», tipo red."""
+    return badge(status, "network" if status == "ok" else "inactive")
+
+
 def render_link_legs(link: dict[str, Any]) -> str:
-    """Movimientos de un enlace: sentido, origen, identificador, importe, activo, valor EUR y tipo."""
+    """Movimientos de un enlace en tarjeta: motivo del estado y tabla con sentido, origen y tipo."""
     rows = []
     for leg in link["legs"]:
         applied, source = _leg_detail(leg)
@@ -239,52 +260,87 @@ def render_link_legs(link: dict[str, Any]) -> str:
         )
     reason = _STATUS_REASON.get(_link_status(link))
     banner = status_banner(reason, "warning") if reason else ""
-    return f"{banner}{table_html(_HEADERS_LEGS, rows)}"
+    return f'<div class="cm-card">{banner}{table_html(_HEADERS_LEGS, rows)}</div>'
+
+
+def _amount_class(label: str) -> str:
+    """Sufijo de la clase de importe del tema para las etiquetas cuyo valor es una cifra."""
+    return " cm-detail-amount" if label in _DETAIL_AMOUNT_LABELS else ""
 
 
 def render_link_summary(link: dict[str, Any]) -> str:
-    """Resumen del enlace elegido: id, fecha, tanto efectivo, beneficio, estado y nota."""
+    """Ficha del enlace en tarjeta: id, fecha, tanto efectivo, beneficio, estado y nota.
+
+    Los importes en EUR y el tanto efectivo llevan el estilo de importe del tema; el estado, el
+    distintivo común. Si el enlace no está activo, la ficha conserva el banner con el motivo.
+    """
     status = _link_status(link)
-    row = _row(
-        [
-            link["id"],
-            link["link_date"].isoformat(),
-            _efectivo_pct(link["profit_eur"], link["eur_out"]),
-            _num(link["profit_eur"]),
-            status,
-            link["notes"] or "—",
-        ]
+    values = {
+        "Id": _esc(link["id"]),
+        "Fecha": _esc(link["link_date"].isoformat()),
+        "Tanto efectivo %": _esc(_efectivo_pct(link["profit_eur"], link["eur_out"])),
+        "Beneficio EUR": _esc(_num(link["profit_eur"])),
+        "Estado": _status_badge(status),
+        "Nota": _esc(link["notes"] or "—"),
+    }
+    cells = "".join(
+        f'<div class="cm-detail-label">{label}</div>'
+        f'<div class="cm-detail-value{_amount_class(label)}">{values[label]}</div>'
+        for label in _SUMMARY_LABELS
     )
     reason = _STATUS_REASON.get(status)
     banner = status_banner(reason, "warning") if reason else ""
-    return f"{banner}{table_html(_HEADERS_SUMMARY, [row])}"
+    return (
+        '<div class="cm-card"><div class="cm-card-title">Resumen del enlace</div>'
+        f'<div class="cm-detail">{cells}</div>{banner}</div>'
+    )
+
+
+def _cell_html(valor_html: str) -> widgets.HTML:
+    """Celda de texto ya escapado; mismo reparto de ancho que las celdas con botón."""
+    return widgets.HTML(value=f'<div class="cm-cell">{valor_html}</div>', layout=CELL_LAYOUT)
+
+
+def _cell_widget(widget: widgets.Widget) -> widgets.HBox:
+    """Celda que envuelve un widget interactivo con el mismo reparto de ancho que el texto."""
+    celda = widgets.HBox([widget], layout=CELL_LAYOUT)
+    celda.add_class("cm-cell")
+    return celda
 
 
 def render_links(
     rows: list[dict[str, Any]],
     selected: int | None = None,
     on_select: Callable[[int], None] | None = None,
-) -> widgets.GridBox:
-    """Rejilla de enlaces: un botón de selección por fila activa y el estado unificado.
+) -> widgets.VBox:
+    """Listado de enlaces con la estructura de filas común del tema.
 
-    La fila elegida se resalta. Los enlaces dados de baja muestran el botón deshabilitado.
+    Cabecera marcada, celdas con el reparto de ancho común y fila elegida con la clase de selección
+    del tema. El estado sale como distintivo y el botón de cada fila lleva aviso emergente; los
+    enlaces dados de baja muestran el botón deshabilitado.
     """
     if not rows:
         empty = widgets.HTML(value=empty_state("No hay enlaces que cumplan los criterios."))
-        return widgets.GridBox([empty], layout=widgets.Layout(grid_template_columns="auto"))
-    children: list[widgets.Widget] = [widgets.HTML(value="")]
-    children += [widgets.HTML(value=f"<strong>{_esc(h)}</strong>") for h in _HEADERS_LINKS]
+        return widgets.VBox([empty])
+    fila_layout = widgets.Layout(width="100%", align_items="center")
+    # La primera celda de la cabecera queda vacía: ahí va el botón de selección de cada fila.
+    head_cells = [_cell_html(""), *[_cell_html(_esc(h)) for h in _HEADERS_LINKS]]
+    head = widgets.HBox(head_cells, layout=fila_layout)
+    head.add_class("cm-row")
+    head.add_class("cm-row-head")
+    head.add_class("cm-list-head")
+    children: list[widgets.Widget] = [head]
     for link in rows:
         is_selected = link["id"] == selected
-        style = f"background: {PALETTE['selected_bg']};" if is_selected else ""
         button = widgets.Button(
             description="Seleccionado" if is_selected else "Seleccionar",
+            tooltip=_ROW_TOOLTIP,
             disabled=not link["is_active"],
             style=button_style("selected" if is_selected else "neutral"),
+            layout=widgets.Layout(width="auto"),
         )
         if on_select is not None and link["is_active"]:
             button.on_click(lambda _b, lid=link["id"]: on_select(lid))
-        children.append(button)
         values = [
             link["id"],
             link["link_date"].isoformat(),
@@ -292,22 +348,23 @@ def render_links(
             _num(link["eur_out"]),
             _efectivo_pct(link["profit_eur"], link["eur_out"]),
             _num(link["profit_eur"]),
-            _link_status(link),
         ]
-        children += [
-            widgets.HTML(value=f'<div style="padding: 6px 8px; {style}">{_esc(v)}</div>')
-            for v in values
-        ]
-    return widgets.GridBox(
-        children,
-        layout=widgets.Layout(grid_template_columns=_LINKS_COLUMNS, grid_gap="0 8px"),
-    )
+        estado = _status_badge(_link_status(link))
+        fila = widgets.HBox(
+            [_cell_widget(button), *[_cell_html(_esc(v)) for v in values], _cell_html(estado)],
+            layout=fila_layout,
+        )
+        fila.add_class("cm-row")
+        if is_selected:
+            fila.add_class(ROW_SELECTED_CLASS)
+        children.append(fila)
+    return widgets.VBox(children)
 
 
 def render_periods(period: str, result: dict[str, Any]) -> str:
-    """Tabla de un periodo (RF-44): una fila por bucket y una fila «Total» con los agregados."""
+    """Resultado por periodo (RF-44) en tarjeta: una fila por bucket y una fila «Total»."""
     if not result["buckets"]:
-        return empty_state("Sin enlaces activos en este periodo.")
+        return f'<div class="cm-card">{empty_state("Sin enlaces activos en este periodo.")}</div>'
 
     def cells(row: dict[str, Any]) -> list[Any]:
         return [
@@ -324,12 +381,22 @@ def render_periods(period: str, result: dict[str, Any]) -> str:
     rows.append(_row(cells(totals)))
     labels = {key: label for label, key in _PERIODS}
     label = labels.get(period, period)
-    return f"<h4>{_esc(label)}</h4>{table_html(_HEADERS_PERIODS, rows)}"
+    return f'<div class="cm-card"><h4>{_esc(label)}</h4>{table_html(_HEADERS_PERIODS, rows)}</div>'
 
 
 def render_error(exc: Exception, action: str = "completar la operación") -> str:
     """Error saneado en un banner; sin importes ni datos de contraparte."""
     return status_banner(f"Error al {action}: {error_message(exc)}", "error")
+
+
+def _filter_row(*controls: widgets.Widget, campos: bool = True) -> widgets.HBox:
+    """Fila de filtros alineada; con ``campos`` marca cada control con la clase de campo del tema."""
+    if campos:
+        for control in controls:
+            control.add_class(FILTER_FIELD_CLASS)
+    fila = widgets.HBox(list(controls))
+    fila.add_class(FILTER_ROW_CLASS)
+    return fila
 
 
 def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
@@ -353,14 +420,39 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     candidates_error = widgets.HTML(value="")
     links_error = widgets.HTML(value="")
     periods_error = widgets.HTML(value="")
-    filter_from = widgets.Text(description="Desde", placeholder="AAAA-MM-DD")
-    filter_to = widgets.Text(description="Hasta", placeholder="AAAA-MM-DD")
+    # Filtros con la regla de campo del tema: altura, borde y radio comunes, etiqueta uniforme.
+    filter_from = widgets.Text(
+        description="Desde",
+        placeholder="AAAA-MM-DD",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
+    filter_to = widgets.Text(
+        description="Hasta",
+        placeholder="AAAA-MM-DD",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
+    )
     filter_inactive = widgets.Checkbox(value=False, description="Incluir dados de baja")
     btn_apply = widgets.Button(
         description="Aplicar filtros", icon="filter", style=button_style("primary")
     )
+    filters_box = widgets.VBox(
+        [
+            _filter_row(filter_from, filter_to),
+            _filter_row(filter_inactive, btn_apply, campos=False),
+        ]
+    )
+    filters_box.add_class(FILTER_GROUP_CLASS)
+    # Contenedor estable de las filas del listado: la tarjeta del tema (patrón wallet_registry).
     links_view = widgets.VBox()
-    period_select = widgets.Dropdown(options=_PERIODS, value="month", description="Periodicidad")
+    links_view.add_class("cm-card")
+    pagination_box = widgets.HBox(layout=widgets.Layout(width="auto", margin="8px 0 0 0"))
+    pagination_box.add_class(JOIN_CLASS)
+    page_view = widgets.HTML(value="")
+    period_select = widgets.Dropdown(
+        options=_PERIODS, value="month", description="Periodicidad", style=field_style()
+    )
     periods_view = widgets.HTML(value="")
     link_summary_view = widgets.HTML(value="")
     detail_view = widgets.HTML(value="")
@@ -383,14 +475,22 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
 
     form_title = widgets.HTML(value="<h4>Nuevo enlace</h4>")
     form_notes = widgets.Text(
-        description="Nota", placeholder="Opcional, sin NIF, DNI, NIE ni IBAN (máx. 500)"
+        description="Nota",
+        placeholder="Opcional, sin NIF, DNI, NIE ni IBAN (máx. 500)",
+        style=field_style(),
     )
 
     in_id = widgets.Combobox(
-        description="Entrada", placeholder=_ID_PLACEHOLDER, ensure_option=False
+        description="Entrada",
+        placeholder=_ID_PLACEHOLDER,
+        ensure_option=False,
+        style=field_style(),
     )
     out_id = widgets.Combobox(
-        description="Salida", placeholder=_ID_PLACEHOLDER, ensure_option=False
+        description="Salida",
+        placeholder=_ID_PLACEHOLDER,
+        ensure_option=False,
+        style=field_style(),
     )
 
     btn_save = widgets.Button(
@@ -402,6 +502,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
     state: dict[str, Any] = {
         "editing": None,
         "rows": [],
+        "page": 0,
         "selected": None,
         "cancel_armed": False,
     }
@@ -433,16 +534,68 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         with _session() as session:
             rows = TransferLinkService(session, settings).list_links(flt)
         state["rows"] = rows
-        selectable = [row["id"] for row in rows if row["is_active"]]
-        if state["selected"] not in selectable:
-            state["selected"] = selectable[0] if selectable else None
         _disarm()
-        _render_links()
-        _show_detail(state["selected"])
+        _render_links_page()
 
-    def _render_links() -> None:
-        grid = render_links(state["rows"], state["selected"], _select)
-        links_view.children = [grid]
+    def _pagination_buttons(pages: int) -> list[widgets.Widget]:
+        """Grupo «« números »» con la página actual resaltada y los extremos deshabilitados."""
+        current = state["page"]
+        first = max(0, min(current - _PAGE_WINDOW // 2, pages - _PAGE_WINDOW))
+        last = min(pages, first + _PAGE_WINDOW)
+        prev_button = widgets.Button(
+            description="«",
+            tooltip="Anterior",
+            disabled=current == 0,
+            layout=widgets.Layout(width="auto"),
+        )
+        next_button = widgets.Button(
+            description="»",
+            tooltip="Siguiente",
+            disabled=current >= pages - 1,
+            layout=widgets.Layout(width="auto"),
+        )
+        prev_button.on_click(lambda _b: _go_to_page(current - 1))
+        next_button.on_click(lambda _b: _go_to_page(current + 1))
+        buttons: list[widgets.Widget] = [prev_button]
+        for index in range(first, last):
+            numero = widgets.Button(
+                description=str(index + 1),
+                tooltip=f"Página {index + 1}",
+                layout=widgets.Layout(width="auto"),
+            )
+            if index == current:
+                numero.add_class(JOIN_ACTIVE_CLASS)
+            numero.on_click(lambda _b, destino=index: _go_to_page(destino))
+            buttons.append(numero)
+        buttons.append(next_button)
+        for boton in buttons:
+            boton.add_class(JOIN_ITEM_CLASS)
+        return buttons
+
+    def _go_to_page(page: int) -> None:
+        state["page"] = page
+        _render_links_page()
+
+    def _render_links_page() -> None:
+        """Pinta la página visible del listado, su paginación, su contador y la ficha del elegido.
+
+        Si la fila seleccionada no está en la página visible manda la primera fila; sin filas no
+        hay selección. El estado vacío se muestra sin control de paginación ni contador.
+        """
+        rows = state["rows"]
+        pages = max(1, -(-len(rows) // PAGE_SIZE))
+        state["page"] = min(max(state["page"], 0), pages - 1)
+        start = state["page"] * PAGE_SIZE
+        current = rows[start : start + PAGE_SIZE]
+        if state["selected"] not in [row["id"] for row in current if row["is_active"]]:
+            selectable = [row["id"] for row in current if row["is_active"]]
+            state["selected"] = selectable[0] if selectable else None
+        links_view.children = [render_links(current, state["selected"], _select)]
+        page_view.value = (
+            f"<p>Página {state['page'] + 1} de {pages} · {len(rows)} enlaces</p>" if rows else ""
+        )
+        pagination_box.children = _pagination_buttons(pages) if rows else []
+        _show_detail(state["selected"])
 
     def _disarm() -> None:
         """Quita el armado de la baja: el segundo clic vuelve a exigir el primero."""
@@ -451,11 +604,10 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         btn_abort.layout.display = "none"
 
     def _select(link_id: int) -> None:
-        """Marca la fila, la resalta y actualiza el detalle; no realiza ninguna acción."""
+        """Marca la fila, la resalta y actualiza la ficha; no realiza ninguna acción."""
         _disarm()
         state["selected"] = link_id
-        _render_links()
-        _show_detail(link_id)
+        _render_links_page()
 
     def _show_detail(link_id: int | None) -> None:
         if link_id is None:
@@ -604,6 +756,8 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         form_view.value = ""
 
     def _on_apply(_button: widgets.Button) -> None:
+        # CB-03: al aplicar filtros la página visible vuelve a la primera.
+        state["page"] = 0
         _seccion(links_error, "aplicar los filtros", _refresh_links)
         _seccion(periods_error, "aplicar los filtros", _refresh_periods)
 
@@ -622,6 +776,17 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
 
     _refresh_all()
     link_actions = widgets.HBox([btn_cancel, btn_abort, btn_edit])
+    # Los controles del formulario, juntos en una sola tarjeta del tema (patrón wallet_registry).
+    form_box = widgets.VBox(
+        [
+            form_title,
+            widgets.HBox([in_id, out_id]),
+            widgets.HBox([form_notes, btn_save, btn_new]),
+            form_view,
+        ],
+        layout={"padding": "0", "width": "100%"},
+    )
+    form_box.add_class("cm-card")
     return widgets.VBox(
         [
             style_tag(),
@@ -630,9 +795,10 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             balance_view,
             balance_error,
             widgets.HTML(value="<h4>Enlaces de transferencia</h4>"),
-            widgets.HBox([filter_from, filter_to]),
-            widgets.HBox([filter_inactive, btn_apply]),
+            filters_box,
             links_view,
+            pagination_box,
+            page_view,
             links_error,
             widgets.HTML(value="<h4>Detalle del enlace</h4>"),
             link_actions,
@@ -641,10 +807,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             action_view,
             widgets.HTML(value="<h4>Alta y corrección</h4>"),
             candidates_error,
-            form_title,
-            widgets.HBox([in_id, out_id]),
-            widgets.HBox([form_notes, btn_save, btn_new]),
-            form_view,
+            form_box,
             widgets.HTML(value="<h4>Resultado por periodo</h4>"),
             period_select,
             periods_view,

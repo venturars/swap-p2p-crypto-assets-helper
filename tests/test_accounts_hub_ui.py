@@ -45,6 +45,7 @@ from crypto_manager.ui.accounts_hub import (
     render_links,
     render_periods,
 )
+from crypto_manager.ui.theme import ROW_SELECTED_CLASS
 
 pytestmark = [pytest.mark.ui, pytest.mark.cuadernos]
 
@@ -468,7 +469,7 @@ def test_listado_muestra_tanto_efectivo_y_no_campos_retirados() -> None:
 
 
 def test_listado_estado_unificado_en_una_sola_celda() -> None:
-    """RF-20 y RF-45: la celda Estado muestra un solo valor: dado de baja, cartera inactiva u ok."""
+    """RF-20, RF-45 y RF-03: la celda Estado muestra un solo valor como distintivo del tema."""
     filas = [
         _enlace_listado(id=1, is_active=False, wallet_inactive=True),
         _enlace_listado(id=2, wallet_inactive=True),
@@ -477,10 +478,14 @@ def test_listado_estado_unificado_en_una_sola_celda() -> None:
     ]
     texto = _textos_html(render_links(filas))
 
-    for estado in ("dado de baja", "cartera inactiva", "ok"):
-        assert f">{estado}</div>" in texto
-    assert texto.count(">dado de baja</div>") == 1
-    assert texto.count(">cartera inactiva</div>") == 1
+    for estado, clase in (
+        ("dado de baja", "cm-badge-inactive"),
+        ("cartera inactiva", "cm-badge-inactive"),
+        ("ok", "cm-badge"),
+    ):
+        assert f'class="{clase}">{estado}</span>' in texto
+    assert texto.count(">dado de baja</span>") == 1
+    assert texto.count(">cartera inactiva</span>") == 1
     assert "pendiente" not in texto
 
 
@@ -496,31 +501,70 @@ def test_detalle_explica_el_motivo_de_baja_y_de_cartera_inactiva() -> None:
     assert "inactiva" not in activo
 
 
-def _boton_de_fila(grid: widgets.Widget, link_id: int) -> widgets.Button:
-    """Botón de la fila cuyo Id es ``link_id``: el hijo que sigue al botón es la celda Id."""
-    hijos = list(grid.children)
-    for i, widget in enumerate(hijos[:-1]):
-        if isinstance(widget, widgets.Button):
-            celda = hijos[i + 1]
-            if isinstance(celda, widgets.HTML) and celda.value.endswith(f">{link_id}</div>"):
-                return widget
+def _boton_de_fila(listado: widgets.Widget, link_id: int) -> widgets.Button:
+    """Botón de la fila cuyo Id es ``link_id``: la segunda celda de la fila es el identificador."""
+    for fila in listado.children:
+        if not isinstance(fila, widgets.HBox) or "cm-row-head" in fila._dom_classes:
+            continue
+        celda_id = fila.children[1]
+        if isinstance(celda_id, widgets.HTML) and celda_id.value == (
+            f'<div class="cm-cell">{link_id}</div>'
+        ):
+            return next(w for w in fila.children[0].children if isinstance(w, widgets.Button))
     raise AssertionError(f"No hay botón para el enlace {link_id}")
 
 
-def _rejilla(raiz: widgets.Widget) -> widgets.GridBox:
-    """Rejilla del listado: la primera ``GridBox`` del cuaderno con botones de selección."""
+def _rejilla(raiz: widgets.Widget) -> widgets.VBox:
+    """Contenedor de filas del listado: el ``VBox`` cuya cabecera lleva la clase de cabecera."""
     for widget in _recorrer(raiz):
-        if isinstance(widget, widgets.GridBox) and any(
-            isinstance(h, widgets.Button) for h in widget.children
+        if isinstance(widget, widgets.VBox) and any(
+            isinstance(h, widgets.HBox) and "cm-row-head" in h._dom_classes for h in widget.children
         ):
             return widget
-    raise AssertionError("No hay rejilla de enlaces")
+    raise AssertionError("No hay listado de enlaces")
+
+
+def _filas_lista(raiz: widgets.Widget) -> list[widgets.HBox]:
+    """Filas de datos del listado: las que llevan la clase de fila, sin la cabecera."""
+    return [
+        h
+        for h in _rejilla(raiz).children
+        if isinstance(h, widgets.HBox)
+        and "cm-row" in h._dom_classes
+        and "cm-row-head" not in h._dom_classes
+    ]
+
+
+def _grupo_paginacion(raiz: widgets.Widget) -> widgets.HBox:
+    """Caja de paginación del listado: el grupo unido del tema (`cm-join`)."""
+    return next(h for h in _recorrer(raiz) if "cm-join" in h._dom_classes)
+
+
+def _boton_pagina(raiz: widgets.Widget, texto: str) -> widgets.Button:
+    return next(b for b in _grupo_paginacion(raiz).children if b.description == texto)
+
+
+def _boton_fila(fila: widgets.HBox) -> widgets.Button:
+    """Botón de selección de una fila de datos: va envuelto en su celda común."""
+    return next(w for w in fila.children[0].children if isinstance(w, widgets.Button))
 
 
 def _hay_boton(raiz: widgets.Widget, descripcion: str) -> bool:
     return any(
         isinstance(w, widgets.Button) and w.description == descripcion for w in _recorrer(raiz)
     )
+
+
+def _en_tarjeta(raiz: widgets.Widget, objetivo: widgets.Widget) -> bool:
+    """Si algún contenedor del árbol con la clase de tarjeta del tema contiene a ``objetivo``."""
+    pila: list[tuple[widgets.Widget, bool]] = [(raiz, False)]
+    while pila:
+        widget, dentro = pila.pop()
+        if widget is objetivo:
+            return dentro
+        dentro = dentro or "cm-card" in getattr(widget, "_dom_classes", ())
+        pila.extend((hijo, dentro) for hijo in getattr(widget, "children", ()) or ())
+    return False
 
 
 def _boton(raiz: widgets.Widget, descripcion: str) -> widgets.Button:
@@ -565,6 +609,34 @@ def _dos_enlaces(session: Session, settings: Settings, instalar_tipos: Any) -> t
     return ids[0], ids[1]
 
 
+def _enlaces_n(session: Session, settings: Settings, instalar_tipos: Any, n: int) -> list[int]:
+    """n enlaces de USDC en USDC_BASE con importes distintos, todos con tipo local en caché."""
+    instalar_tipos({JUNIO_10: ("1.08", JUNIO_10)})
+    servicio = TransferLinkService(session, settings)
+    ids: list[int] = []
+    for k in range(n):
+        entrada = banco(session, dia=JUNIO_10, importe=f"{100 + k}.00", direccion="incoming")
+        salida = cadena(
+            session,
+            cartera(session),
+            code="USDC_BASE",
+            dia=JUNIO_10,
+            importe=str(100 + k),
+            direccion="outgoing",
+        )
+        session.commit()
+        creado = servicio.create_link(
+            enlace(
+                entrada=movimiento_enlace("bank", entrada.id),
+                salida=movimiento_enlace("chain", salida.id),
+                notas=f"Nota {k}",
+            )
+        )
+        ids.append(creado["id"])
+    session.commit()
+    return ids
+
+
 def test_seleccion_por_fila_resalta_y_actualiza_el_detalle(
     session: Session, settings: Settings, instalar_tipos: Any
 ) -> None:
@@ -576,7 +648,9 @@ def test_seleccion_por_fila_resalta_y_actualiza_el_detalle(
         isinstance(w, widgets.Dropdown) and w.description == "Detalle del enlace"
         for w in _recorrer(viewer)
     )
-    _boton_de_fila(_rejilla(viewer), segundo).click()
+    boton_segundo = _boton_de_fila(_rejilla(viewer), segundo)
+    assert boton_segundo.tooltip == "Ver el detalle de este enlace"
+    boton_segundo.click()
 
     assert _boton_de_fila(_rejilla(viewer), segundo).description == "Seleccionado"
     assert _boton_de_fila(_rejilla(viewer), primero).description == "Seleccionar"
@@ -611,6 +685,7 @@ def test_boton_de_fila_dada_de_baja_esta_deshabilitado(
     _boton(viewer, "Aplicar filtros").click()
 
     assert _boton_de_fila(_rejilla(viewer), segundo).disabled is True
+    assert _boton_de_fila(_rejilla(viewer), segundo).tooltip == "Ver el detalle de este enlace"
     assert _boton_de_fila(_rejilla(viewer), primero).disabled is False
 
 
@@ -625,6 +700,153 @@ def test_seleccion_se_conserva_al_refrescar_si_sigue_activa(
     _boton(viewer, "Aplicar filtros").click()
 
     assert _boton_de_fila(_rejilla(viewer), segundo).description == "Seleccionado"
+
+
+def test_listado_filas_con_clases_del_tema(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """Escenario 2 y RF-04: cabecera marcada, celdas comunes, selección resaltada y distintivos.
+
+    Con enlaces activos y uno dado de baja visible, ninguna fila conserva estilos en línea.
+    """
+    primero, segundo = _dos_enlaces(session, settings, instalar_tipos)
+    TransferLinkService(session, settings).deactivate_link(
+        segundo, confirm=True, reason="Prueba de baja"
+    )
+    session.commit()
+    viewer = build_accounts_hub(settings)
+    _casilla(viewer, "Incluir dados de baja").value = True
+    _boton(viewer, "Aplicar filtros").click()
+
+    listado = _rejilla(viewer)
+    cabecera = listado.children[0]
+    assert "cm-row" in cabecera._dom_classes
+    assert "cm-row-head" in cabecera._dom_classes
+    assert "cm-list-head" in cabecera._dom_classes
+    filas = _filas_lista(viewer)
+    assert len(filas) == 2
+    for fila in filas:
+        assert "cm-row" in fila._dom_classes
+        for celda in fila.children:
+            if isinstance(celda, widgets.HBox):
+                assert "cm-cell" in celda._dom_classes
+            else:
+                assert 'class="cm-cell"' in celda.value
+    seleccionadas = [f for f in filas if ROW_SELECTED_CLASS in f._dom_classes]
+    assert len(seleccionadas) == 1, "una sola fila resaltada con la clase del tema"
+    assert seleccionadas[0].children[1].value == f'<div class="cm-cell">{primero}</div>'
+    assert _boton_fila(filas[0]).tooltip == "Ver el detalle de este enlace"
+    texto = _textos_html(listado)
+    assert '<span class="cm-badge">ok</span>' in texto
+    assert '<span class="cm-badge-inactive">dado de baja</span>' in texto
+    assert 'style="padding' not in texto
+
+
+def test_listado_se_paga_de_diez_con_control_comun(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """RF-05 y escenario 3: diez filas por página, contador, join con activa y selección visible."""
+    _enlaces_n(session, settings, instalar_tipos, 12)
+    viewer = build_accounts_hub(settings)
+
+    filas = _filas_lista(viewer)
+    assert len(filas) == 10
+    assert "Página 1 de 2 · 12 enlaces" in _html(viewer)
+    assert [b.description for b in _grupo_paginacion(viewer).children] == ["«", "1", "2", "»"]
+    assert [
+        b.description
+        for b in _grupo_paginacion(viewer).children
+        if "cm-join-active" in b._dom_classes
+    ] == ["1"]
+
+    _boton_fila(filas[1]).click()
+    assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in _filas_lista(viewer)) == 1
+
+    _boton_pagina(viewer, "2").click()
+
+    filas = _filas_lista(viewer)
+    assert len(filas) == 2
+    assert "Página 2 de 2 · 12 enlaces" in _html(viewer)
+    assert [
+        b.description
+        for b in _grupo_paginacion(viewer).children
+        if "cm-join-active" in b._dom_classes
+    ] == ["2"]
+    assert ROW_SELECTED_CLASS in filas[0]._dom_classes, "la selección sigue a la página visible"
+
+
+def test_aplicar_filtros_vuelve_a_la_primera_pagina(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """CB-03: al aplicar filtros la página visible vuelve a la primera y la selección la sigue."""
+    _enlaces_n(session, settings, instalar_tipos, 12)
+    viewer = build_accounts_hub(settings)
+    _boton_pagina(viewer, "2").click()
+    assert "Página 2 de 2" in _html(viewer)
+
+    _boton(viewer, "Aplicar filtros").click()
+
+    assert "Página 1 de 2 · 12 enlaces" in _html(viewer)
+    assert ROW_SELECTED_CLASS in _filas_lista(viewer)[0]._dom_classes
+
+
+def test_fecha_de_filtro_invalida_mantiene_el_banner_sin_borrar_secciones(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """CB-02: la fecha inválida deja su banner en la sección de enlaces y conserva las demás."""
+    _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+    filas_antes = len(_filas_lista(viewer))
+    assert filas_antes == 2
+
+    _campo(viewer, "Desde").value = "2026-13-01"
+    _boton(viewer, "Aplicar filtros").click()
+
+    texto = _html(viewer)
+    assert "fecha no válida, use AAAA-MM-DD" in texto
+    assert len(_filas_lista(viewer)) == filas_antes, "el listado conserva sus filas"
+    assert "Total EUR:" in texto, "saldos intactos"
+    assert "<th>Transacciones</th>" in texto or "Sin enlaces activos" in texto
+
+
+def test_listado_vacio_sin_paginacion_ni_contador(settings: Settings) -> None:
+    """CB-01: sin enlaces que cumplan los filtros queda el estado vacío, sin paginación ni contador."""
+    viewer = build_accounts_hub(settings)
+
+    assert "No hay enlaces" in _html(viewer)
+    assert _grupo_paginacion(viewer).children == ()
+    assert "Página" not in _html(viewer)
+
+
+def test_filtros_en_grupo_del_tema_con_ancho_comun(settings: Settings) -> None:
+    """RF-06: los filtros van en el contenedor común, con campos al ancho y etiqueta del tema."""
+    viewer = build_accounts_hub(settings)
+
+    grupo = next(h for h in _recorrer(viewer) if "cm-filter-group" in h._dom_classes)
+    filas = [h for h in grupo.children if "cm-filter-row" in h._dom_classes]
+    assert len(filas) == 2
+    campos = [c for fila in filas for c in fila.children if "cm-filter-field" in c._dom_classes]
+    assert [c.description for c in campos] == ["Desde", "Hasta"]
+    assert all(c.layout.width == "300px" for c in campos)
+    assert all(c.style.description_width == "110px" for c in campos)
+
+
+def test_formulario_y_periodicidad_usan_el_estilo_comun_de_campo(settings: Settings) -> None:
+    """RF-07: «Entrada», «Salida», «Nota» y la periodicidad comparten el ancho de etiqueta del tema."""
+    viewer = build_accounts_hub(settings)
+    periodicidad = next(
+        w
+        for w in _recorrer(viewer)
+        if isinstance(w, widgets.Dropdown) and w.description == "Periodicidad"
+    )
+
+    for campo in (
+        _combobox(viewer, "Entrada"),
+        _combobox(viewer, "Salida"),
+        _campo(viewer, "Nota"),
+        periodicidad,
+    ):
+        assert campo.style.description_width == "110px"
 
 
 def test_corregir_y_dar_de_baja_actuan_sobre_el_seleccionado(
@@ -835,33 +1057,86 @@ def test_sin_enlace_seleccionado_muestra_el_resumen_vacio(
 
 
 def test_resumen_muestra_tanto_efectivo_estado_y_nota_y_coincide_con_el_listado() -> None:
-    """RF-29, RF-35 y RF-36: el resumen trae id, fecha, tanto efectivo, beneficio, estado y nota;
+    """RF-29, RF-35 y RF-36: la ficha trae id, fecha, tanto efectivo, beneficio, estado y nota;
     el tanto efectivo coincide con el del listado."""
     enlace = _enlace_listado(notes="Cena de grupo")
 
     resumen = render_link_summary(enlace)
     listado = _textos_html(render_links([enlace]))
 
-    assert (
-        "<th>Id</th><th>Fecha</th><th>Tanto efectivo %</th><th>Beneficio EUR</th>"
-        "<th>Estado</th><th>Nota</th>"
-    ) in resumen
-    assert (
-        "<td>1</td><td>2026-06-10</td><td>-0.59</td><td>-3.52</td><td>ok</td><td>Cena de grupo</td>"
-    ) in resumen
+    # RF-02: tarjeta con la cuadrícula ``cm-detail`` de pares etiqueta-valor y los seis campos.
+    assert '<div class="cm-detail">' in resumen
+    for label in accounts_hub._SUMMARY_LABELS:
+        assert f'<div class="cm-detail-label">{label}</div>' in resumen
+    assert '<div class="cm-detail-value">1</div>' in resumen
+    assert '<div class="cm-detail-value">2026-06-10</div>' in resumen
+    assert '<div class="cm-detail-value cm-detail-amount">-0.59</div>' in resumen
+    assert '<div class="cm-detail-value cm-detail-amount">-3.52</div>' in resumen
+    assert '<div class="cm-detail-value">Cena de grupo</div>' in resumen
     assert "Contraparte" not in resumen
+    # RF-03: el estado de la ficha es distintivo del tema.
+    assert '<span class="cm-badge">ok</span>' in resumen
     assert ">-0.59</div>" in listado
 
 
 def test_resumen_sin_nota_muestra_guion_y_de_baja_da_el_motivo() -> None:
-    """RF-29: sin nota, la celda es «—»; dado de baja, el resumen da el motivo."""
+    """RF-29 y RF-03: sin nota, el valor es «—»; dado de baja sale como distintivo y da el motivo."""
     enlace = _enlace_listado(is_active=False, wallet_inactive=True)
 
     resumen = render_link_summary(enlace)
 
-    assert "<td>—</td>" in resumen
-    assert "<td>dado de baja</td>" in resumen
+    assert '<div class="cm-detail-value">—</div>' in resumen
+    assert '<span class="cm-badge-inactive">dado de baja</span>' in resumen
     assert "Dado de baja: no suma en los periodos." in resumen
+
+
+def test_secciones_comunes_en_tarjeta_del_tema() -> None:
+    """RF-01: saldos, movimientos, ficha y resultado por periodo se envuelven en tarjeta común."""
+    resumen = render_balances(_resumen_saldos([_fila_cartera("Ana")]))
+    ficha = render_link_summary(_enlace_listado())
+    movimientos = render_link_legs(_movimientos_de_ejemplo())
+    periodos = render_periods("month", _resultado_periodos())
+    vacio = render_periods("day", {"buckets": [], "totals": {}})
+
+    for html in (resumen, ficha, movimientos, periodos, vacio):
+        assert html.startswith('<div class="cm-card">')
+    assert ficha.index("cm-card-title") < ficha.index("cm-detail-label")
+
+
+def test_secciones_del_cuaderno_en_tarjetas_comunes(
+    session: Session, settings: Settings, instalar_tipos: Any
+) -> None:
+    """Escenario 1 y RF-01: recorrido del árbol: las cinco secciones van dentro de una tarjeta.
+
+    Las secciones pintadas como HTML llevan el contenido en un ``div`` de tarjeta del tema; el
+    listado y el formulario, los controles del árbol, cuelgan de un contenedor con esa clase,
+    como la tabla y el formulario de ``wallet_registry``.
+    """
+    _dos_enlaces(session, settings, instalar_tipos)
+    viewer = build_accounts_hub(settings)
+
+    saldos = next(
+        w for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "Total EUR:" in w.value
+    )
+    assert 'class="cm-card"' in saldos.value, "saldos dentro de la tarjeta del tema"
+    ficha = next(
+        w
+        for w in _recorrer(viewer)
+        if isinstance(w, widgets.HTML) and 'class="cm-detail-label"' in w.value
+    )
+    assert 'class="cm-card"' in ficha.value, "ficha del enlace dentro de la tarjeta del tema"
+    periodos = next(
+        w
+        for w in _recorrer(viewer)
+        if isinstance(w, widgets.HTML)
+        and ("Sin enlaces activos" in w.value or "<th>Transacciones</th>" in w.value)
+    )
+    assert 'class="cm-card"' in periodos.value, (
+        "resultado por periodo dentro de la tarjeta del tema"
+    )
+    assert _en_tarjeta(viewer, _rejilla(viewer)), "listado de enlaces dentro de la tarjeta del tema"
+    formulario = _fila_que_contiene(viewer, _combobox(viewer, "Entrada"))
+    assert _en_tarjeta(viewer, formulario), "formulario de alta y corrección dentro de una tarjeta"
 
 
 def test_resumen_va_entre_acciones_y_detalle_y_sigue_al_seleccionado(
@@ -881,13 +1156,15 @@ def test_resumen_va_entre_acciones_y_detalle_y_sigue_al_seleccionado(
         )
     )
 
-    assert "<th>Id</th>" in hijos[indice + 1].value
+    assert 'class="cm-card-title"' in hijos[indice + 1].value
     assert "Tipo aplicado" in hijos[indice + 2].value
 
     _boton_de_fila(_rejilla(viewer), segundo).click()
 
-    assert f"<td>{segundo}</td><td>2026-06-10</td>" in _html(viewer)
-    assert "Nota 50.00" in _html(viewer)
+    ficha = hijos[indice + 1].value
+    assert f'<div class="cm-detail-value">{segundo}</div>' in ficha
+    assert '<div class="cm-detail-value">2026-06-10</div>' in ficha
+    assert "Nota 50.00" in ficha
 
 
 # ----- RF-32: formulario mínimo, nota y corrección -----------------------------------------
