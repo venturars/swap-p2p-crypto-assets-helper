@@ -1,5 +1,5 @@
 """Pantalla ``transfers_hub`` (UI): renombre, aviso único, limpieza, filas, fuentes, listados y
-botones de refresco al pie de sección.
+pie «Refrescar listado» solo en las dos secciones de envío.
 
 Sigue el estilo de ``tests/test_accounts_hub_ui.py``: sin navegador, servicios dobles o parcheados
 en la clase, y ninguna prueba sale a la red. Los refrescos se comprueban con dobles que registran
@@ -214,18 +214,15 @@ def _boton_en(box: widgets.Widget, descripcion: str) -> widgets.Button:
     raise AssertionError(f"No se encontró botón {descripcion!r} en la sección")
 
 
-# Descripción del botón de refresco que cierra cada sección con uno nuevo (RF-09).
+# Descripción del botón de pie que cierra las dos secciones de envío con listado (RF-02).
 _PIES_SECCION = {
-    "Calculadora": "Refrescar patas",
-    "Emparejamiento": "Refrescar candidatos",
-    "Alta manual de un movimiento en efectivo": "Refrescar candidatos",
     "Envío por transferencia bancaria": "Refrescar listado",
     "Envío desde wallet": "Refrescar listado",
 }
 
 
 def _pie_seccion(viewer: widgets.Widget, titulo: str) -> widgets.Button:
-    """Último hijo de la caja de la sección: su botón de refresco."""
+    """Último hijo de la caja de la sección: su botón «Refrescar listado»."""
     box = _seccion_box(viewer, titulo)
     pie = box.children[-1]
     assert isinstance(pie, widgets.Button), f"el pie de {titulo!r} no es un botón"
@@ -402,7 +399,7 @@ def test_refrescar_todo_solo_banco_y_wallets_de_las_patas(
 
 
 def test_alta_manual_efectivo_aparece_en_candidatos(settings: Settings, session: Session) -> None:
-    """Escenario 8 y RF-08: el alta manual queda persistida y seleccionable en su lado."""
+    """Escenario 4 y RF-04: el alta manual queda persistida y seleccionable en su lado."""
     viewer = build_transfers_hub(settings)
     _campo(viewer, "Fecha").value = DIA.isoformat()
     _desplegable(viewer, "Sentido").value = "incoming"
@@ -472,7 +469,7 @@ def test_crear_enlace_guarda_valoracion_no_cifras_orientativas(
 def test_aviso_orientativo_aparece_una_sola_vez(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 2 y RF-02: el aviso fijado en la spec cuelga de un único elemento visible."""
+    """El aviso fijado en la spec cuelga de un único elemento visible de la pantalla."""
     aviso = (
         "Cálculo orientativo: la cotización y las cifras de la calculadora no se guardan. "
         "El enlace registra la valoración real de cada movimiento."
@@ -500,7 +497,7 @@ def test_aviso_orientativo_aparece_una_sola_vez(
 def test_cambio_de_selector_limpia_los_resultados(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 3, RF-03 y CB-05: cambio manual de selector vacía lo cálido y no recarga nada."""
+    """Escenario 5 y RF-05: cambio manual de selector vacía lo cálido y no recarga nada."""
     _registrar_servicios(monkeypatch)
     grabadas = _grabar_listados(monkeypatch)
     mov_banco = banco(session, dia=DIA, importe="120.00", direccion="incoming")
@@ -578,7 +575,7 @@ def test_cambio_de_selector_limpia_los_resultados(
 def test_recarga_propia_conserva_el_aviso_de_la_accion(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """RF-03: las recargas que la pantalla provoca no borran el aviso de la acción que las disparó."""
+    """Escenario 4: las recargas propias no borran el aviso de la acción que las disparó."""
     _registrar_servicios(monkeypatch)
     mov_banco = banco(session, dia=DIA, importe="120.00", direccion="incoming")
     mov_efectivo = efectivo(session, dia=DIA, importe="90.00", direccion="outgoing")
@@ -880,7 +877,7 @@ def test_seccion_wallet_explica_y_lista_con_filtro_y_paginacion(
 def test_listados_vacios_y_errores_de_filtro_saneados(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CB-04: estado vacío sin paginación y fallo de filtro saneado conservando filas."""
+    """Estado vacío sin paginación y fallo de filtro saneado conservando filas."""
     _registrar_servicios(monkeypatch)
     viewer = build_transfers_hub(settings)
 
@@ -982,9 +979,9 @@ def test_refresco_reaplica_filtro_y_vuelve_a_primera_pagina(
 
 
 def test_orden_de_las_secciones(settings: Settings, session: Session) -> None:
-    """Escenario 1 y RF-08: los seis títulos `<h4>` en el orden pedido, cada uno antes de su caja.
-    Tras el intercambio, «Emparejamiento» queda antes que «Alta manual de un movimiento en
-    efectivo» y cada sección con botón nuevo lo conserva al pie.
+    """Escenario 5 y RF-05: los seis títulos `<h4>` en el orden pedido, cada uno antes de su caja.
+    «Emparejamiento» queda antes que «Alta manual de un movimiento en efectivo» y el botón de pie
+    solo existe en las dos secciones de envío.
     """
     viewer = build_transfers_hub(settings)
     hijos = list(viewer.children)
@@ -1005,109 +1002,32 @@ def test_orden_de_las_secciones(settings: Settings, session: Session) -> None:
         caja = hijos[i + 1]
         assert isinstance(caja, widgets.VBox), f"{titulo!r} va seguida de su caja de sección"
         assert "cm-card" in caja._dom_classes
+        pie = caja.children[-1]
         if titulo in _PIES_SECCION:
-            pie = caja.children[-1]
             assert isinstance(pie, widgets.Button)
             assert pie.description == _PIES_SECCION[titulo]
+        else:
+            assert not isinstance(pie, widgets.Button), f"{titulo!r} no cierra con un botón de pie"
 
 
-def test_boton_pie_calculadora_recarga_las_patas(
-    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Escenario 2 y CB-01: el pie de «Calculadora» actualiza las dos patas; si falla, avisa
-    en `legs_error` y conserva las opciones previas."""
-    primera = cartera(session)
-    cadena(
-        session, primera, code="ETH_TEST", dia=DIA, importe="1", direccion="incoming", simbolo="ETH"
-    )
-    session.commit()
-
+def test_sin_botones_de_pie_retirados(settings: Settings, session: Session) -> None:
+    """Escenario 1 y RF-01: no queda ningún botón «Refrescar patas» ni «Refrescar candidatos» en
+    el árbol, y las cajas de Calculadora, Emparejamiento y Alta manual cierran por su aviso HTML."""
     viewer = build_transfers_hub(settings)
-    caja = _seccion_box(viewer, "Calculadora")
-    from_dd = _desplegable(viewer, "Ingreso")
-    to_dd = _desplegable(viewer, "Envío")
-
-    # Un movimiento nuevo en la base con la pantalla abierta: el pie lo trae sin reiniciar.
-    segunda = cartera(session)
-    cadena(
-        session,
-        segunda,
-        code="USDT_TEST",
-        dia=DIA,
-        importe="2",
-        direccion="incoming",
-        simbolo="USDT",
-    )
-    session.commit()
-    _pie_seccion(viewer, "Calculadora").click()
-    assert _pata_wallet(list(from_dd.options), segunda.alias), "las opciones quedan al día"
-    assert _pata_wallet(list(to_dd.options), segunda.alias)
-
-    # CB-01: la recarga fallida deja el aviso saneado y no toca lo cargado.
-    def falla_pata(self: AccountOverviewService, *_a: object, **_k: object) -> None:
-        raise DomainError("patas sin cargar", code="PRUEBA")
-
-    monkeypatch.setattr(AccountOverviewService, "summary", falla_pata)
-    antes_from, antes_to = list(from_dd.options), list(to_dd.options)
-    _boton_en(caja, "Refrescar patas").click()
-    aviso = _aviso_de(caja, "Error al cargar las patas del cambio")
-    assert "patas sin cargar" in aviso.value, "el aviso sale por `legs_error`"
-    assert list(from_dd.options) == antes_from and list(to_dd.options) == antes_to
-
-
-def test_boton_pie_emparejamiento_recarga_candidatos(
-    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Escenario 3 y CB-01: el pie de «Emparejamiento» trae los candidatos nuevos; si falla,
-    avisa en `candidates_error` y conserva las opciones previas."""
-    viewer = build_transfers_hub(settings)
-    caja = _seccion_box(viewer, "Emparejamiento")
-    in_dd = _desplegable(viewer, "Entrada")
-    out_dd = _desplegable(viewer, "Salida")
-    assert list(in_dd.options) == ["sin candidatos"]
-
-    # Candidatos creados tras el arranque de la pantalla.
-    mov_banco = banco(session, dia=DIA, importe="120.00", direccion="incoming")
-    mov_efectivo = efectivo(session, dia=DIA, importe="90.00", direccion="outgoing")
-    session.commit()
-    _pie_seccion(viewer, "Emparejamiento").click()
-    assert any(o.startswith(f"banco:{mov_banco.id}") for o in in_dd.options)
-    assert any(o.startswith(f"efectivo:{mov_efectivo.id}") for o in out_dd.options)
-
-    # CB-01: la recarga fallida deja el aviso saneado y no toca lo cargado.
-    def falla_candidato(self: TransferLinkService, *_a: object, **_k: object) -> None:
-        raise DomainError("candidatos sin cargar", code="PRUEBA")
-
-    monkeypatch.setattr(TransferLinkService, "list_candidate_details", falla_candidato)
-    antes_in, antes_out = list(in_dd.options), list(out_dd.options)
-    _boton_en(caja, "Refrescar candidatos").click()
-    aviso = _aviso_de(caja, "Error al cargar los candidatos")
-    assert "candidatos sin cargar" in aviso.value, "el aviso sale por `candidates_error`"
-    assert list(in_dd.options) == antes_in and list(out_dd.options) == antes_out
-
-
-def test_boton_pie_alta_manual_muestra_el_movimiento_de_efectivo(
-    settings: Settings, session: Session
-) -> None:
-    """Escenario 4: un movimiento de efectivo registrado con la pantalla ya abierta queda
-    seleccionable en Emparejamiento tras el refresco del pie de «Alta manual»."""
-    viewer = build_transfers_hub(settings)
-    assert list(_desplegable(viewer, "Entrada").options) == ["sin candidatos"]
-
-    movimiento = efectivo(session, dia=DIA, importe="40.00", direccion="incoming")
-    session.commit()
-    _pie_seccion(viewer, "Alta manual de un movimiento en efectivo").click()
-
-    entrada = list(_desplegable(viewer, "Entrada").options)
-    assert any(o.startswith(f"efectivo:{movimiento.id}") for o in entrada), (
-        "el efectivo nuevo es seleccionable en su lado de Emparejamiento"
-    )
+    botones = {w.description for w in _recorrer(viewer) if isinstance(w, widgets.Button)}
+    assert "Refrescar patas" not in botones
+    assert "Refrescar candidatos" not in botones
+    for titulo in ("Calculadora", "Emparejamiento", "Alta manual de un movimiento en efectivo"):
+        caja = _seccion_box(viewer, titulo)
+        assert isinstance(caja.children[-1], widgets.HTML), (
+            f"la caja de {titulo!r} cierra por su aviso, no por un botón"
+        )
 
 
 def test_boton_pie_banco_reaplica_filtro_y_vuelve_a_primera_pagina(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 5 y CB-01: el pie de «Envío por transferencia bancaria» recarga `list_transactions`
+    """Escenario 2: el pie de «Envío por transferencia bancaria» recarga `list_transactions`
     con el filtro guardado y vuelve a la página 1; si falla, avisa y conserva el listado."""
     grabadas = _grabar_listados(monkeypatch)
     for i in range(1, 16):
@@ -1148,7 +1068,7 @@ def test_boton_pie_banco_reaplica_filtro_y_vuelve_a_primera_pagina(
 def test_boton_pie_wallet_reaplica_filtro_y_vuelve_a_primera_pagina(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenarios 6, CB-01 y CB-02: el pie de «Envío desde wallet» recarga `wallet_transactions`
+    """Escenario 2: el pie de «Envío desde wallet» recarga `wallet_transactions`
     de la cartera elegida con el filtro guardado y vuelve a la página 1; sin cartera deja el
     listado vacío y sin error; un fallo conserva lo cargado."""
     grabadas = _grabar_listados(monkeypatch)
@@ -1212,8 +1132,8 @@ def test_boton_pie_wallet_reaplica_filtro_y_vuelve_a_primera_pagina(
 def test_boton_pie_no_lanza_sincronizacion(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 7 y RF-07: los cinco pies de sección no sincronizan; el trío de «Refrescos»
-    conserva su comportamiento."""
+    """Escenario 2 y RF-02: los dos pies «Refrescar listado» recargan sin sincronizar; el trío de
+    «Refrescos» conserva su comportamiento."""
     wallet = cartera(session)
     cadena(
         session, wallet, code="ETH_TEST", dia=DIA, importe="1", direccion="incoming", simbolo="ETH"
@@ -1242,8 +1162,8 @@ def test_boton_pie_no_lanza_sincronizacion(
 
 
 def test_boton_pie_estilo_y_ubicacion_por_seccion(settings: Settings, session: Session) -> None:
-    """Escenario 8, RF-09 y RF-02: los botones nuevos cierran su caja con estilo neutro y el
-    layout fijado; «Refrescos» no gana un cuarto botón."""
+    """Escenario 3 y RF-03: los dos pies de listado cierran su caja con estilo neutro y el layout
+    fijado; «Refrescos» no gana un cuarto botón."""
     viewer = build_transfers_hub(settings)
     neutro = button_style("neutral")
     for titulo, descripcion in _PIES_SECCION.items():
