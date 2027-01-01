@@ -1,8 +1,8 @@
-"""Interfaz de conciliación; reglas diferidas hasta Fase 4.
+"""Interfaz de conciliación; reglas pendientes de implementación.
 
 Las reglas de emparejamiento (tolerancias, ventanas temporales, pagos
-fraccionados y reorgs) se definirán en Fase 4 con datos reales de extractos y
-eventos on-chain, sin inventar coincidencias ni modificar importes originales.
+fraccionados y reorgs) se definirán sobre los movimientos registrados, sin
+inventar coincidencias ni modificar importes originales.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 
 class ReconciliationEngine:
-    """Punto de entrada de conciliación; no implementado en Fase 1."""
+    """Punto de entrada de conciliación; pendiente de implementación."""
 
     def __init__(self, session: Session) -> None:
         self.session = session

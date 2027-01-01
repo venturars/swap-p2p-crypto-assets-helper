@@ -8,17 +8,16 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 
 | Documento                                                  | Qué responde                                                                                                        |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| [README.md](README.md)                                     | Requisitos, arranque local, estructura y estado de las fases.                                                       |
+| [README.md](README.md)                                     | Requisitos, arranque local, configuración y comprobaciones.                                                          |
 | [docs/CONSTITUTION.md](docs/CONSTITUTION.md)               | Objetivo, alcance, principios y declaración de datos personales.                                                    |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)               | Capas, invariantes de frontera, flujos de datos, decisiones y verificación de fronteras.                            |
 | [docs/ERD.md](docs/ERD.md)                                 | Entidades, columnas, tipos Decimal, índices, FKs, constraints únicas y finalidad de datos personales.                       |
-| [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) | Fases 1 a 6, entregables, criterios de aceptación, tests y orden de implementación.                                 |
 | [docs/SECURITY.md](docs/SECURITY.md)                       | Seguridad local, Jupyter en loopback, documentos, secretos, borrado, respaldos y criterio RGPD/LOPDGDD orientativo. |
 | [docs/ai-act.md](docs/ai-act.md)                           | Clasificación orientativa frente al Reglamento de IA y sus huecos.                                                  |
 | [docs/dpia.md](docs/dpia.md)                               | Evaluación de impacto orientativa en protección de datos: tratamiento, riesgos, medidas y revisión.                 |
 | [docs/system-card.md](docs/system-card.md)                 | Ficha del sistema: descripción, uso previsto, datos, limitaciones y huecos.                                         |
 | [docs/tree.md](docs/tree.md)                               | Estructura del proyecto.                                                                                            |
-| [docs/status.md](docs/status.md)                           | Estado de las fases.                                                                                                |
+| [docs/status.md](docs/status.md)                           | Estado de las capacidades, decisiones cerradas y procedimiento de migración de bases anteriores.                    |
 
 ## Comandos
 
@@ -31,13 +30,13 @@ La verificación de fronteras de capas vive en `docs/ARCHITECTURE.md` (`uv run l
 
 ## Cómo se trabaja
 
-Las fases se ejecutan en orden y cada una entrega un resultado verificable antes de pasar a la siguiente. El código se organiza en `src/crypto_manager/` con cadena UI → servicios/repositorios → modelos/base de datos e integraciones aisladas (`banking/`, `blockchain/`), con los cuadernos de `src/crypto_manager/ui/` como raíz de composición. Los cuadernos son la interfaz interactiva: delegan el cálculo en los servicios, no acceden a modelos ORM ni a Web3, y desde ellos se pueden lanzar sincronizaciones de solo lectura contra los RPC configurados, sin firma ni envío de transacciones. Los datos reales y `.env` permanecen en local y no se versionan. JupyterLab se arranca solo en `127.0.0.1` con token o contraseña.
+Cada cambio entrega un resultado verificable antes de pasar al siguiente. El código se organiza en `src/crypto_manager/` con cadena UI → servicios/repositorios → modelos/base de datos e integraciones aisladas (`banking/`, `blockchain/`), con los cuadernos de `src/crypto_manager/ui/` como raíz de composición. Los cuadernos son la interfaz interactiva: delegan el cálculo en los servicios, no acceden a modelos ORM ni a Web3, y desde ellos se pueden lanzar sincronizaciones de solo lectura contra los RPC configurados, sin firma ni envío de transacciones. Los datos reales y `.env` permanecen en local y no se versionan. JupyterLab se arranca solo en `127.0.0.1` con token o contraseña.
 
 ### Criterio de pruebas
 
 Una aserción es significativa cuando comprueba comportamiento observable: el valor devuelto, la estructura renderizada con su tipo, el estado persistido o el error esperado. Es frágil cuando se acopla a detalles incidentales de la representación, que no se fijan:
 
-- El valor del `model_id` de Jupyter en las salidas de los cuadernos. `tests/cuaderno_helpers.py` centraliza la lectura de los `.ipynb` versionados y exige que la salida del arranque sea un `execute_result` con la vista del widget y un `model_id` no vacío. La comprobación única parametrizada sobre las seis raíces de composición vive en `tests/test_cuadernos_sin_cambio.py`, y los ficheros de módulo del explorador usan el mismo helper para sus comprobaciones propias (celda de arranque, celdas sin credenciales ni red, tema y texto). Antes se copiaba un identificador literal, se comprobaba `execution_count` y se pedían salidas vacías.
+- El valor del `model_id` de Jupyter en las salidas de los cuadernos. `tests/cuaderno_helpers.py` centraliza la lectura de los `.ipynb` versionados y exige que la salida del arranque sea un `execute_result` con la vista del widget y un `model_id` no vacío. La comprobación única parametrizada sobre las siete raíces de composición vive en `tests/test_cuadernos_sin_cambio.py`, y los ficheros de módulo del explorador usan el mismo helper para sus comprobaciones propias (celda de arranque, celdas sin credenciales ni red, tema y texto). Antes se copiaba un identificador literal, se comprobaba `execution_count` y se pedían salidas vacías.
 - El `execution_count` de las celdas y la vacuidad de las salidas versionadas: los cuadernos proceden de ejecuciones locales y las pruebas aceptan ese estado.
 - Literales de CSS o HTML de otro módulo. Las pruebas del registro y del explorador de carteras comparan el bloque de estilo con `theme.style_tag().value` en lugar de repetir el HTML.
 - El orden interno de widgets cuando el orden no es lo comprobado.
