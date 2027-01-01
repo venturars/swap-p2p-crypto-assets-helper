@@ -1,6 +1,6 @@
 """Andamiaje compartido de comprobación de los cuadernos versionados.
 
-Los seis cuadernos de ``src/crypto_manager/ui/`` son raíces de composición. Este helper lee el
+Los siete cuadernos de ``src/crypto_manager/ui/`` son raíces de composición. Este helper lee el
 ``.ipynb`` versionado, lista sus celdas y exige que la salida del arranque sea un ``execute_result``
 con la vista del widget (``application/vnd.jupyter.widget-view+json``) y un ``model_id`` no vacío.
 El identificador cambia en cada arranque de Jupyter, así que no se fija su valor, y tampoco se
@@ -31,6 +31,12 @@ def celdas_de_codigo(nombre: str) -> list[str]:
 def celdas_markdown(nombre: str) -> list[str]:
     """Fuentes de las celdas de markdown del cuaderno versionado ``nombre``."""
     return ["".join(celda["source"]) for celda in _celdas(nombre, "markdown")]
+
+
+def orden_de_celdas(nombre: str) -> list[str]:
+    """Tipos de las celdas del cuaderno versionado ``nombre``, en su orden real."""
+    cuaderno = json.loads((UI / f"{nombre}.ipynb").read_text(encoding="utf-8"))
+    return [celda["cell_type"] for celda in cuaderno["cells"]]
 
 
 def comprobar_arranque(nombre: str) -> None:

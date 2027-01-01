@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     fx_rate_provider: str = "ecb"
     fx_api_base_url: str = "https://api.frankfurter.dev/v2"
     usd_stablecoin_symbols: str = "USDC,USDT,DAI"
+    # Precios cripto orientativos vía CoinGecko público (sin clave): URL base y mapeo
+    # SÍMBOLO:id separados por comas.
+    coingecko_api_base_url: str = "https://api.coingecko.com/api/v3"
+    coingecko_ids: str = "ETH:ethereum,WETH:weth,POL:polygon-ecosystem-token"
     default_commission_pct: Decimal = Decimal("0.025")
     # "allow_loss" computa la pérdida en la venta y la recompra abre lote nuevo;
     # "defer_loss" difiere la pérdida si hay recompra del mismo activo.
@@ -164,6 +168,18 @@ class Settings(BaseSettings):
             for symbol in self.usd_stablecoin_symbols.split(",")
             if symbol.strip()
         )
+
+    def coingecko_id_map(self) -> dict[str, str]:
+        """Mapeo de símbolos a identificadores de CoinGecko desde pares SÍMBOLO:id."""
+        mapping: dict[str, str] = {}
+        for pair in self.coingecko_ids.split(","):
+            symbol, sep, asset_id = pair.partition(":")
+            if not sep:
+                continue
+            symbol, asset_id = symbol.strip().upper(), asset_id.strip()
+            if symbol and asset_id:
+                mapping[symbol] = asset_id
+        return mapping
 
 
 @lru_cache(maxsize=1)

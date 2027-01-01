@@ -1,6 +1,6 @@
 """Comprobación única por raíz de composición: celda de arranque y salida con vista del widget.
 
-Cada uno de los seis cuadernos de ``src/crypto_manager/ui/`` conserva una única celda de arranque
+Cada uno de los siete cuadernos de ``src/crypto_manager/ui/`` conserva una única celda de arranque
 que importa y llama a la función ``show_`` del módulo, y su primera salida sigue siendo un
 ``execute_result`` con la vista del widget de Jupyter y un ``model_id`` no vacío. El andamiaje vive
 en ``cuaderno_helpers``, que no fija el ``model_id``, no comprueba ``execution_count`` ni exige
@@ -19,6 +19,7 @@ CUADERNOS = (
     "bank_explorer",
     "cash_explorer",
     "catalog",
+    "transfers_hub",
     "wallet_explorer",
     "wallet_registry",
 )

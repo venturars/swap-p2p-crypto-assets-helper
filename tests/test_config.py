@@ -227,3 +227,36 @@ def test_despliegues_en_cadenas_distintas_son_activos_diferentes(session: Sessio
     assert base_asset == ASSET_USDC_BASE
     assert polygon_asset == ASSET_USDC_POLYGON
     assert base_asset != polygon_asset
+
+
+def test_coingecko_ids_parseo_y_defecto(monkeypatch: pytest.MonkeyPatch) -> None:
+    """RF-04: el mapeo de símbolos a ids de CoinGecko y la URL base son configurables."""
+    monkeypatch.delenv("COINGECKO_IDS", raising=False)
+    monkeypatch.delenv("COINGECKO_API_BASE_URL", raising=False)
+    cfg = Settings(_env_file=None)
+    assert cfg.coingecko_api_base_url == "https://api.coingecko.com/api/v3"
+    assert cfg.coingecko_ids == "ETH:ethereum,WETH:weth,POL:polygon-ecosystem-token"
+    assert cfg.coingecko_id_map() == {
+        "ETH": "ethereum",
+        "WETH": "weth",
+        "POL": "polygon-ecosystem-token",
+    }
+
+    monkeypatch.setenv(
+        "COINGECKO_IDS", " eth : ethereum , POL : polygon-ecosystem-token , MALO, :x, Y: "
+    )
+    monkeypatch.setenv("COINGECKO_API_BASE_URL", "https://precios.example/v9")
+    custom = Settings(_env_file=None)
+    assert custom.coingecko_id_map() == {
+        "ETH": "ethereum",
+        "POL": "polygon-ecosystem-token",
+    }
+    assert custom.coingecko_api_base_url == "https://precios.example/v9"
+
+    example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    declared = {
+        line.split("=", 1)[0].strip()
+        for line in example.splitlines()
+        if line.strip() and not line.lstrip().startswith("#") and "=" in line
+    }
+    assert {"COINGECKO_IDS", "COINGECKO_API_BASE_URL"} <= declared
