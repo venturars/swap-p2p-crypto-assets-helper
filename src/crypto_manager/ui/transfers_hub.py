@@ -42,6 +42,9 @@ from crypto_manager.operations.service import BankSyncService, CashService, Wall
 from crypto_manager.operations.transfer_links import TransferLinkService
 from crypto_manager.ui.errors import error_message
 from crypto_manager.ui.theme import (
+    FILTER_FIELD_CLASS,
+    FILTER_GROUP_CLASS,
+    FILTER_ROW_CLASS,
     JOIN_ACTIVE_CLASS,
     JOIN_CLASS,
     JOIN_ITEM_CLASS,
@@ -74,6 +77,8 @@ _HEADERS_BANK_LIST = ["Fecha", "Sentido", "Importe EUR", "Contraparte", "Descrip
 _HEADERS_WALLET_LIST = ["Fecha", "Sentido", "Importe", "Activo", "Red", "Contraparte"]
 # Campos de la calculadora y de los formularios: ancho común para que las filas alineen.
 _FIELD_LAYOUT = widgets.Layout(width="420px")
+# Campos de filtro de los listados: el ancho estándar de los exploradores.
+_FILTER_FIELD_LAYOUT = widgets.Layout(width="300px")
 # Paginación de los listados de envío: el criterio de los exploradores, 10 filas y ventana de 5.
 _PAGE_SIZE = 10
 _PAGE_WINDOW = 5
@@ -162,6 +167,16 @@ def _optional(text: str) -> str | None:
     return text.strip() or None
 
 
+def _filter_row(*controls: widgets.Widget, campos: bool = True) -> widgets.HBox:
+    """Fila de filtros alineada; con ``campos`` marca cada control con la clase de campo del tema."""
+    if campos:
+        for control in controls:
+            control.add_class(FILTER_FIELD_CLASS)
+    fila = widgets.HBox(list(controls))
+    fila.add_class(FILTER_ROW_CLASS)
+    return fila
+
+
 def render_error(exc: Exception, action: str = "completar la operación") -> str:
     """Error saneado en un banner; sin importes ni datos de contraparte."""
     return status_banner(f"Error al {action}: {error_message(exc)}", "error")
@@ -193,22 +208,28 @@ def _fuentes_texto(from_source: str | None, to_source: str | None) -> str:
 
 
 def render_quote(from_label: str, to_label: str, result: dict[str, Any]) -> str:
-    """Resultado de la calculadora: ingreso, envío, salida, comisión, tipo y fuente.
+    """Resultado de la calculadora: ingreso, envío, salida, comisión en EUR, tipo con par y fuente.
 
+    El ingreso repite el importe introducido con su activo, tal cual lo devolvió el servicio.
     No pinta el aviso orientativo: ese es un aviso fijo de la pantalla y solo aparece una vez.
     """
     rows = [
         _row(["Ingreso", _esc(from_label)]),
-        _row(["Ingreso", _num(result["gross_asset"])]),
+        _row(["Ingreso", f"{_num(result['amount'])} {_esc(result['from_symbol'])}"]),
         _row(["Envío", _esc(to_label)]),
         _row(["Salida", _num(result["net_asset"])]),
         _row(
             [
                 "Comisión",
-                f"{_num(result['commission_asset'])} ({_pct_text(result['commission_pct'])})",
+                f"{_num(result['commission_eur'])} EUR ({_pct_text(result['commission_pct'])})",
             ]
         ),
-        _row(["Tipo", _num(result["rate"])]),
+        _row(
+            [
+                "Tipo",
+                f"{_num(result['rate'])} {_esc(result['from_symbol'])}/{_esc(result['to_symbol'])}",
+            ]
+        ),
         _row(
             [
                 "Fuente",
@@ -284,7 +305,7 @@ def _montar_paginacion(
     """Devuelve la función que pinta la página actual de un listado con filtro.
 
     Diez filas por página con ventana de cinco botones, el patrón de `bank_explorer.py`. El
-    estado vacío se pinta con `empty_state` y sin controles de paginación (CB-02). El estado
+    estado vacío se pinta con `empty_state` y sin controles de paginación (CB-04). El estado
     recibe las filas en ``rows`` y el índice de página en ``page``.
     """
 
@@ -450,25 +471,31 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
 
     # -- Envío por transferencia bancaria ----------------------------------------------------------
     bank_text = widgets.Text(
-        description="Texto", placeholder="Descripción o contraparte", style=field_style()
+        description="Texto",
+        placeholder="Descripción o contraparte",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
     )
     bank_date_from = widgets.Text(
         description="Desde",
         placeholder="AAAA-MM-DD",
-        layout=_FIELD_LAYOUT,
+        layout=_FILTER_FIELD_LAYOUT,
         style=field_style(),
     )
     bank_date_to = widgets.Text(
         description="Hasta",
         placeholder="AAAA-MM-DD",
-        layout=_FIELD_LAYOUT,
+        layout=_FILTER_FIELD_LAYOUT,
         style=field_style(),
     )
     bank_direction = widgets.Dropdown(
-        description="Sentido", options=_LIST_DIRECTIONS, style=field_style()
+        description="Sentido",
+        options=_LIST_DIRECTIONS,
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
     )
     btn_bank_filter = widgets.Button(
-        description="Aplicar", icon="filter", style=button_style("primary")
+        description="Aplicar filtros", icon="filter", style=button_style("primary")
     )
     btn_bank_clear = widgets.Button(description="Limpiar", style=button_style("neutral"))
     bank_error = widgets.HTML(value="")
@@ -485,32 +512,47 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             "la sincronización de solo lectura, con filtro y paginación.</p>"
         )
     )
+    # Filas de filtro agrupadas por función: selección, texto, fechas y acciones.
+    bank_filters = widgets.VBox(
+        [
+            _filter_row(bank_direction),
+            _filter_row(bank_text),
+            _filter_row(bank_date_from, bank_date_to),
+            _filter_row(btn_bank_filter, btn_bank_clear, campos=False),
+        ]
+    )
+    bank_filters.add_class(FILTER_GROUP_CLASS)
 
     # -- Envío desde wallet -------------------------------------------------------------------------
     wallet_dd = widgets.Dropdown(
         description="Cartera",
         options=[("sin carteras", None)],
-        layout=_FIELD_LAYOUT,
+        layout=_FILTER_FIELD_LAYOUT,
         style=field_style(),
     )
     wallet_counterparty = widgets.Text(
-        description="Contraparte", placeholder="Dirección parcial", style=field_style()
+        description="Contraparte",
+        placeholder="Dirección parcial",
+        layout=_FILTER_FIELD_LAYOUT,
+        style=field_style(),
     )
-    wallet_asset = widgets.Text(description="Activo", placeholder="USDC", style=field_style())
+    wallet_asset = widgets.Text(
+        description="Activo", placeholder="USDC", layout=_FILTER_FIELD_LAYOUT, style=field_style()
+    )
     wallet_date_from = widgets.Text(
         description="Desde",
         placeholder="AAAA-MM-DD",
-        layout=_FIELD_LAYOUT,
+        layout=_FILTER_FIELD_LAYOUT,
         style=field_style(),
     )
     wallet_date_to = widgets.Text(
         description="Hasta",
         placeholder="AAAA-MM-DD",
-        layout=_FIELD_LAYOUT,
+        layout=_FILTER_FIELD_LAYOUT,
         style=field_style(),
     )
     btn_wallet_filter = widgets.Button(
-        description="Aplicar", icon="filter", style=button_style("primary")
+        description="Aplicar filtros", icon="filter", style=button_style("primary")
     )
     btn_wallet_clear = widgets.Button(description="Limpiar", style=button_style("neutral"))
     wallet_error = widgets.HTML(value="")
@@ -532,6 +574,16 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             "la cartera elegida, con filtro y paginación.</p>"
         )
     )
+    # Filas de filtro agrupadas por función: selección, texto, fechas y acciones.
+    wallet_filters = widgets.VBox(
+        [
+            _filter_row(wallet_dd),
+            _filter_row(wallet_counterparty, wallet_asset),
+            _filter_row(wallet_date_from, wallet_date_to),
+            _filter_row(btn_wallet_filter, btn_wallet_clear, campos=False),
+        ]
+    )
+    wallet_filters.add_class(FILTER_GROUP_CLASS)
 
     # -- Cargas ----------------------------------------------------------------------------------
 
@@ -989,27 +1041,22 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     bank_box = widgets.VBox(
         [
             bank_howto,
-            widgets.HBox([bank_text, bank_direction]),
-            widgets.HBox([bank_date_from, bank_date_to]),
-            widgets.HBox([btn_bank_filter, btn_bank_clear]),
+            bank_filters,
             bank_error,
+            bank_list_view,
             bank_pagination,
             bank_page_view,
-            bank_list_view,
         ]
     )
     bank_box.add_class("cm-card")
     wallet_box = widgets.VBox(
         [
             wallet_howto,
-            wallet_dd,
-            widgets.HBox([wallet_counterparty, wallet_asset]),
-            widgets.HBox([wallet_date_from, wallet_date_to]),
-            widgets.HBox([btn_wallet_filter, btn_wallet_clear]),
+            wallet_filters,
             wallet_error,
+            wallet_list_view,
             wallet_pagination,
             wallet_page_view,
-            wallet_list_view,
         ]
     )
     wallet_box.add_class("cm-card")

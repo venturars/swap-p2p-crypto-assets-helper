@@ -4,8 +4,10 @@ El tipo de cambio procede siempre de la API y no se persiste: el par fiat EUR/US
 cliente Frankfurter existente sin `Session` (no cachea en `exchange_rates`) y los criptoactivos
 consultan CoinGecko público (sin clave). Cada valoración en EUR va acompañada de la fuente de
 donde sale la cotización (`SOURCE_FX`, `SOURCE_COINGECKO` o `None` para el EUR) y `quote_change`
-la devuelve en `from_source` y `to_source`. Ninguna función de este módulo escribe en la base de
-datos ni inventa un precio: sin cotización o con fallo de red, lanza `ExternalError`.
+la devuelve en `from_source` y `to_source`. La comisión de `quote_change` se calcula en euros
+sobre el valor EUR de la entrada (`commission_eur`) y se descuenta en euros antes de convertir
+el resultado al activo de destino. Ninguna función de este módulo escribe en la base de datos ni
+inventa un precio: sin cotización o con fallo de red, lanza `ExternalError`.
 """
 
 from __future__ import annotations
@@ -116,15 +118,20 @@ def quote_change(
     fx: FrankfurterFxClient | None = None,
     coingecko: CoinGeckoPriceClient | None = None,
 ) -> dict[str, Any]:
-    """Cambio orientativo: envío = entrada × tipo × (1 − comisión), con descuento sobre el envío.
+    """Cambio orientativo: la comisión se descuenta en euros antes de convertir la salida.
 
     `tipo` es el cociente de los valores en EUR de las unidades de origen y destino, válido en
     ambos sentidos y también entre dos criptoactivos. La comisión se resuelve con
-    `resolve_commission_pct` (rango [0, 1)). Devuelve bruto, comisión, envío, comisión aplicada
-    y tipo, todos en `Decimal` cuantizados a seis decimales con ROUND_HALF_UP, más `from_source`
-    y `to_source`: la fuente de la cotización de cada pata (`SOURCE_FX`, `SOURCE_COINGECKO` o
-    `None` para el EUR). Las fuentes son texto y nunca importes. No añade peticiones, no
-    persiste nada y ningún cliente lleva `Session`.
+    `resolve_commission_pct` (rango [0, 1)) y se aplica al valor EUR de la entrada:
+    `importe × precio_EUR_origen × pct`, en ambos sentidos y también de cripto a cripto. La
+    salida neta es `(importe × precio_EUR_origen − comisión_EUR) / precio_EUR_destino`,
+    equivalente a `entrada × tipo × (1 − comisión)`: el importe final a enviar no cambia.
+    Devuelve el `amount` recibido sin alterar, los símbolos normalizados a mayúsculas
+    `from_symbol` y `to_symbol`, la comisión en euros `commission_eur` y el neto `net_asset`,
+    ambos `Decimal` cuantizados a seis decimales con ROUND_HALF_UP, más `commission_pct`,
+    `rate`, `from_source` y `to_source`: la fuente de la cotización de cada pata (`SOURCE_FX`,
+    `SOURCE_COINGECKO` o `None` para el EUR). Las fuentes son texto y nunca importes. No añade
+    peticiones, no persiste nada y ningún cliente lleva `Session`.
     """
     if isinstance(amount, float):
         raise DomainError("El importe debe ser un decimal, no un float")
@@ -133,19 +140,22 @@ def quote_change(
     if isinstance(commission_pct, float):
         raise DomainError("La comisión debe ser un decimal, no un float")
     pct = resolve_commission_pct(commission_pct, settings)
-    price_from, from_source = asset_eur_quote(
-        from_symbol, settings=settings, fx=fx, coingecko=coingecko
-    )
-    price_to, to_source = asset_eur_quote(to_symbol, settings=settings, fx=fx, coingecko=coingecko)
+    origin = from_symbol.strip().upper()
+    target = to_symbol.strip().upper()
+    price_from, from_source = asset_eur_quote(origin, settings=settings, fx=fx, coingecko=coingecko)
+    price_to, to_source = asset_eur_quote(target, settings=settings, fx=fx, coingecko=coingecko)
     if price_to <= 0:
         raise ExternalError("La API de precios devolvió un destino sin valor EUR positivo")
     rate = price_from / price_to
-    gross = (amount * rate).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP)
-    fee = (gross * pct).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP)
+    amount_eur = amount * price_from
+    fee = (amount_eur * pct).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP)
+    net = ((amount_eur - fee) / price_to).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP)
     return {
-        "gross_asset": gross,
-        "commission_asset": fee,
-        "net_asset": gross - fee,
+        "amount": amount,
+        "from_symbol": origin,
+        "to_symbol": target,
+        "commission_eur": fee,
+        "net_asset": net,
         "commission_pct": pct,
         "rate": rate.quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP),
         "from_source": from_source,

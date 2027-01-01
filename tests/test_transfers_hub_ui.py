@@ -45,7 +45,14 @@ from crypto_manager.operations.schemas import BankTransactionFilter, WalletTrans
 from crypto_manager.operations.service import BankSyncService, WalletService
 from crypto_manager.operations.transfer_links import TransferLinkService
 from crypto_manager.ui import show_transfers_hub, transfers_hub
-from crypto_manager.ui.theme import JOIN_CLASS
+from crypto_manager.ui.theme import (
+    FILTER_FIELD_CLASS,
+    FILTER_GROUP_CLASS,
+    FILTER_ROW_CLASS,
+    JOIN_CLASS,
+    button_style,
+    field_style,
+)
 from crypto_manager.ui.transfers_hub import build_transfers_hub
 
 pytestmark = [pytest.mark.ui, pytest.mark.cuadernos]
@@ -164,10 +171,12 @@ def _parchear_calculo(monkeypatch: pytest.MonkeyPatch, result: dict[str, Any]) -
 
 
 def _resultado_calculadora(from_source: str | None, to_source: str | None) -> dict[str, Any]:
-    """EUR→USDC controlado: cifras conocidas y las fuentes del tipo por pata."""
+    """EUR→USDC controlado: importe introducido, comisión en EUR y fuentes del tipo por pata."""
     return {
-        "gross_asset": Decimal("125.000000"),
-        "commission_asset": Decimal("3.125000"),
+        "amount": Decimal("100"),
+        "from_symbol": "EUR",
+        "to_symbol": "USDC",
+        "commission_eur": Decimal("2.500000"),
         "net_asset": Decimal("121.875000"),
         "commission_pct": Decimal("0.025"),
         "rate": Decimal("1.250000"),
@@ -186,7 +195,7 @@ def _seccion_box(viewer: widgets.Widget, titulo: str) -> widgets.Widget:
 
 
 def _pie_listado(box: widgets.Widget) -> tuple[widgets.Widget, ...]:
-    """(aviso, paginación, página, listado) de una sección de listado."""
+    """(aviso, paginación, página, listado) de una sección con el orden del explorador."""
     hijos = list(box.children)
     paginacion = next(
         w
@@ -194,7 +203,7 @@ def _pie_listado(box: widgets.Widget) -> tuple[widgets.Widget, ...]:
         if isinstance(w, widgets.HBox) and JOIN_CLASS in getattr(w, "_dom_classes", ())
     )
     i = hijos.index(paginacion)
-    return hijos[i - 1], paginacion, hijos[i + 1], hijos[i + 2]
+    return hijos[i - 2], paginacion, hijos[i + 1], hijos[i - 1]
 
 
 def _boton_en(box: widgets.Widget, descripcion: str) -> widgets.Button:
@@ -579,7 +588,7 @@ def test_recarga_propia_conserva_el_aviso_de_la_accion(
 def test_filas_del_resultado_en_el_orden_pactado(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 4 y RF-04: filas, orden y etiquetas del resultado de la calculadora."""
+    """Escenarios 1, 2 y 5: filas, orden y etiquetas del resultado de la calculadora."""
     _parchear_calculo(monkeypatch, _resultado_calculadora(None, SOURCE_FX))
     viewer = build_transfers_hub(settings)
     from_dd = _desplegable(viewer, "Ingreso")
@@ -599,20 +608,60 @@ def test_filas_del_resultado_en_el_orden_pactado(
         "Fuente",
     ]
     assert filas[0][1] == from_dd.value, "primer Ingreso: cuenta o activo de origen"
-    assert filas[1][1] == "125.000000", "segundo Ingreso: importe entregado (antes «Bruto»)"
+    assert filas[1][1] == "100 EUR", "RF-01: segundo Ingreso: importe introducido con su activo"
     assert filas[2][1] == to_dd.value, "Envío: cuenta o activo de destino"
-    assert filas[3][1] == "121.875000", "Salida: importe resultante (antes «Envío neto»)"
-    assert filas[4][1] == "3.125000 (2,5 %)", "Comisión: importe y porcentaje aplicado"
+    assert filas[3][1] == "121.875000", "Salida: importe resultante en el activo de destino"
+    assert filas[4][1] == "2.500000 EUR (2,5 %)", "RF-04: comisión en EUR con su porcentaje"
+    assert filas[5][1] == "1.250000 EUR/USDC", "RF-05: tipo con el par de las dos patas"
+    assert filas[6][1], "Fuente: de dónde sale la cotización"
 
     vista = _html(viewer)
-    assert "Bruto" not in vista
-    assert "Envío neto" not in vista
+    assert "125.000000" not in vista, "RF-01: ya no se pinta el bruto convertido a USDC"
+    assert "3.125000" not in vista, "RF-02: la comisión en unidades de destino ya no se pinta"
+
+    # CB-01: un importe con decimales se pinta exacto, con su activo.
+    _parchear_calculo(
+        monkeypatch,
+        _resultado_calculadora(None, SOURCE_FX) | {"amount": Decimal("100.50")},
+    )
+    _campo(viewer, "Importe").value = "100.50"
+    _boton(viewer, "Calcular").click()
+    calc = next(w for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "Fuente" in w.value)
+    filas = _filas_tabla(calc.value)
+    assert filas[1][1] == "100.50 EUR", "CB-01: el importe con decimales se pinta sin redondear"
+
+
+def test_fila_tipo_identifica_el_par_de_activos(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 5 y CB-02: «Tipo» lleva el par de las dos patas; con EUR/EUR el valor es 1."""
+    viewer = build_transfers_hub(settings)
+
+    _parchear_calculo(monkeypatch, _resultado_calculadora(None, SOURCE_FX))
+    _campo(viewer, "Importe").value = "100"
+    _boton(viewer, "Calcular").click()
+    calc = next(w for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "Fuente" in w.value)
+    filas = {f[0]: f[1] for f in _filas_tabla(calc.value)}
+    assert filas["Tipo"] == "1.250000 EUR/USDC", "RF-05: tipo con el par fijado en el plan"
+
+    _parchear_calculo(
+        monkeypatch,
+        _resultado_calculadora(None, None)
+        | {"to_symbol": "EUR", "rate": Decimal("1.000000"), "net_asset": Decimal("97.500000")},
+    )
+    _boton(viewer, "Calcular").click()
+    calc = next(w for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "Fuente" in w.value)
+    filas = {f[0]: f[1] for f in _filas_tabla(calc.value)}
+    assert filas["Tipo"] == "1.000000 EUR/EUR", "CB-02: las dos patas EUR muestran el par EUR/EUR"
+    assert filas["Fuente"] == "EUR se valora por sí mismo, sin fuente externa", (
+        "CB-02: la fila Fuente"
+    )
 
 
 def test_fila_fuente_muestra_las_fuentes_sin_repetir(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 6, RF-05 y CB-01: la fila «Fuente» enlista las fuentes sin repetirlas."""
+    """Escenario 6 y CB-02: la fila «Fuente» enlista las fuentes sin repetirlas."""
     viewer = build_transfers_hub(settings)
     casos: list[tuple[str | None, str | None, str | None]] = [
         (SOURCE_COINGECKO, SOURCE_FX, f"{SOURCE_COINGECKO} · {SOURCE_FX}"),
@@ -628,7 +677,7 @@ def test_fila_fuente_muestra_las_fuentes_sin_repetir(
         )
         fila = {f[0]: f[1] for f in _filas_tabla(calc.value)}["Fuente"]
         if esperado is None:
-            # CB-01: EUR se valora por sí mismo: la fila existe y no cita fuentes externas.
+            # CB-02: EUR se valora por sí mismo: la fila existe y no cita fuentes externas.
             assert fila.strip()
             assert SOURCE_FX not in fila
             assert SOURCE_COINGECKO not in fila
@@ -637,10 +686,52 @@ def test_fila_fuente_muestra_las_fuentes_sin_repetir(
             assert fila.count(SOURCE_COINGECKO) <= 1
 
 
+def test_filtros_de_los_listados_siguen_el_patron_estandar(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenarios 7 y 8: grupo estándar de filtros y orden listado → paginación → página."""
+    _grabar_listados(monkeypatch)
+    viewer = build_transfers_hub(settings)
+    grupos = {
+        "Envío por transferencia bancaria": [{"Sentido"}, {"Texto"}, {"Desde", "Hasta"}],
+        "Envío desde wallet": [{"Cartera"}, {"Contraparte", "Activo"}, {"Desde", "Hasta"}],
+    }
+    for titulo, campos in grupos.items():
+        box = _seccion_box(viewer, titulo)
+        grupo = next(
+            c
+            for c in box.children
+            if isinstance(c, widgets.VBox) and FILTER_GROUP_CLASS in c._dom_classes
+        )
+        filas = [c for c in grupo.children if isinstance(c, widgets.HBox)]
+        esperadas = [*campos, {"Aplicar filtros", "Limpiar"}]
+        assert len(filas) == len(esperadas), "una fila por función"
+        for fila, descripciones in zip(filas, esperadas, strict=True):
+            assert FILTER_ROW_CLASS in fila._dom_classes, "cada grupo va en su fila alineada"
+            assert {c.description for c in fila.children} == descripciones
+        for fila in filas[:-1]:
+            for campo in fila.children:
+                assert FILTER_FIELD_CLASS in campo._dom_classes, "RF-07: clase de campo del tema"
+                assert campo.layout.width == "300px", "RF-07: layout estándar de filtro"
+                assert campo.style.description_width == field_style()["description_width"]
+        aplicar = _boton_en(box, "Aplicar filtros")
+        limpiar = _boton_en(box, "Limpiar")
+        primario = button_style("primary")
+        neutro = button_style("neutral")
+        assert aplicar.icon == "filter", "RF-07: botón primario con icono filter"
+        assert aplicar.style.button_color == primario.button_color
+        assert limpiar.style.button_color == neutro.button_color, "RF-07: «Limpiar» neutro"
+
+        _, paginacion, pagina, listado = _pie_listado(box)
+        hijos = list(box.children)
+        assert JOIN_CLASS in paginacion._dom_classes, "RF-08: paginación con JOIN_CLASS"
+        assert hijos.index(listado) < hijos.index(paginacion) < hijos.index(pagina), "RF-08"
+
+
 def test_seccion_banco_explica_y_lista_con_filtro_y_paginacion(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 7 y RF-06: sección explicativa con filtro, paginación y sin acciones de envío."""
+    """RF-07 y RF-08: sección explicativa con filtro, paginación y sin acciones de envío."""
     grabadas = _grabar_listados(monkeypatch)
     for i in range(1, 16):
         tx = banco(session, dia=date(2026, 5, i), importe=f"{i}.00", direccion="incoming")
@@ -663,7 +754,7 @@ def test_seccion_banco_explica_y_lista_con_filtro_y_paginacion(
     _campo_en(box, "Texto").value = "Contraparte"
     _campo_en(box, "Desde").value = "2026-05-05"
     _campo_en(box, "Hasta").value = "2026-05-16"
-    _boton_en(box, "Aplicar").click()
+    _boton_en(box, "Aplicar filtros").click()
     filtro, orden, descendente = grabadas["banco"][-1]
     assert filtro == BankTransactionFilter(
         text="Contraparte", date_from=date(2026, 5, 5), date_to=date(2026, 5, 16)
@@ -679,7 +770,7 @@ def test_seccion_banco_explica_y_lista_con_filtro_y_paginacion(
     _boton_en(box, "Limpiar").click()
     assert len(_filas_tabla(listado.value)) == 10 and "Página 1 de 2 · 15 filas" in pagina.value
 
-    permitidos = {"Aplicar", "Limpiar", "«", "»"} | {str(n) for n in range(1, 10)}
+    permitidos = {"Aplicar filtros", "Limpiar", "«", "»"} | {str(n) for n in range(1, 10)}
     botones = {b.description for b in _recorrer(box) if isinstance(b, widgets.Button)}
     assert botones <= permitidos, "ningún widget de la sección inicia una transferencia"
 
@@ -687,7 +778,7 @@ def test_seccion_banco_explica_y_lista_con_filtro_y_paginacion(
 def test_seccion_wallet_explica_y_lista_con_filtro_y_paginacion(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 8 y RF-07: selector de cartera, filtro, paginación y ningún widget que envíe."""
+    """RF-07 y RF-08: selector de cartera, filtro, paginación y ningún widget que envíe."""
     grabadas = _grabar_listados(monkeypatch)
     wallet_1 = cartera(session)
     wallet_2 = cartera(session)
@@ -745,14 +836,14 @@ def test_seccion_wallet_explica_y_lista_con_filtro_y_paginacion(
 
     _campo_en(box, "Activo").value = "eth_test"
     _campo_en(box, "Contraparte").value = "dead"
-    _boton_en(box, "Aplicar").click()
+    _boton_en(box, "Aplicar filtros").click()
     identificador, filtro, orden, descendente = grabadas["wallet"][-1]
     assert identificador == wallet_1.id
     assert filtro == WalletTransactionFilter(asset="eth_test", counterparty="dead")
     assert orden == "time" and descendente is True
     assert len(_filas_tabla(listado.value)) == 3
 
-    permitidos = {"Aplicar", "Limpiar", "«", "»"} | {str(n) for n in range(1, 10)}
+    permitidos = {"Aplicar filtros", "Limpiar", "«", "»"} | {str(n) for n in range(1, 10)}
     botones = {b.description for b in _recorrer(box) if isinstance(b, widgets.Button)}
     assert botones <= permitidos, "ningún widget de la sección firma ni envía"
 
@@ -760,7 +851,7 @@ def test_seccion_wallet_explica_y_lista_con_filtro_y_paginacion(
 def test_listados_vacios_y_errores_de_filtro_saneados(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CB-02 y CB-03: estado vacío sin paginación y fallo de filtro saneado conservando filas."""
+    """CB-04: estado vacío sin paginación y fallo de filtro saneado conservando filas."""
     _registrar_servicios(monkeypatch)
     viewer = build_transfers_hub(settings)
 
@@ -775,14 +866,14 @@ def test_listados_vacios_y_errores_de_filtro_saneados(
     for i in range(1, 4):
         banco(session, dia=date(2026, 5, i), importe=f"{i}.00", direccion="incoming")
     session.commit()
-    _boton_en(banco_box, "Aplicar").click()
+    _boton_en(banco_box, "Aplicar filtros").click()
     assert len(_filas_tabla(b_listado.value)) == 3
     assert b_aviso.value == "" and b_paginacion.children
 
     antes = b_listado.value
     _campo_en(banco_box, "Desde").value = "2026-06-01"
     _campo_en(banco_box, "Hasta").value = "2026-05-01"
-    _boton_en(banco_box, "Aplicar").click()
+    _boton_en(banco_box, "Aplicar filtros").click()
     assert "Error al listar los movimientos bancarios" in b_aviso.value
     assert "El rango de fechas está invertido" in b_aviso.value
     assert b_listado.value == antes, "el listado mantiene lo cargado tras el error"
@@ -807,7 +898,7 @@ def test_listados_vacios_y_errores_de_filtro_saneados(
     antes_wallet = w_listado.value
     _campo_en(wallet_box, "Desde").value = "2026-06-01"
     _campo_en(wallet_box, "Hasta").value = "2026-05-01"
-    _boton_en(wallet_box, "Aplicar").click()
+    _boton_en(wallet_box, "Aplicar filtros").click()
     assert "Error al listar las transferencias de la cartera" in w_aviso.value
     assert "El rango de fechas está invertido" in w_aviso.value
     assert w_listado.value == antes_wallet, "el listado mantiene lo cargado tras el error"
@@ -816,7 +907,7 @@ def test_listados_vacios_y_errores_de_filtro_saneados(
 def test_refresco_reaplica_filtro_y_vuelve_a_primera_pagina(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CB-04: un refresco de datos reaplica el filtro puesto y vuelve a la primera página."""
+    """Un refresco de datos reaplica el filtro puesto y vuelve a la primera página."""
     _registrar_servicios(monkeypatch)
     grabadas = _grabar_listados(monkeypatch)
     for i in range(1, 16):
@@ -841,13 +932,13 @@ def test_refresco_reaplica_filtro_y_vuelve_a_primera_pagina(
     _, _, w_pagina, _ = _pie_listado(wallet_box)
 
     _campo_en(banco_box, "Desde").value = "2026-05-04"
-    _boton_en(banco_box, "Aplicar").click()
+    _boton_en(banco_box, "Aplicar filtros").click()
     assert "Página 1 de 2" in b_pagina.value
     _boton_en(banco_box, "»").click()
     assert "Página 2 de 2" in b_pagina.value
 
     _campo_en(wallet_box, "Activo").value = "ETH_TEST"
-    _boton_en(wallet_box, "Aplicar").click()
+    _boton_en(wallet_box, "Aplicar filtros").click()
     assert "Página 1 de 2 · 12 filas" in w_pagina.value
     _boton_en(wallet_box, "2").click()
     assert "Página 2 de 2" in w_pagina.value
