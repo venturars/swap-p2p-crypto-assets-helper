@@ -416,6 +416,12 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     legs_error = widgets.HTML(value="")
     calc_view = widgets.HTML(value="")
     calc_notice = widgets.HTML(value=status_banner(_AVISO_ORIENTATIVO, "warning"))
+    btn_refresh_legs = widgets.Button(
+        description="Refrescar patas",
+        icon="refresh",
+        style=button_style("neutral"),
+        layout=widgets.Layout(width="auto", flex="0 0 auto"),
+    )
 
     # -- Refrescos -----------------------------------------------------------------------------
     btn_bank = widgets.Button(
@@ -450,6 +456,12 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     )
     btn_cash = widgets.Button(description="Dar de alta", icon="plus", style=button_style("primary"))
     cash_view = widgets.HTML(value="")
+    btn_refresh_candidates_cash = widgets.Button(
+        description="Refrescar candidatos",
+        icon="refresh",
+        style=button_style("neutral"),
+        layout=widgets.Layout(width="auto", flex="0 0 auto"),
+    )
 
     # -- Emparejamiento --------------------------------------------------------------------------
     candidates_error = widgets.HTML(value="")
@@ -468,6 +480,12 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
         description="Crear enlace", icon="link", style=button_style("primary")
     )
     link_view = widgets.HTML(value="")
+    btn_refresh_candidates = widgets.Button(
+        description="Refrescar candidatos",
+        icon="refresh",
+        style=button_style("neutral"),
+        layout=widgets.Layout(width="auto", flex="0 0 auto"),
+    )
 
     # -- Envío por transferencia bancaria ----------------------------------------------------------
     bank_text = widgets.Text(
@@ -503,6 +521,12 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     bank_pagination.add_class(JOIN_CLASS)
     bank_page_view = widgets.HTML(value="")
     bank_list_view = widgets.HTML(value="")
+    btn_refresh_bank = widgets.Button(
+        description="Refrescar listado",
+        icon="refresh",
+        style=button_style("neutral"),
+        layout=widgets.Layout(width="auto", flex="0 0 auto"),
+    )
     bank_state: dict[str, Any] = {"rows": [], "page": 0, "filter": BankTransactionFilter()}
     bank_howto = widgets.HTML(
         value=(
@@ -560,6 +584,12 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     wallet_pagination.add_class(JOIN_CLASS)
     wallet_page_view = widgets.HTML(value="")
     wallet_list_view = widgets.HTML(value="")
+    btn_refresh_wallet = widgets.Button(
+        description="Refrescar listado",
+        icon="refresh",
+        style=button_style("neutral"),
+        layout=widgets.Layout(width="auto", flex="0 0 auto"),
+    )
     wallet_state: dict[str, Any] = {
         "rows": [],
         "page": 0,
@@ -995,6 +1025,20 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
         link_notes.value = ""
         _reload_loaded_views()
 
+    # -- Refrescos al pie de sección -----------------------------------------------------------------
+
+    def _on_refresh_legs(_button: widgets.Button) -> None:
+        _seccion(legs_error, "cargar las patas del cambio", _refresh_legs)
+
+    def _on_refresh_candidates(_button: widgets.Button) -> None:
+        _seccion(candidates_error, "cargar los candidatos", _refresh_candidates)
+
+    def _on_refresh_bank_list(_button: widgets.Button) -> None:
+        _seccion(bank_error, "recargar los movimientos bancarios", _reload_bank_list)
+
+    def _on_refresh_wallet_list(_button: widgets.Button) -> None:
+        _seccion(wallet_error, "recargar las transferencias de la cartera", _reload_wallet_list)
+
     btn_calc.on_click(_on_calc)
     btn_bank.on_click(_on_bank)
     btn_wallet.on_click(_on_wallet)
@@ -1005,6 +1049,11 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     btn_bank_clear.on_click(_on_bank_clear)
     btn_wallet_filter.on_click(_on_wallet_filter)
     btn_wallet_clear.on_click(_on_wallet_clear)
+    btn_refresh_legs.on_click(_on_refresh_legs)
+    btn_refresh_candidates.on_click(_on_refresh_candidates)
+    btn_refresh_candidates_cash.on_click(_on_refresh_candidates)
+    btn_refresh_bank.on_click(_on_refresh_bank_list)
+    btn_refresh_wallet.on_click(_on_refresh_wallet_list)
     for dropdown in (from_dd, to_dd, in_dd, out_dd):
         dropdown.observe(_on_pick, names="value")
     wallet_dd.observe(_on_wallet_pick, names="value")
@@ -1021,6 +1070,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             legs_error,
             calc_view,
             calc_notice,
+            btn_refresh_legs,
         ]
     )
     calculator_box.add_class("cm-card")
@@ -1031,11 +1081,19 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             widgets.HBox([cash_date, cash_direction]),
             widgets.HBox([cash_amount, cash_description, btn_cash]),
             cash_view,
+            btn_refresh_candidates_cash,
         ]
     )
     cash_box.add_class("cm-card")
     link_box = widgets.VBox(
-        [candidates_error, in_dd, out_dd, widgets.HBox([link_notes, btn_link]), link_view]
+        [
+            candidates_error,
+            in_dd,
+            out_dd,
+            widgets.HBox([link_notes, btn_link]),
+            link_view,
+            btn_refresh_candidates,
+        ]
     )
     link_box.add_class("cm-card")
     bank_box = widgets.VBox(
@@ -1046,6 +1104,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             bank_list_view,
             bank_pagination,
             bank_page_view,
+            btn_refresh_bank,
         ]
     )
     bank_box.add_class("cm-card")
@@ -1057,6 +1116,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             wallet_list_view,
             wallet_pagination,
             wallet_page_view,
+            btn_refresh_wallet,
         ]
     )
     wallet_box.add_class("cm-card")
@@ -1072,10 +1132,10 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             calculator_box,
             widgets.HTML(value="<h4>Refrescos</h4>"),
             refresh_box,
-            widgets.HTML(value="<h4>Alta manual de un movimiento en efectivo</h4>"),
-            cash_box,
             widgets.HTML(value="<h4>Emparejamiento</h4>"),
             link_box,
+            widgets.HTML(value="<h4>Alta manual de un movimiento en efectivo</h4>"),
+            cash_box,
             widgets.HTML(value="<h4>Envío por transferencia bancaria</h4>"),
             bank_box,
             widgets.HTML(value="<h4>Envío desde wallet</h4>"),

@@ -1,4 +1,5 @@
-"""Pantalla ``transfers_hub`` (UI): renombre, aviso único, limpieza, filas, fuentes y listados.
+"""Pantalla ``transfers_hub`` (UI): renombre, aviso único, limpieza, filas, fuentes, listados y
+botones de refresco al pie de sección.
 
 Sigue el estilo de ``tests/test_accounts_hub_ui.py``: sin navegador, servicios dobles o parcheados
 en la clase, y ninguna prueba sale a la red. Los refrescos se comprueban con dobles que registran
@@ -211,6 +212,30 @@ def _boton_en(box: widgets.Widget, descripcion: str) -> widgets.Button:
         if isinstance(widget, widgets.Button) and widget.description == descripcion:
             return widget
     raise AssertionError(f"No se encontró botón {descripcion!r} en la sección")
+
+
+# Descripción del botón de refresco que cierra cada sección con uno nuevo (RF-09).
+_PIES_SECCION = {
+    "Calculadora": "Refrescar patas",
+    "Emparejamiento": "Refrescar candidatos",
+    "Alta manual de un movimiento en efectivo": "Refrescar candidatos",
+    "Envío por transferencia bancaria": "Refrescar listado",
+    "Envío desde wallet": "Refrescar listado",
+}
+
+
+def _pie_seccion(viewer: widgets.Widget, titulo: str) -> widgets.Button:
+    """Último hijo de la caja de la sección: su botón de refresco."""
+    box = _seccion_box(viewer, titulo)
+    pie = box.children[-1]
+    assert isinstance(pie, widgets.Button), f"el pie de {titulo!r} no es un botón"
+    assert pie.description == _PIES_SECCION[titulo]
+    return pie
+
+
+def _aviso_de(box: widgets.Widget, texto: str) -> widgets.HTML:
+    """Hijo directo de la caja que muestra el aviso pedido, si lo hay."""
+    return next(w for w in box.children if isinstance(w, widgets.HTML) and texto in (w.value or ""))
 
 
 def _campo_en(box: widgets.Widget, descripcion: str) -> widgets.Text:
@@ -770,7 +795,9 @@ def test_seccion_banco_explica_y_lista_con_filtro_y_paginacion(
     _boton_en(box, "Limpiar").click()
     assert len(_filas_tabla(listado.value)) == 10 and "Página 1 de 2 · 15 filas" in pagina.value
 
-    permitidos = {"Aplicar filtros", "Limpiar", "«", "»"} | {str(n) for n in range(1, 10)}
+    permitidos = {"Aplicar filtros", "Limpiar", "«", "»", "Refrescar listado"} | {
+        str(n) for n in range(1, 10)
+    }
     botones = {b.description for b in _recorrer(box) if isinstance(b, widgets.Button)}
     assert botones <= permitidos, "ningún widget de la sección inicia una transferencia"
 
@@ -843,7 +870,9 @@ def test_seccion_wallet_explica_y_lista_con_filtro_y_paginacion(
     assert orden == "time" and descendente is True
     assert len(_filas_tabla(listado.value)) == 3
 
-    permitidos = {"Aplicar filtros", "Limpiar", "«", "»"} | {str(n) for n in range(1, 10)}
+    permitidos = {"Aplicar filtros", "Limpiar", "«", "»", "Refrescar listado"} | {
+        str(n) for n in range(1, 10)
+    }
     botones = {b.description for b in _recorrer(box) if isinstance(b, widgets.Button)}
     assert botones <= permitidos, "ningún widget de la sección firma ni envía"
 
@@ -952,8 +981,291 @@ def test_refresco_reaplica_filtro_y_vuelve_a_primera_pagina(
     assert "Página 1 de 2 · 12 filas" in w_pagina.value
 
 
+def test_orden_de_las_secciones(settings: Settings, session: Session) -> None:
+    """Escenario 1 y RF-08: los seis títulos `<h4>` en el orden pedido, cada uno antes de su caja.
+    Tras el intercambio, «Emparejamiento» queda antes que «Alta manual de un movimiento en
+    efectivo» y cada sección con botón nuevo lo conserva al pie.
+    """
+    viewer = build_transfers_hub(settings)
+    hijos = list(viewer.children)
+    titulos = [
+        (i, re.search(r"<h4>(.*?)</h4>", w.value).group(1))
+        for i, w in enumerate(hijos)
+        if isinstance(w, widgets.HTML) and "<h4>" in (w.value or "")
+    ]
+    assert [titulo for _, titulo in titulos] == [
+        "Calculadora",
+        "Refrescos",
+        "Emparejamiento",
+        "Alta manual de un movimiento en efectivo",
+        "Envío por transferencia bancaria",
+        "Envío desde wallet",
+    ]
+    for i, titulo in titulos:
+        caja = hijos[i + 1]
+        assert isinstance(caja, widgets.VBox), f"{titulo!r} va seguida de su caja de sección"
+        assert "cm-card" in caja._dom_classes
+        if titulo in _PIES_SECCION:
+            pie = caja.children[-1]
+            assert isinstance(pie, widgets.Button)
+            assert pie.description == _PIES_SECCION[titulo]
+
+
+def test_boton_pie_calculadora_recarga_las_patas(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 2 y CB-01: el pie de «Calculadora» actualiza las dos patas; si falla, avisa
+    en `legs_error` y conserva las opciones previas."""
+    primera = cartera(session)
+    cadena(
+        session, primera, code="ETH_TEST", dia=DIA, importe="1", direccion="incoming", simbolo="ETH"
+    )
+    session.commit()
+
+    viewer = build_transfers_hub(settings)
+    caja = _seccion_box(viewer, "Calculadora")
+    from_dd = _desplegable(viewer, "Ingreso")
+    to_dd = _desplegable(viewer, "Envío")
+
+    # Un movimiento nuevo en la base con la pantalla abierta: el pie lo trae sin reiniciar.
+    segunda = cartera(session)
+    cadena(
+        session,
+        segunda,
+        code="USDT_TEST",
+        dia=DIA,
+        importe="2",
+        direccion="incoming",
+        simbolo="USDT",
+    )
+    session.commit()
+    _pie_seccion(viewer, "Calculadora").click()
+    assert _pata_wallet(list(from_dd.options), segunda.alias), "las opciones quedan al día"
+    assert _pata_wallet(list(to_dd.options), segunda.alias)
+
+    # CB-01: la recarga fallida deja el aviso saneado y no toca lo cargado.
+    def falla_pata(self: AccountOverviewService, *_a: object, **_k: object) -> None:
+        raise DomainError("patas sin cargar", code="PRUEBA")
+
+    monkeypatch.setattr(AccountOverviewService, "summary", falla_pata)
+    antes_from, antes_to = list(from_dd.options), list(to_dd.options)
+    _boton_en(caja, "Refrescar patas").click()
+    aviso = _aviso_de(caja, "Error al cargar las patas del cambio")
+    assert "patas sin cargar" in aviso.value, "el aviso sale por `legs_error`"
+    assert list(from_dd.options) == antes_from and list(to_dd.options) == antes_to
+
+
+def test_boton_pie_emparejamiento_recarga_candidatos(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 3 y CB-01: el pie de «Emparejamiento» trae los candidatos nuevos; si falla,
+    avisa en `candidates_error` y conserva las opciones previas."""
+    viewer = build_transfers_hub(settings)
+    caja = _seccion_box(viewer, "Emparejamiento")
+    in_dd = _desplegable(viewer, "Entrada")
+    out_dd = _desplegable(viewer, "Salida")
+    assert list(in_dd.options) == ["sin candidatos"]
+
+    # Candidatos creados tras el arranque de la pantalla.
+    mov_banco = banco(session, dia=DIA, importe="120.00", direccion="incoming")
+    mov_efectivo = efectivo(session, dia=DIA, importe="90.00", direccion="outgoing")
+    session.commit()
+    _pie_seccion(viewer, "Emparejamiento").click()
+    assert any(o.startswith(f"banco:{mov_banco.id}") for o in in_dd.options)
+    assert any(o.startswith(f"efectivo:{mov_efectivo.id}") for o in out_dd.options)
+
+    # CB-01: la recarga fallida deja el aviso saneado y no toca lo cargado.
+    def falla_candidato(self: TransferLinkService, *_a: object, **_k: object) -> None:
+        raise DomainError("candidatos sin cargar", code="PRUEBA")
+
+    monkeypatch.setattr(TransferLinkService, "list_candidate_details", falla_candidato)
+    antes_in, antes_out = list(in_dd.options), list(out_dd.options)
+    _boton_en(caja, "Refrescar candidatos").click()
+    aviso = _aviso_de(caja, "Error al cargar los candidatos")
+    assert "candidatos sin cargar" in aviso.value, "el aviso sale por `candidates_error`"
+    assert list(in_dd.options) == antes_in and list(out_dd.options) == antes_out
+
+
+def test_boton_pie_alta_manual_muestra_el_movimiento_de_efectivo(
+    settings: Settings, session: Session
+) -> None:
+    """Escenario 4: un movimiento de efectivo registrado con la pantalla ya abierta queda
+    seleccionable en Emparejamiento tras el refresco del pie de «Alta manual»."""
+    viewer = build_transfers_hub(settings)
+    assert list(_desplegable(viewer, "Entrada").options) == ["sin candidatos"]
+
+    movimiento = efectivo(session, dia=DIA, importe="40.00", direccion="incoming")
+    session.commit()
+    _pie_seccion(viewer, "Alta manual de un movimiento en efectivo").click()
+
+    entrada = list(_desplegable(viewer, "Entrada").options)
+    assert any(o.startswith(f"efectivo:{movimiento.id}") for o in entrada), (
+        "el efectivo nuevo es seleccionable en su lado de Emparejamiento"
+    )
+
+
+def test_boton_pie_banco_reaplica_filtro_y_vuelve_a_primera_pagina(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 5 y CB-01: el pie de «Envío por transferencia bancaria» recarga `list_transactions`
+    con el filtro guardado y vuelve a la página 1; si falla, avisa y conserva el listado."""
+    grabadas = _grabar_listados(monkeypatch)
+    for i in range(1, 16):
+        banco(session, dia=date(2026, 5, i), importe=f"{i}.00", direccion="incoming")
+    session.commit()
+
+    viewer = build_transfers_hub(settings)
+    caja = _seccion_box(viewer, "Envío por transferencia bancaria")
+    _, _, pagina, listado = _pie_listado(caja)
+
+    _campo_en(caja, "Desde").value = "2026-05-04"
+    _boton_en(caja, "Aplicar filtros").click()
+    _boton_en(caja, "»").click()
+    assert "Página 2 de 2" in pagina.value
+
+    llamadas = len(grabadas["banco"])
+    antes = grabadas["banco"][-1][0]
+    _pie_seccion(viewer, "Envío por transferencia bancaria").click()
+    assert len(grabadas["banco"]) == llamadas + 1, "una sola recarga por pulsación"
+    filtro, orden, descendente = grabadas["banco"][-1]
+    assert filtro == antes, "reaplica el filtro guardado"
+    assert filtro.date_from == date(2026, 5, 4)
+    assert orden == "date" and descendente is True
+    assert "Página 1 de 2" in pagina.value, "vuelve a la primera página"
+
+    # CB-01: un fallo deja el aviso saneado y conserva las filas cargadas.
+    def falla_listado(self: BankSyncService, *_a: object, **_k: object) -> None:
+        raise ExternalError("el servicio bancario no responde")
+
+    monkeypatch.setattr(BankSyncService, "list_transactions", falla_listado)
+    antes_filas = listado.value
+    _boton_en(caja, "Refrescar listado").click()
+    aviso = _aviso_de(caja, "Error al recargar los movimientos bancarios")
+    assert "el servicio bancario no responde" in aviso.value
+    assert listado.value == antes_filas
+
+
+def test_boton_pie_wallet_reaplica_filtro_y_vuelve_a_primera_pagina(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenarios 6, CB-01 y CB-02: el pie de «Envío desde wallet» recarga `wallet_transactions`
+    de la cartera elegida con el filtro guardado y vuelve a la página 1; sin cartera deja el
+    listado vacío y sin error; un fallo conserva lo cargado."""
+    grabadas = _grabar_listados(monkeypatch)
+
+    # CB-02 con la base aún sin carteras: el pie deja el listado vacío y no muestra error.
+    viewer_vacio = build_transfers_hub(settings)
+    caja_vacia = _seccion_box(viewer_vacio, "Envío desde wallet")
+    _, _, _, listado_vacio = _pie_listado(caja_vacia)
+    _boton_en(caja_vacia, "Refrescar listado").click()
+    assert "cm-empty" in listado_vacio.value
+    assert not any(
+        "Error al" in (w.value or "") for w in caja_vacia.children if isinstance(w, widgets.HTML)
+    ), "sin cartera no hay error"
+
+    wallet = cartera(session)
+    for i in range(1, 13):
+        cadena(
+            session,
+            wallet,
+            code="ETH_TEST",
+            dia=date(2026, 5, i),
+            importe="1",
+            direccion="incoming",
+            simbolo="ETH",
+        )
+    session.commit()
+
+    viewer = build_transfers_hub(settings)
+    caja = _seccion_box(viewer, "Envío desde wallet")
+    _, _, pagina, listado = _pie_listado(caja)
+    _desplegable(viewer, "Cartera").value = wallet.id
+
+    _campo_en(caja, "Activo").value = "ETH_TEST"
+    _boton_en(caja, "Aplicar filtros").click()
+    _boton_en(caja, "»").click()
+    assert "Página 2 de 2" in pagina.value
+
+    llamadas = len(grabadas["wallet"])
+    filtro_guardado = grabadas["wallet"][-1][1]
+    _pie_seccion(viewer, "Envío desde wallet").click()
+    assert len(grabadas["wallet"]) == llamadas + 1, "una sola recarga por pulsación"
+    identificador, filtro, orden, descendente = grabadas["wallet"][-1]
+    assert identificador == wallet.id, "recarga la cartera elegida"
+    assert filtro == filtro_guardado, "reaplica el filtro guardado"
+    assert filtro.asset == "ETH_TEST"
+    assert orden == "time" and descendente is True
+    assert "Página 1 de" in pagina.value, "vuelve a la primera página"
+
+    # CB-01: un fallo deja el aviso saneado y conserva las filas cargadas.
+    def falla_listado(self: WalletService, *_a: object, **_k: object) -> None:
+        raise ExternalError("el RPC no responde")
+
+    monkeypatch.setattr(WalletService, "wallet_transactions", falla_listado)
+    antes_filas = listado.value
+    _boton_en(caja, "Refrescar listado").click()
+    aviso = _aviso_de(caja, "Error al recargar las transferencias de la cartera")
+    assert "el RPC no responde" in aviso.value
+    assert listado.value == antes_filas
+
+
+def test_boton_pie_no_lanza_sincronizacion(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 7 y RF-07: los cinco pies de sección no sincronizan; el trío de «Refrescos»
+    conserva su comportamiento."""
+    wallet = cartera(session)
+    cadena(
+        session, wallet, code="ETH_TEST", dia=DIA, importe="1", direccion="incoming", simbolo="ETH"
+    )
+    banco(session, dia=DIA, importe="120.00", direccion="incoming")
+    efectivo(session, dia=DIA, importe="90.00", direccion="outgoing")
+    session.commit()
+    llamadas = _registrar_servicios(monkeypatch)
+
+    viewer = build_transfers_hub(settings)
+    for titulo in _PIES_SECCION:
+        _pie_seccion(viewer, titulo).click()
+        assert llamadas == [], f"el pie de {titulo!r} no debe sincronizar"
+
+    # El trío de «Refrescos» sigue sincronizando igual.
+    _boton(viewer, "Refrescar banco").click()
+    assert llamadas == [("banco",)]
+    llamadas.clear()
+    _desplegable(viewer, "Ingreso").value = _pata_wallet(_opciones_wallet(viewer), wallet.alias)
+    _desplegable(viewer, "Envío").value = "Efectivo EUR"
+    _boton(viewer, "Refrescar wallet").click()
+    assert llamadas == [("wallet", wallet.id, CHAIN)]
+    llamadas.clear()
+    _boton(viewer, "Refrescar todo").click()
+    assert llamadas == [("banco",), ("wallet", wallet.id, CHAIN)]
+
+
+def test_boton_pie_estilo_y_ubicacion_por_seccion(settings: Settings, session: Session) -> None:
+    """Escenario 8, RF-09 y RF-02: los botones nuevos cierran su caja con estilo neutro y el
+    layout fijado; «Refrescos» no gana un cuarto botón."""
+    viewer = build_transfers_hub(settings)
+    neutro = button_style("neutral")
+    for titulo, descripcion in _PIES_SECCION.items():
+        caja = _seccion_box(viewer, titulo)
+        pie = caja.children[-1]
+        assert isinstance(pie, widgets.Button), f"el último hijo de {titulo!r} es el botón"
+        assert pie.description == descripcion
+        assert pie.style.button_color == neutro.button_color
+        assert pie.layout.width == "auto" and pie.layout.flex == "0 0 auto"
+
+    refrescos = {
+        b.description
+        for b in _recorrer(_seccion_box(viewer, "Refrescos"))
+        if isinstance(b, widgets.Button)
+    }
+    assert refrescos == {"Refrescar banco", "Refrescar wallet", "Refrescar todo"}, (
+        "«Refrescos» mantiene sus tres botones sin cuarto refresco"
+    )
+
+
 def test_cuaderno_markdown_inicial_y_salida_conservada() -> None:
-    """Escenario 9 y RF-08: markdown inicial, celda final vacía y salida de arranque intacta."""
+    """RNF-01: markdown inicial, celda final vacía y salida de arranque intacta."""
     orden = orden_de_celdas("transfers_hub")
     assert orden[0] == "markdown", "la primera celda del cuaderno es markdown"
     assert orden[1] == "code", "la celda de arranque sigue al markdown"
