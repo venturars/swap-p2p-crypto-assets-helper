@@ -1,5 +1,5 @@
 """Pantalla ``transfers_hub`` (UI): renombre, aviso único, limpieza, filas, fuentes, listados y
-pie «Refrescar listado» solo en las dos secciones de envío.
+pie «Sincronizar listado» solo en las dos secciones de envío.
 
 Sigue el estilo de ``tests/test_accounts_hub_ui.py``: sin navegador, servicios dobles o parcheados
 en la clase, y ninguna prueba sale a la red. Los refrescos se comprueban con dobles que registran
@@ -126,7 +126,7 @@ def _registrar_servicios(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...
     def sync_now(self: BankSyncService) -> None:
         llamadas.append(("banco",))
 
-    def sync_wallet(self: WalletService, wallet_id: int, chain_id: int) -> None:
+    def sync_wallet(self: WalletService, wallet_id: int, chain_id: int | None = None) -> None:
         llamadas.append(("wallet", wallet_id, chain_id))
 
     monkeypatch.setattr(BankSyncService, "sync_now", sync_now)
@@ -216,13 +216,13 @@ def _boton_en(box: widgets.Widget, descripcion: str) -> widgets.Button:
 
 # Descripción del botón de pie que cierra las dos secciones de envío con listado (RF-02).
 _PIES_SECCION = {
-    "Envío por transferencia bancaria": "Refrescar listado",
-    "Envío desde wallet": "Refrescar listado",
+    "Envío por transferencia bancaria": "Sincronizar listado",
+    "Envío desde wallet": "Sincronizar listado",
 }
 
 
 def _pie_seccion(viewer: widgets.Widget, titulo: str) -> widgets.Button:
-    """Último hijo de la caja de la sección: su botón «Refrescar listado»."""
+    """Último hijo de la caja de la sección: su botón «Sincronizar listado»."""
     box = _seccion_box(viewer, titulo)
     pie = box.children[-1]
     assert isinstance(pie, widgets.Button), f"el pie de {titulo!r} no es un botón"
@@ -351,18 +351,18 @@ def test_refrescos_llaman_a_los_servicios(
     _desplegable(viewer, "Ingreso").value = opciones[0]
     _desplegable(viewer, "Envío").value = "Efectivo EUR"
 
-    _boton(viewer, "Refrescar banco").click()
+    _boton(viewer, "Sincronizar banco").click()
     assert llamadas == [("banco",)]
 
     llamadas.clear()
-    _boton(viewer, "Refrescar wallet").click()
+    _boton(viewer, "Sincronizar wallet").click()
     assert llamadas == [("wallet", primera.id, CHAIN)]
 
 
 def test_refrescar_todo_solo_banco_y_wallets_de_las_patas(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 7 y RF-08: «Refrescar todo» invoca exactamente el banco y las dos patas."""
+    """Escenario 7 y RF-08: «Sincronizar todo» invoca exactamente el banco y las dos patas."""
     wallets = [cartera(session) for _ in range(3)]
     for wallet in wallets:
         cadena(
@@ -383,7 +383,7 @@ def test_refrescar_todo_solo_banco_y_wallets_de_las_patas(
     _desplegable(viewer, "Ingreso").value = _pata_wallet(opciones, wallets[0].alias)
     _desplegable(viewer, "Envío").value = _pata_wallet(opciones, wallets[1].alias)
 
-    _boton(viewer, "Refrescar todo").click()
+    _boton(viewer, "Sincronizar todo").click()
     assert llamadas == [
         ("banco",),
         ("wallet", wallets[0].id, CHAIN),
@@ -394,7 +394,7 @@ def test_refrescar_todo_solo_banco_y_wallets_de_las_patas(
     llamadas.clear()
     _desplegable(viewer, "Ingreso").value = "Banco EUR"
     _desplegable(viewer, "Envío").value = "Efectivo EUR"
-    _boton(viewer, "Refrescar todo").click()
+    _boton(viewer, "Sincronizar todo").click()
     assert llamadas == [("banco",)]
 
 
@@ -523,7 +523,7 @@ def test_cambio_de_selector_limpia_los_resultados(
         w for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "97.500000" in w.value
     )
 
-    _boton(viewer, "Refrescar banco").click()
+    _boton(viewer, "Sincronizar banco").click()
     refresh_view = next(
         w
         for w in _recorrer(viewer)
@@ -539,7 +539,7 @@ def test_cambio_de_selector_limpia_los_resultados(
 
     monkeypatch.setattr(AccountOverviewService, "summary", falla_pata)
     monkeypatch.setattr(TransferLinkService, "list_candidate_details", falla_candidato)
-    _boton(viewer, "Refrescar banco").click()
+    _boton(viewer, "Sincronizar banco").click()
     legs_error = next(
         w
         for w in _recorrer(viewer)
@@ -603,7 +603,7 @@ def test_recarga_propia_conserva_el_aviso_de_la_accion(
     assert "registrado como entrada" in _html(viewer)
     assert "registrado" in link_view.value, "la recarga del alta no borra el enlace confirmado"
 
-    _boton(viewer, "Refrescar banco").click()
+    _boton(viewer, "Sincronizar banco").click()
     assert "Banco sincronizado" in _html(viewer), "el refresco sobrevive a su propia recarga"
 
 
@@ -792,7 +792,7 @@ def test_seccion_banco_explica_y_lista_con_filtro_y_paginacion(
     _boton_en(box, "Limpiar").click()
     assert len(_filas_tabla(listado.value)) == 10 and "Página 1 de 2 · 15 filas" in pagina.value
 
-    permitidos = {"Aplicar filtros", "Limpiar", "«", "»", "Refrescar listado"} | {
+    permitidos = {"Aplicar filtros", "Limpiar", "«", "»", "Sincronizar listado"} | {
         str(n) for n in range(1, 10)
     }
     botones = {b.description for b in _recorrer(box) if isinstance(b, widgets.Button)}
@@ -867,7 +867,7 @@ def test_seccion_wallet_explica_y_lista_con_filtro_y_paginacion(
     assert orden == "time" and descendente is True
     assert len(_filas_tabla(listado.value)) == 3
 
-    permitidos = {"Aplicar filtros", "Limpiar", "«", "»", "Refrescar listado"} | {
+    permitidos = {"Aplicar filtros", "Limpiar", "«", "»", "Sincronizar listado"} | {
         str(n) for n in range(1, 10)
     }
     botones = {b.description for b in _recorrer(box) if isinstance(b, widgets.Button)}
@@ -916,7 +916,7 @@ def test_listados_vacios_y_errores_de_filtro_saneados(
             simbolo="ETH",
         )
     session.commit()
-    _boton(viewer, "Refrescar banco").click()  # recarga las carteras propias y su listado
+    _boton(viewer, "Sincronizar banco").click()  # recarga las carteras propias y su listado
     desplegable = _desplegable(viewer, "Cartera")
     assert desplegable.value == wallet.id, "la cartera nueva quedó seleccionada"
     assert len(_filas_tabla(w_listado.value)) == 3
@@ -969,7 +969,7 @@ def test_refresco_reaplica_filtro_y_vuelve_a_primera_pagina(
     _boton_en(wallet_box, "2").click()
     assert "Página 2 de 2" in w_pagina.value
 
-    _boton(viewer, "Refrescar banco").click()
+    _boton(viewer, "Sincronizar banco").click()
     filtro_banco = grabadas["banco"][-1]
     assert filtro_banco[0].date_from == date(2026, 5, 4)
     filtro_wallet = grabadas["wallet"][-1]
@@ -992,7 +992,7 @@ def test_orden_de_las_secciones(settings: Settings, session: Session) -> None:
     ]
     assert [titulo for _, titulo in titulos] == [
         "Calculadora",
-        "Refrescos",
+        "Sincronización",
         "Emparejamiento",
         "Alta manual de un movimiento en efectivo",
         "Envío por transferencia bancaria",
@@ -1011,12 +1011,12 @@ def test_orden_de_las_secciones(settings: Settings, session: Session) -> None:
 
 
 def test_sin_botones_de_pie_retirados(settings: Settings, session: Session) -> None:
-    """Escenario 1 y RF-01: no queda ningún botón «Refrescar patas» ni «Refrescar candidatos» en
+    """Escenario 1 y RF-01: no queda ningún botón «Sincronizar patas» ni «Sincronizar candidatos» en
     el árbol, y las cajas de Calculadora, Emparejamiento y Alta manual cierran por su aviso HTML."""
     viewer = build_transfers_hub(settings)
     botones = {w.description for w in _recorrer(viewer) if isinstance(w, widgets.Button)}
-    assert "Refrescar patas" not in botones
-    assert "Refrescar candidatos" not in botones
+    assert "Sincronizar patas" not in botones
+    assert "Sincronizar candidatos" not in botones
     for titulo in ("Calculadora", "Emparejamiento", "Alta manual de un movimiento en efectivo"):
         caja = _seccion_box(viewer, titulo)
         assert isinstance(caja.children[-1], widgets.HTML), (
@@ -1027,8 +1027,15 @@ def test_sin_botones_de_pie_retirados(settings: Settings, session: Session) -> N
 def test_boton_pie_banco_reaplica_filtro_y_vuelve_a_primera_pagina(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 2: el pie de «Envío por transferencia bancaria» recarga `list_transactions`
+    """El pie de «Envío por transferencia bancaria» sincroniza AIS, recarga `list_transactions`
     con el filtro guardado y vuelve a la página 1; si falla, avisa y conserva el listado."""
+    sincronizaciones: list[int] = []
+
+    def sincronizar(self: BankSyncService) -> dict[str, Any]:
+        sincronizaciones.append(1)
+        return {"sync": {"inserted": 1, "duplicates": 0}}
+
+    monkeypatch.setattr(BankSyncService, "sync_now", sincronizar)
     grabadas = _grabar_listados(monkeypatch)
     for i in range(1, 16):
         banco(session, dia=date(2026, 5, i), importe=f"{i}.00", direccion="incoming")
@@ -1046,7 +1053,9 @@ def test_boton_pie_banco_reaplica_filtro_y_vuelve_a_primera_pagina(
     llamadas = len(grabadas["banco"])
     antes = grabadas["banco"][-1][0]
     _pie_seccion(viewer, "Envío por transferencia bancaria").click()
+    assert sincronizaciones == [1], "sincroniza AIS como «Sincronizar» del explorador bancario"
     assert len(grabadas["banco"]) == llamadas + 1, "una sola recarga por pulsación"
+    assert "Sincronización AIS" in _aviso_de(caja, "Sincronización AIS").value
     filtro, orden, descendente = grabadas["banco"][-1]
     assert filtro == antes, "reaplica el filtro guardado"
     assert filtro.date_from == date(2026, 5, 4)
@@ -1059,7 +1068,7 @@ def test_boton_pie_banco_reaplica_filtro_y_vuelve_a_primera_pagina(
 
     monkeypatch.setattr(BankSyncService, "list_transactions", falla_listado)
     antes_filas = listado.value
-    _boton_en(caja, "Refrescar listado").click()
+    _boton_en(caja, "Sincronizar listado").click()
     aviso = _aviso_de(caja, "Error al recargar los movimientos bancarios")
     assert "el servicio bancario no responde" in aviso.value
     assert listado.value == antes_filas
@@ -1068,16 +1077,23 @@ def test_boton_pie_banco_reaplica_filtro_y_vuelve_a_primera_pagina(
 def test_boton_pie_wallet_reaplica_filtro_y_vuelve_a_primera_pagina(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 2: el pie de «Envío desde wallet» recarga `wallet_transactions`
-    de la cartera elegida con el filtro guardado y vuelve a la página 1; sin cartera deja el
-    listado vacío y sin error; un fallo conserva lo cargado."""
+    """El pie de «Envío desde wallet» sincroniza la cartera elegida, recarga `wallet_transactions`
+    con el filtro guardado y vuelve a la página 1; sin cartera deja el listado vacío y sin error;
+    un fallo conserva lo cargado."""
+    sincronizaciones: list[int | None] = []
+
+    def sincronizar(self: WalletService, wallet_id: int, chain_id: int | None = None) -> None:
+        sincronizaciones.append(wallet_id)
+
+    monkeypatch.setattr(WalletService, "sync_wallet", sincronizar)
     grabadas = _grabar_listados(monkeypatch)
 
     # CB-02 con la base aún sin carteras: el pie deja el listado vacío y no muestra error.
     viewer_vacio = build_transfers_hub(settings)
     caja_vacia = _seccion_box(viewer_vacio, "Envío desde wallet")
     _, _, _, listado_vacio = _pie_listado(caja_vacia)
-    _boton_en(caja_vacia, "Refrescar listado").click()
+    _boton_en(caja_vacia, "Sincronizar listado").click()
+    assert sincronizaciones == []
     assert "cm-empty" in listado_vacio.value
     assert not any(
         "Error al" in (w.value or "") for w in caja_vacia.children if isinstance(w, widgets.HTML)
@@ -1109,6 +1125,8 @@ def test_boton_pie_wallet_reaplica_filtro_y_vuelve_a_primera_pagina(
     llamadas = len(grabadas["wallet"])
     filtro_guardado = grabadas["wallet"][-1][1]
     _pie_seccion(viewer, "Envío desde wallet").click()
+    assert sincronizaciones == [wallet.id], "sincroniza la cartera elegida antes de recargar"
+    assert "Cartera sincronizada" in _aviso_de(caja, "Cartera sincronizada").value
     assert len(grabadas["wallet"]) == llamadas + 1, "una sola recarga por pulsación"
     identificador, filtro, orden, descendente = grabadas["wallet"][-1]
     assert identificador == wallet.id, "recarga la cartera elegida"
@@ -1123,17 +1141,17 @@ def test_boton_pie_wallet_reaplica_filtro_y_vuelve_a_primera_pagina(
 
     monkeypatch.setattr(WalletService, "wallet_transactions", falla_listado)
     antes_filas = listado.value
-    _boton_en(caja, "Refrescar listado").click()
+    _boton_en(caja, "Sincronizar listado").click()
     aviso = _aviso_de(caja, "Error al recargar las transferencias de la cartera")
     assert "el RPC no responde" in aviso.value
     assert listado.value == antes_filas
 
 
-def test_boton_pie_no_lanza_sincronizacion(
+def test_boton_pie_sincroniza_antes_de_recargar(
     settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Escenario 2 y RF-02: los dos pies «Refrescar listado» recargan sin sincronizar; el trío de
-    «Refrescos» conserva su comportamiento."""
+    """Los dos pies «Sincronizar listado» sincronizan como «Sincronizar» del explorador bancario;
+    el trío de «Sincronización» conserva su comportamiento sobre las patas."""
     wallet = cartera(session)
     cadena(
         session, wallet, code="ETH_TEST", dia=DIA, importe="1", direccion="incoming", simbolo="ETH"
@@ -1144,26 +1162,29 @@ def test_boton_pie_no_lanza_sincronizacion(
     llamadas = _registrar_servicios(monkeypatch)
 
     viewer = build_transfers_hub(settings)
-    for titulo in _PIES_SECCION:
-        _pie_seccion(viewer, titulo).click()
-        assert llamadas == [], f"el pie de {titulo!r} no debe sincronizar"
+    _pie_seccion(viewer, "Envío por transferencia bancaria").click()
+    assert llamadas == [("banco",)]
+    llamadas.clear()
+    _pie_seccion(viewer, "Envío desde wallet").click()
+    assert llamadas == [("wallet", wallet.id, None)]
+    llamadas.clear()
 
-    # El trío de «Refrescos» sigue sincronizando igual.
-    _boton(viewer, "Refrescar banco").click()
+    # El trío de «Sincronización» sigue sincronizando las patas igual.
+    _boton(viewer, "Sincronizar banco").click()
     assert llamadas == [("banco",)]
     llamadas.clear()
     _desplegable(viewer, "Ingreso").value = _pata_wallet(_opciones_wallet(viewer), wallet.alias)
     _desplegable(viewer, "Envío").value = "Efectivo EUR"
-    _boton(viewer, "Refrescar wallet").click()
+    _boton(viewer, "Sincronizar wallet").click()
     assert llamadas == [("wallet", wallet.id, CHAIN)]
     llamadas.clear()
-    _boton(viewer, "Refrescar todo").click()
+    _boton(viewer, "Sincronizar todo").click()
     assert llamadas == [("banco",), ("wallet", wallet.id, CHAIN)]
 
 
 def test_boton_pie_estilo_y_ubicacion_por_seccion(settings: Settings, session: Session) -> None:
     """Escenario 3 y RF-03: los dos pies de listado cierran su caja con estilo neutro y el layout
-    fijado; «Refrescos» no gana un cuarto botón."""
+    fijado; «Sincronización» no gana un cuarto botón."""
     viewer = build_transfers_hub(settings)
     neutro = button_style("neutral")
     for titulo, descripcion in _PIES_SECCION.items():
@@ -1176,11 +1197,11 @@ def test_boton_pie_estilo_y_ubicacion_por_seccion(settings: Settings, session: S
 
     refrescos = {
         b.description
-        for b in _recorrer(_seccion_box(viewer, "Refrescos"))
+        for b in _recorrer(_seccion_box(viewer, "Sincronización"))
         if isinstance(b, widgets.Button)
     }
-    assert refrescos == {"Refrescar banco", "Refrescar wallet", "Refrescar todo"}, (
-        "«Refrescos» mantiene sus tres botones sin cuarto refresco"
+    assert refrescos == {"Sincronizar banco", "Sincronizar wallet", "Sincronizar todo"}, (
+        "«Sincronización» mantiene sus tres botones sin cuarto refresco"
     )
 
 

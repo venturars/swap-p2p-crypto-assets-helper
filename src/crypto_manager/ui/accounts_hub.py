@@ -4,7 +4,7 @@ Solo presenta lo que devuelven los servicios ``AccountOverviewService``, ``Trans
 y ``aggregate_profit``. No importa ``models``, ``banking``, ``blockchain`` ni ``web3``. Los
 importes, tipos y precios son ``Decimal`` de extremo a extremo; ninguno pasa por ``float``.
 Los errores se muestran saneados con ``error_message``. El resultado es caja operativa, no el
-cálculo fiscal FIFO de la Fase 5.
+cálculo fiscal FIFO (pendiente).
 """
 
 from __future__ import annotations

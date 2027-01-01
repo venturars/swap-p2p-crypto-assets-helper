@@ -2,7 +2,7 @@
 
 Raíz de composición del cuaderno `transfers_hub.ipynb`. Presenta lo devuelto por los servicios:
 `AccountOverviewService` y `WalletService` para las patas, `quote_change` para el cálculo,
-`BankSyncService`/`WalletService` para los refrescos, `CashService` para el alta manual y
+`BankSyncService`/`WalletService` para la sincronización, `CashService` para el alta manual y
 `TransferLinkService` para los candidatos y el enlace. Las secciones «Envío por transferencia
 bancaria» y «Envío desde wallet» son explicativas: muestran cómo se hace una transferencia desde
 el banco o desde la wallet propia y listan los movimientos ya registrados con filtro y paginación,
@@ -417,15 +417,15 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     calc_view = widgets.HTML(value="")
     calc_notice = widgets.HTML(value=status_banner(_AVISO_ORIENTATIVO, "warning"))
 
-    # -- Refrescos -----------------------------------------------------------------------------
+    # -- Sincronización -------------------------------------------------------------------------
     btn_bank = widgets.Button(
-        description="Refrescar banco", icon="bank", style=button_style("primary")
+        description="Sincronizar banco", icon="bank", style=button_style("primary")
     )
     btn_wallet = widgets.Button(
-        description="Refrescar wallet", icon="refresh", style=button_style("neutral")
+        description="Sincronizar wallet", icon="refresh", style=button_style("neutral")
     )
     btn_all = widgets.Button(
-        description="Refrescar todo", icon="magic", style=button_style("neutral")
+        description="Sincronizar todo", icon="magic", style=button_style("neutral")
     )
     refresh_view = widgets.HTML(value="")
 
@@ -504,7 +504,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     bank_page_view = widgets.HTML(value="")
     bank_list_view = widgets.HTML(value="")
     btn_refresh_bank = widgets.Button(
-        description="Refrescar listado",
+        description="Sincronizar listado",
         icon="refresh",
         style=button_style("neutral"),
         layout=widgets.Layout(width="auto", flex="0 0 auto"),
@@ -567,7 +567,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     wallet_page_view = widgets.HTML(value="")
     wallet_list_view = widgets.HTML(value="")
     btn_refresh_wallet = widgets.Button(
-        description="Refrescar listado",
+        description="Sincronizar listado",
         icon="refresh",
         style=button_style("neutral"),
         layout=widgets.Layout(width="auto", flex="0 0 auto"),
@@ -688,7 +688,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     def _reload_loaded_views() -> None:
         _seccion(legs_error, "cargar las patas del cambio", _refresh_legs)
         _seccion(candidates_error, "cargar los candidatos", _refresh_candidates)
-        # CB-04: un refresco reaplica el filtro de cada listado y vuelve a la primera página.
+        # CB-04: una sincronización reaplica el filtro de cada listado y vuelve a la primera página.
         _seccion(bank_error, "recargar los movimientos bancarios", _reload_bank_list)
         _seccion(wallet_error, "cargar las carteras propias", _refresh_wallet_options)
         _seccion(wallet_error, "recargar las transferencias de la cartera", _reload_wallet_list)
@@ -698,7 +698,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     def _on_pick(_change: dict[str, Any]) -> None:
         """Cambio manual de selector: borra resultados y avisos cálidos, conserva el fijo.
 
-        Vacía la salida de la calculadora, los mensajes de refresco, el resultado del
+        Vacía la salida de la calculadora, los mensajes de sincronización, el resultado del
         emparejamiento y los errores de carga. No toca el aviso orientativo fijo ni las opciones
         de los selectores. Con `bulk` activo (recarga propia) no borra nada: el aviso de la
         acción que disparó la recarga sigue visible.
@@ -724,7 +724,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     )
 
     def _reload_bank_list() -> None:
-        """Refresco del listado: reaplica el filtro guardado y vuelve a la primera página (CB-04)."""
+        """Recarga del listado: reaplica el filtro guardado y vuelve a la primera página (CB-04)."""
         with _session() as session:
             bank_state["rows"] = BankSyncService(session, settings).list_transactions(
                 bank_state["filter"], "date", True
@@ -792,7 +792,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             wallet_state["bulk"] = False
 
     def _reload_wallet_list() -> None:
-        """Refresco del listado: reaplica el filtro guardado y vuelve a la primera página (CB-04)."""
+        """Recarga del listado: reaplica el filtro guardado y vuelve a la primera página (CB-04)."""
         if wallet_dd.value is None:
             wallet_state["rows"] = []
             wallet_state["page"] = 0
@@ -867,15 +867,21 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             pct = _parse_commission_pct(commission_text.value)
             from_leg = _leg_for(from_dd)
             to_leg = _leg_for(to_dd)
-            result = quote_change(
-                amount, from_leg["symbol"], to_leg["symbol"], pct, settings=settings
-            )
+            with _session() as session:
+                result = quote_change(
+                    amount,
+                    from_leg["symbol"],
+                    to_leg["symbol"],
+                    pct,
+                    settings=settings,
+                    session=session,
+                )
         except Exception as exc:
             calc_view.value = render_error(exc, "calcular el cambio")
             return
         calc_view.value = render_quote(from_dd.value, to_dd.value, result)
 
-    # -- Refrescos: callbacks ---------------------------------------------------------------------
+    # -- Sincronización: callbacks ---------------------------------------------------------------------
 
     def _wallet_targets() -> list[tuple[int, int]]:
         """Pares (wallet_id, chain_id) de las carteras implicadas en las dos patas, sin repetir."""
@@ -905,7 +911,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
         if not targets:
             return [
                 status_banner(
-                    "Ninguna de las patas seleccionadas es una cartera: no hay wallet que refrescar.",
+                    "Ninguna de las patas seleccionadas es una cartera: no hay wallet que sincronizar.",
                     "warning",
                 )
             ]
@@ -936,7 +942,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
         _reload_loaded_views()
 
     def _on_all(_button: widgets.Button) -> None:
-        """Refrescar todo: banco y wallets de las dos patas, y nada más."""
+        """Sincronizar todo: banco y wallets de las dos patas, y nada más."""
         messages: list[str] = []
         try:
             messages.append(_sync_bank())
@@ -967,7 +973,7 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
         )
         cash_amount.value = ""
         # El movimiento nuevo aparece entre los seleccionables del lado correspondiente.
-        _seccion(candidates_error, "refrescar los candidatos", _refresh_candidates)
+        _seccion(candidates_error, "cargar los candidatos", _refresh_candidates)
 
     # -- Emparejamiento: callbacks ------------------------------------------------------------------
 
@@ -1007,13 +1013,38 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
         link_notes.value = ""
         _reload_loaded_views()
 
-    # -- Refrescos al pie de sección -----------------------------------------------------------------
+    # -- Sincronización al pie de sección ------------------------------------------------------------
 
-    def _on_refresh_bank_list(_button: widgets.Button) -> None:
+    def _on_sync_bank_list(_button: widgets.Button) -> None:
+        """Sincroniza AIS como «Sincronizar» del explorador bancario y recarga su listado."""
+        try:
+            with _session() as session:
+                result = BankSyncService(session, settings).sync_now()
+        except Exception as exc:
+            bank_error.value = render_error(exc, "sincronizar por AIS")
+            return
         _seccion(bank_error, "recargar los movimientos bancarios", _reload_bank_list)
+        if not bank_error.value:
+            detalle = result.get("sync") if isinstance(result, dict) else None
+            mensaje = (
+                f"Sincronización AIS: {detalle}" if detalle is not None else "Banco sincronizado."
+            )
+            bank_error.value = status_banner(mensaje, "ok")
 
-    def _on_refresh_wallet_list(_button: widgets.Button) -> None:
+    def _on_sync_wallet_list(_button: widgets.Button) -> None:
+        """Sincroniza la cartera elegida en todas sus redes y recarga su listado."""
+        if wallet_dd.value is None:
+            _seccion(wallet_error, "recargar las transferencias de la cartera", _reload_wallet_list)
+            return
+        try:
+            with _session() as session:
+                WalletService(session, settings).sync_wallet(wallet_dd.value)
+        except Exception as exc:
+            wallet_error.value = render_error(exc, "sincronizar la cartera")
+            return
         _seccion(wallet_error, "recargar las transferencias de la cartera", _reload_wallet_list)
+        if not wallet_error.value:
+            wallet_error.value = status_banner("Cartera sincronizada.", "ok")
 
     btn_calc.on_click(_on_calc)
     btn_bank.on_click(_on_bank)
@@ -1025,8 +1056,8 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
     btn_bank_clear.on_click(_on_bank_clear)
     btn_wallet_filter.on_click(_on_wallet_filter)
     btn_wallet_clear.on_click(_on_wallet_clear)
-    btn_refresh_bank.on_click(_on_refresh_bank_list)
-    btn_refresh_wallet.on_click(_on_refresh_wallet_list)
+    btn_refresh_bank.on_click(_on_sync_bank_list)
+    btn_refresh_wallet.on_click(_on_sync_wallet_list)
     for dropdown in (from_dd, to_dd, in_dd, out_dd):
         dropdown.observe(_on_pick, names="value")
     wallet_dd.observe(_on_wallet_pick, names="value")
@@ -1095,12 +1126,12 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             style_tag(),
             widgets.HTML(
                 value=header(
-                    "Centro de transferencias", "calculadora orientativa · refrescos · enlaces"
+                    "Centro de transferencias", "calculadora orientativa · sincronización · enlaces"
                 )
             ),
             widgets.HTML(value="<h4>Calculadora</h4>"),
             calculator_box,
-            widgets.HTML(value="<h4>Refrescos</h4>"),
+            widgets.HTML(value="<h4>Sincronización</h4>"),
             refresh_box,
             widgets.HTML(value="<h4>Emparejamiento</h4>"),
             link_box,
