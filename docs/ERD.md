@@ -777,9 +777,12 @@ de esas tablas. `wallets` y `audit_log` guardan la marca en su propia columna `b
 crean fila aquí: las filas de auditoría con la marca quedan fuera de las lecturas y la purga las
 destruye al vencer; la cartera recibe la marca en la baja lógica y `purge_expired_blocks` destruye
 solo la cartera dada de baja con el plazo vencido, mientras que una cartera activa bloqueada sigue
-en listados y saldos. Para las entidades con fila en esta tabla, mientras existe la fila quedan
-fuera de listados, saldos, detalles, recuentos del resumen y exportaciones, y la purga explícita y
-confirmada (`RetentionService.purge_expired`) las destruye al vencer `blocked_until`. Al purgar un
+en listados y saldos. Para las entidades con fila en esta tabla cuyas lecturas aplican
+`active_filter`, mientras existe la fila quedan fuera de listados, saldos, detalles, recuentos del
+resumen y exportaciones, y la purga explícita y confirmada (`RetentionService.purge_expired`) las
+destruye al vencer `blocked_until`. `counterparties`, `payments`, `import_batches` y `sync_history`
+aceptan la marca pero no tienen listado en la UI y las lecturas de traza, como
+`operations/banking_sync_status.py:40`, no aplican el filtro. Al purgar un
 movimiento de efectivo o bancario vencido, primero se desactivan los enlaces activos de los que es
 pata y se eliminan todas sus patas. Los resultados por periodo de `aggregate_profit` no filtran
 enlaces por retención: los totales se conservan con todos los movimientos reales.
