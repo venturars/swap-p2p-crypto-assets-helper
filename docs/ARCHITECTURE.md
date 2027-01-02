@@ -21,7 +21,7 @@ El contrato `layers` de `import-linter` en `pyproject.toml` define cuatro nivele
 1. La dependencia apunta siempre hacia dentro, según el contrato `layers` de `import-linter`: `ui` → servicios → `banking`/`blockchain` → `repositories`/`database`/`models`/`config`. No hay ciclos.
 2. El contrato `forbidden` impide que `ui` importe `crypto_manager.models`, `crypto_manager.blockchain`, `crypto_manager.banking` o `web3`, (imports directos; se permiten importaciones transitivas a través de los servicios).
 3. Los servicios reciben `Session` por inyección y traducen los fallos de negocio a `DomainError`; la UI no contiene cálculo fiscal ni acceso directo a los modelos.
-4. Los importes y cantidades viajan como `Decimal`; los esquemas Pydantic rechazan `float` y los exportadores rechazan cualquier `float` antes de escribir CSV/XLSX.
+4. Los importes y cantidades viajan como `Decimal`; los esquemas Pydantic rechazan `float` y los exportadores rechazan cualquier `float` antes de escribir CSV/XLSX. La presentación formatea importes, cantidades, porcentajes y recuentos con `ui/formatting.py` en formato español (punto de millar y coma decimal, sin `float`), sin alterar identificadores, fechas ni hashes.
 5. Las integraciones externas son de solo lectura: no hay credenciales bancarias, claves privadas ni envío de transacciones on-chain.
 6. JupyterLab, SQLAlchemy, Pydantic y Web3.py se tratan como capas exteriores: el núcleo de reglas no depende de la UI ni del protocolo.
 

@@ -284,7 +284,7 @@ def test_aviso_orientativo_visible(settings: Settings) -> None:
 
     avisos = [w.value for w in _recorrer(viewer) if isinstance(w, widgets.HTML)]
     assert any("orientativo" in valor.lower() for valor in avisos), "el aviso cuelga de la pantalla"
-    assert _campo(viewer, "Comisión %").value == "2.5"
+    assert _campo(viewer, "Comisión %").value == "2,5"
     ingreso = _desplegable(viewer, "Ingreso")
     assert "Banco EUR" in ingreso.options and "Efectivo EUR" in ingreso.options
     assert list(_desplegable(viewer, "Entrada").options) == ["sin candidatos"]
@@ -298,14 +298,14 @@ def test_calculo_no_persiste_nada(settings: Settings, session: Session) -> None:
 
     _boton(viewer, "Calcular").click()
     con_defecto = _html(viewer)
-    assert "97.500000" in con_defecto
-    assert "2.500000" in con_defecto
+    assert "97,500000" in con_defecto
+    assert "2,500000" in con_defecto
 
     _campo(viewer, "Comisión %").value = "10"
     _boton(viewer, "Calcular").click()
     recalculado = _html(viewer)
-    assert "90.000000" in recalculado
-    assert "97.500000" not in recalculado
+    assert "90,000000" in recalculado
+    assert "97,500000" not in recalculado
 
     assert _recuento_tablas(session) == antes
     assert session.scalar(select(func.count(ExchangeRate.id))) == 0
@@ -331,7 +331,7 @@ def test_fallo_de_api_muestra_error_sin_importes(
     assert "La API de precios no devolvió una cotización usable" in vista
     assert "Bruto" not in vista
     assert "Envío neto" not in vista
-    assert "100.000000" not in vista
+    assert "100,000000" not in vista
 
 
 def test_refrescos_llaman_a_los_servicios(
@@ -433,7 +433,7 @@ def test_crear_enlace_guarda_valoracion_no_cifras_orientativas(
     _desplegable(viewer, "Ingreso").value = "Banco EUR"
     _desplegable(viewer, "Envío").value = "Efectivo EUR"
     _boton(viewer, "Calcular").click()
-    assert "975.000000" in _html(viewer)
+    assert "975,000000" in _html(viewer)
 
     _desplegable(viewer, "Entrada").value = next(
         o for o in _desplegable(viewer, "Entrada").options if o.startswith(f"banco:{mov_banco.id}")
@@ -461,7 +461,7 @@ def test_crear_enlace_guarda_valoracion_no_cifras_orientativas(
     vista_enlace = next(
         w.value for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "Enlace" in w.value
     )
-    assert "120.00" in vista_enlace and "90.00" in vista_enlace
+    assert "120,00" in vista_enlace and "90,00" in vista_enlace
     assert "975" not in vista_enlace
     assert "1000" not in vista_enlace
 
@@ -488,7 +488,7 @@ def test_aviso_orientativo_aparece_una_sola_vez(
     resultado = next(
         w.value
         for w in _recorrer(viewer)
-        if isinstance(w, widgets.HTML) and "121.875000" in w.value
+        if isinstance(w, widgets.HTML) and "121,875000" in w.value
     )
     assert aviso not in resultado, "render_quote no repite el aviso como banner del resultado"
     assert "Intercambio en caliente" not in _html(viewer), "el título ya no titula el nombre viejo"
@@ -520,7 +520,7 @@ def test_cambio_de_selector_limpia_los_resultados(
     _campo(viewer, "Importe").value = "100"
     _boton(viewer, "Calcular").click()  # EUR↔EUR: tipo 1, sin salir a la red
     calc_view = next(
-        w for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "97.500000" in w.value
+        w for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "97,500000" in w.value
     )
 
     _boton(viewer, "Sincronizar banco").click()
@@ -632,14 +632,14 @@ def test_filas_del_resultado_en_el_orden_pactado(
     assert filas[0][1] == from_dd.value, "primer Ingreso: cuenta o activo de origen"
     assert filas[1][1] == "100 EUR", "RF-01: segundo Ingreso: importe introducido con su activo"
     assert filas[2][1] == to_dd.value, "Envío: cuenta o activo de destino"
-    assert filas[3][1] == "121.875000", "Salida: importe resultante en el activo de destino"
-    assert filas[4][1] == "2.500000 EUR (2,5 %)", "RF-04: comisión en EUR con su porcentaje"
-    assert filas[5][1] == "1.250000 EUR/USDC", "RF-05: tipo con el par de las dos patas"
+    assert filas[3][1] == "121,875000", "Salida: importe resultante en el activo de destino"
+    assert filas[4][1] == "2,500000 EUR (2,5 %)", "RF-04: comisión en EUR con su porcentaje"
+    assert filas[5][1] == "1,250000 EUR/USDC", "RF-05: tipo con el par de las dos patas"
     assert filas[6][1], "Fuente: de dónde sale la cotización"
 
     vista = _html(viewer)
-    assert "125.000000" not in vista, "RF-01: ya no se pinta el bruto convertido a USDC"
-    assert "3.125000" not in vista, "RF-02: la comisión en unidades de destino ya no se pinta"
+    assert "125,000000" not in vista, "RF-01: ya no se pinta el bruto convertido a USDC"
+    assert "3,125000" not in vista, "RF-02: la comisión en unidades de destino ya no se pinta"
 
     # CB-01: un importe con decimales se pinta exacto, con su activo.
     _parchear_calculo(
@@ -650,7 +650,7 @@ def test_filas_del_resultado_en_el_orden_pactado(
     _boton(viewer, "Calcular").click()
     calc = next(w for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "Fuente" in w.value)
     filas = _filas_tabla(calc.value)
-    assert filas[1][1] == "100.50 EUR", "CB-01: el importe con decimales se pinta sin redondear"
+    assert filas[1][1] == "100,50 EUR", "CB-01: el importe con decimales se pinta sin redondear"
 
 
 def test_fila_tipo_identifica_el_par_de_activos(
@@ -664,7 +664,7 @@ def test_fila_tipo_identifica_el_par_de_activos(
     _boton(viewer, "Calcular").click()
     calc = next(w for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "Fuente" in w.value)
     filas = {f[0]: f[1] for f in _filas_tabla(calc.value)}
-    assert filas["Tipo"] == "1.250000 EUR/USDC", "RF-05: tipo con el par fijado en el plan"
+    assert filas["Tipo"] == "1,250000 EUR/USDC", "RF-05: tipo con el par fijado en el plan"
 
     _parchear_calculo(
         monkeypatch,
@@ -674,7 +674,7 @@ def test_fila_tipo_identifica_el_par_de_activos(
     _boton(viewer, "Calcular").click()
     calc = next(w for w in _recorrer(viewer) if isinstance(w, widgets.HTML) and "Fuente" in w.value)
     filas = {f[0]: f[1] for f in _filas_tabla(calc.value)}
-    assert filas["Tipo"] == "1.000000 EUR/EUR", "CB-02: las dos patas EUR muestran el par EUR/EUR"
+    assert filas["Tipo"] == "1,000000 EUR/EUR", "CB-02: las dos patas EUR muestran el par EUR/EUR"
     assert filas["Fuente"] == "EUR se valora por sí mismo, sin fuente externa", (
         "CB-02: la fila Fuente"
     )

@@ -151,7 +151,7 @@ def test_render_balances_avisa_sin_tipo_y_sin_valor() -> None:
 
     html = render_balances(resumen)
 
-    assert "1200.00" in html and "300.00" in html
+    assert "1.200,00" in html and "300,00" in html
     assert "Wallet · Cartera 1" in html
     assert "incompleta: 1 token sin valor EUR" in html
     assert "Sin tipo EUR/USD vigente" in html
@@ -204,7 +204,7 @@ def test_render_balances_una_fila_por_cartera_sin_red_ni_token() -> None:
     assert html.count("Banco EUR") == 1
     assert html.count("Efectivo EUR") == 1
     assert html.count("Total EUR:") == 1
-    assert "212.59" in html and "92.59" in html and "46.30" in html
+    assert "212,59" in html and "92,59" in html and "46,30" in html
     texto = html.lower()
     assert "usdc" not in texto and "polygon" not in texto and "base" not in texto
 
@@ -243,7 +243,7 @@ def test_render_balances_avisa_solo_si_el_total_no_esta_completo() -> None:
 
     assert "Hay wallets con tokens sin valor EUR" in incompleto
     assert "Hay wallets con tokens sin valor EUR" not in completo
-    assert "Total EUR:</strong> 212.59" in completo
+    assert "Total EUR:</strong> 212,59" in completo
 
 
 def test_render_balances_muestra_tipo_y_fecha_aplicados() -> None:
@@ -263,7 +263,7 @@ def test_render_balances_muestra_tipo_y_fecha_aplicados() -> None:
 
     html = render_balances(resumen)
 
-    assert "1.08" in html and "2026-06-10" in html and "frankfurter" in html
+    assert "1,08" in html and "2026-06-10" in html and "frankfurter" in html
 
 
 def test_tabla_de_saldos_sin_unidades_y_filas_de_dos_celdas() -> None:
@@ -283,12 +283,12 @@ def test_tabla_de_saldos_sin_unidades_y_filas_de_dos_celdas() -> None:
     assert len(cuerpo) == 4
     for fila in cuerpo:
         assert len(re.findall(r"<td>", fila)) == 2
-    assert "<td>Banco EUR (último saldo AIS)</td><td>100.00</td>" in html
-    assert "<td>Efectivo EUR</td><td>20.00</td>" in html
-    assert "<td>Wallet · Ana</td><td>92.59</td>" in html
+    assert "<td>Banco EUR (último saldo AIS)</td><td>100,00</td>" in html
+    assert "<td>Efectivo EUR</td><td>20,00</td>" in html
+    assert "<td>Wallet · Ana</td><td>92,59</td>" in html
     assert "incompleta: 1 token sin valor EUR" in html
-    assert "Tipo EUR/USD 1.08 del 2026-06-10 · origen frankfurter" in html
-    assert "<strong>Total EUR:</strong> 212.59" in html
+    assert "Tipo EUR/USD 1,08 del 2026-06-10 · origen frankfurter" in html
+    assert "<strong>Total EUR:</strong> 212,59" in html
     assert "Hay wallets con tokens sin valor EUR" in html
 
 
@@ -352,12 +352,12 @@ def test_render_links_y_movimientos_muestran_beneficio_estado_y_origen() -> None
     # RF-32 y RF-36: el listado no muestra tipo, contraparte ni nota.
     assert "Tipo" not in listado and "Contraparte" not in listado
     assert "script" not in listado and "Pago" not in listado
-    assert "7.41" in listado and "ok" in listado
+    assert "7,41" in listado and "ok" in listado
     # RF-35 y RF-36: el resumen muestra la nota escapada y el tanto efectivo, sin contraparte.
     assert "Contraparte" not in resumen and "<td>propia</td>" not in resumen
     assert "Pago &lt;script&gt;" in resumen and "<script>" not in resumen
-    assert "8.00" in resumen and "7.41" in resumen and "ok" in resumen
-    assert "EUR/USD 1.08" in movimientos and "fecha efectiva 2026-06-10" in movimientos
+    assert "8,00" in resumen and "7,41" in resumen and "ok" in resumen
+    assert "EUR/USD 1,08" in movimientos and "fecha efectiva 2026-06-10" in movimientos
     assert "frankfurter (ecb)" in movimientos
     assert "Tipo o precio" not in movimientos and "precio " not in movimientos
 
@@ -430,10 +430,10 @@ def _enlace_listado(**cambios: Any) -> dict[str, Any]:
 
 def test_tanto_efectivo_es_con_signo_y_redondeo_half_up() -> None:
     """RF-36: beneficio ÷ salida × 100, dos decimales ROUND_HALF_UP; negativo en pérdida."""
-    assert accounts_hub._efectivo_pct(Decimal("-3.52"), Decimal("600.00")) == "-0.59"
-    assert accounts_hub._efectivo_pct(Decimal("7.41"), Decimal("92.59")) == "8.00"
-    assert accounts_hub._efectivo_pct(Decimal("2.345"), Decimal("100")) == "2.35"
-    assert accounts_hub._efectivo_pct(Decimal("0"), Decimal("100")) == "0.00"
+    assert accounts_hub._efectivo_pct(Decimal("-3.52"), Decimal("600.00")) == "-0,59"
+    assert accounts_hub._efectivo_pct(Decimal("7.41"), Decimal("92.59")) == "8,00"
+    assert accounts_hub._efectivo_pct(Decimal("2.345"), Decimal("100")) == "2,35"
+    assert accounts_hub._efectivo_pct(Decimal("0"), Decimal("100")) == "0,00"
 
 
 def test_tanto_efectivo_sin_valor_sin_beneficio_o_con_salida_cero() -> None:
@@ -464,8 +464,8 @@ def test_listado_muestra_tanto_efectivo_y_no_campos_retirados() -> None:
     assert "Comisión" not in texto
     assert ">Tipo</strong>" not in texto
     assert "Aviso" not in texto
-    assert ">-0.59</div>" in texto
-    assert ">-3.52</div>" in texto
+    assert ">-0,59</div>" in texto
+    assert ">-3,52</div>" in texto
 
 
 def test_listado_estado_unificado_en_una_sola_celda() -> None:
@@ -932,12 +932,12 @@ def test_movimientos_separan_origen_identificador_importe_y_activo() -> None:
     """RF-25: origen solo con el tipo, identificador con #, importe solo número, activo con código."""
     movimientos = render_link_legs(_movimientos_de_ejemplo())
 
-    assert "<td>entrada</td><td>banco</td><td>#1</td><td>100.00</td><td>EUR</td>" in movimientos
+    assert "<td>entrada</td><td>banco</td><td>#1</td><td>100,00</td><td>EUR</td>" in movimientos
     assert (
         "<td>salida</td><td>on-chain</td><td>#2</td><td>100</td><td>USDC_BASE</td>" in movimientos
     )
     assert "banco #1" not in movimientos and "on-chain #2" not in movimientos
-    assert "100.00 EUR" not in movimientos and "100 USDC_BASE" not in movimientos
+    assert "100,00 EUR" not in movimientos and "100 USDC_BASE" not in movimientos
 
 
 def test_baja_no_tiene_casilla_ni_boton_de_cancelar(
@@ -1070,13 +1070,13 @@ def test_resumen_muestra_tanto_efectivo_estado_y_nota_y_coincide_con_el_listado(
         assert f'<div class="cm-detail-label">{label}</div>' in resumen
     assert '<div class="cm-detail-value">1</div>' in resumen
     assert '<div class="cm-detail-value">2026-06-10</div>' in resumen
-    assert '<div class="cm-detail-value cm-detail-amount">-0.59</div>' in resumen
-    assert '<div class="cm-detail-value cm-detail-amount">-3.52</div>' in resumen
+    assert '<div class="cm-detail-value cm-detail-amount">-0,59</div>' in resumen
+    assert '<div class="cm-detail-value cm-detail-amount">-3,52</div>' in resumen
     assert '<div class="cm-detail-value">Cena de grupo</div>' in resumen
     assert "Contraparte" not in resumen
     # RF-03: el estado de la ficha es distintivo del tema.
     assert '<span class="cm-badge">ok</span>' in resumen
-    assert ">-0.59</div>" in listado
+    assert ">-0,59</div>" in listado
 
 
 def test_resumen_sin_nota_muestra_guion_y_de_baja_da_el_motivo() -> None:
@@ -1380,9 +1380,9 @@ def test_periodo_tiene_solo_las_columnas_de_rf_44_y_fila_total() -> None:
     ]
     assert "Valorados" not in texto and "Pendientes" not in texto and "Comisiones" not in texto
     filas = [
-        "<td>2026-06</td><td>100.00</td><td>92.59</td><td>7.41</td><td>8.00</td><td>2</td>",
-        "<td>2026-07</td><td>50.00</td><td>0.00</td><td>50.00</td><td>sin valor</td><td>1</td>",
-        "<td>Total</td><td>150.00</td><td>92.59</td><td>57.41</td><td>62.00</td><td>3</td>",
+        "<td>2026-06</td><td>100,00</td><td>92,59</td><td>7,41</td><td>8,00</td><td>2</td>",
+        "<td>2026-07</td><td>50,00</td><td>0,00</td><td>50,00</td><td>sin valor</td><td>1</td>",
+        "<td>Total</td><td>150,00</td><td>92,59</td><td>57,41</td><td>62,00</td><td>3</td>",
     ]
     for fila in filas:
         assert fila in texto
@@ -1804,7 +1804,7 @@ def test_texto_invalido_no_avisa_al_teclear_y_avisa_saneado_al_guardar(
     aviso = _aviso(viewer, "cm-banner-error")
     assert "Error al guardar el enlace:" in aviso
     assert "escriba un id válido o elija una opción del desplegable" in aviso
-    assert "100.00" not in aviso and "Movimiento de prueba" not in aviso
+    assert "100,00" not in aviso and "Movimiento de prueba" not in aviso
     assert session.scalars(select(TransferLink)).all() == []
 
 

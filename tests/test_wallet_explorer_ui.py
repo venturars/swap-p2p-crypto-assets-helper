@@ -897,7 +897,7 @@ def test_navegar_durante_la_ejecucion_pinta_el_estado_lanzado(
     assert "Beta" in _textos(widget) and "Alfa" not in _textos(widget), (
         "el refresco carga la cartera actualmente seleccionada"
     )
-    assert "Valor total en EUR: 4 EUR" in _textos(widget), "el resumen refrescado es el de Beta"
+    assert "Valor total en EUR: 4,00 EUR" in _textos(widget), "el resumen refrescado es el de Beta"
     assert set(hilos) == {threading.main_thread().name}, (
         "ningún widget cambia fuera del hilo principal"
     )
@@ -1201,9 +1201,9 @@ def test_saldo_negativo_se_muestra_en_cero_con_aviso(session: Session, settings:
     texto = render_wallet_summary(resumen)
 
     assert "Historial incompleto" in texto
-    assert "-0.000020" not in texto
+    assert "-0,000020" not in texto
     assert "<td>0</td>" in texto
-    assert "<td>0 EUR</td>" in texto
+    assert "<td>0,00 EUR</td>" in texto
 
 
 def test_build_wallet_explorer_sin_carteras(settings: Settings) -> None:
@@ -1249,7 +1249,7 @@ def test_build_wallet_explorer_cambia_de_cartera(session: Session, settings: Set
 
     texto = _textos(widget)
     assert "Beta" in texto
-    assert "Valor total en EUR: 8 EUR" in texto
+    assert "Valor total en EUR: 8,00 EUR" in texto
 
 
 def test_ui_no_importa_modelos_ni_web3() -> None:

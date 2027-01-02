@@ -24,6 +24,7 @@ from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.schemas import BankTransactionFilter
 from crypto_manager.operations.service import AccountingService, BankSyncService
 from crypto_manager.ui.errors import error_message, mask_urls
+from crypto_manager.ui.formatting import format_number, format_sync_counters
 from crypto_manager.ui.theme import (
     JOIN_ACTIVE_CLASS,
     JOIN_CLASS,
@@ -60,9 +61,9 @@ def _esc(value: Any) -> str:
     return html.escape("" if value is None else str(value))
 
 
-def _num(value: Decimal | int) -> str:
-    """Muestra un importe tal cual está en la base, sin redondear ni estimar."""
-    return format(Decimal(value), "f")
+def _num(value: Decimal | int | None) -> str:
+    """Importe en formato español: punto de millar y coma decimal; «sin valor» si falta."""
+    return "sin valor" if value is None else format_number(value)
 
 
 def _dash(value: Any) -> str:
@@ -283,7 +284,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         for index in range(first, last):
             numero = widgets.Button(
                 description=str(index + 1),
-                tooltip=f"Página {index + 1}",
+                tooltip=f"Página {format_number(index + 1)}",
                 layout=widgets.Layout(width="auto"),
             )
             if index == current:
@@ -412,7 +413,10 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             with _service() as service:
                 result = service.complete_and_sync(code)
             _publicar(
-                status_banner(f"Autorización completada y sincronizada: {result['sync']}", "ok")
+                status_banner(
+                    f"Autorización completada y sincronizada: {format_sync_counters(result['sync'])}",
+                    "ok",
+                )
             )
         except Exception as exc:
             _publicar(render_error(exc, "completar la autorización AIS"))
@@ -461,7 +465,9 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             ais_view.value = render_error(exc, "sincronizar por AIS")
             _load_sync_info()
             return
-        ais_view.value = status_banner(f"Sincronización AIS: {result['sync']}", "ok")
+        ais_view.value = status_banner(
+            f"Sincronización AIS: {format_sync_counters(result['sync'])}", "ok"
+        )
         _refresh_all()
 
     def _on_ais_disconnect(_button: widgets.Button) -> None:

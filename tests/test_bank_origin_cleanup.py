@@ -322,7 +322,7 @@ def test_ficha_en_cuadricula_sin_origen_ni_proveedor() -> None:
         "Operación vinculada",
     ]
     assert "cm-detail-amount" in detail
-    assert "-3.76 EUR" in detail
+    assert "-3,76 EUR" in detail
     for retirado in ("Proveedor", "Identificador proveedor", "Origen"):
         assert retirado not in detail, retirado
     assert "&lt;b&gt;Ejemplo&lt;/b&gt;" in detail
@@ -388,7 +388,7 @@ def test_lista_sin_columnas_de_origen_ni_adjuntos() -> None:
         "Descripción",
     ]
     assert "Origen" not in tabla and "Adjuntos" not in tabla
-    assert "2026-06-01" in tabla and "entrada" in tabla and "10.00" in tabla
+    assert "2026-06-01" in tabla and "entrada" in tabla and "10,00" in tabla
 
 
 # --- Explorador ---

@@ -41,6 +41,11 @@ from crypto_manager.operations.schemas import (
 from crypto_manager.operations.service import BankSyncService, CashService, WalletService
 from crypto_manager.operations.transfer_links import TransferLinkService
 from crypto_manager.ui.errors import error_message
+from crypto_manager.ui.formatting import (
+    format_eur,
+    format_number,
+    format_plain,
+)
 from crypto_manager.ui.theme import (
     FILTER_FIELD_CLASS,
     FILTER_GROUP_CLASS,
@@ -92,10 +97,8 @@ def _esc(value: Any) -> str:
 
 
 def _num(value: Decimal | int | None) -> str:
-    """Importe tal cual está en el servicio; «sin valor» si falta."""
-    if value is None:
-        return "sin valor"
-    return format(Decimal(value), "f")
+    """Importe en formato español: punto de millar y coma decimal; «sin valor» si falta."""
+    return "sin valor" if value is None else format_number(value)
 
 
 def _row(cells: list[Any]) -> str:
@@ -106,7 +109,7 @@ def _eur_label(value: Decimal | None) -> str:
     """Valor EUR de un candidato: dos decimales con sufijo, o «sin tipo» si no hay tipo local."""
     if value is None:
         return "sin tipo"
-    return f"{Decimal(value):.2f}".replace(".", ",") + " EUR"
+    return format_eur(value) + " EUR"
 
 
 def _abbrev(address: str) -> str:
@@ -184,15 +187,12 @@ def render_error(exc: Exception, action: str = "completar la operación") -> str
 
 def _pct_text(pct: Decimal) -> str:
     """Comisión aplicada como porcentaje legible, p. ej. «2,5 %»."""
-    return f"{_pct_plain(Decimal(pct) * 100)} %".replace(".", ",")
+    return f"{format_plain(Decimal(pct) * 100)} %"
 
 
 def _pct_plain(pct: Decimal) -> str:
-    """Porcentaje sin ceros sobrantes en formato plano; nunca pasa por ``float``."""
-    text = format(Decimal(pct).normalize(), "f")
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return text
+    """Porcentaje sin ceros sobrantes y con coma decimal, para el campo de entrada."""
+    return format_plain(pct)
 
 
 def _fuentes_texto(from_source: str | None, to_source: str | None) -> str:
@@ -335,7 +335,7 @@ def _montar_paginacion(
         for index in range(first, last):
             numero = widgets.Button(
                 description=str(index + 1),
-                tooltip=f"Página {index + 1}",
+                tooltip=f"Página {format_number(index + 1)}",
                 layout=widgets.Layout(width="auto"),
             )
             if index == current:
@@ -360,7 +360,7 @@ def _montar_paginacion(
         current = rows[start : start + _PAGE_SIZE]
         tabla = table_html(headers, [render_row(r) for r in current])
         list_view.value = f'<div class="cm-card">{tabla}</div>'
-        page_view.value = f"<p>Página {state['page'] + 1} de {pages} · {_esc(len(rows))} filas</p>"
+        page_view.value = f"<p>Página {format_number(state['page'] + 1)} de {format_number(pages)} · {format_number(len(rows))} filas</p>"
         pagination_box.children = _pagination_buttons(pages)
 
     return _render_page
