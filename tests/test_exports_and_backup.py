@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
+import stat
 import zipfile
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -270,6 +272,54 @@ def test_restore_con_confirm_recupera_bd_y_documentos(
     assert session.get(Document, doc_id) is not None
     assert doc_path.read_bytes() == PDF_BYTES
     assert len(session.scalars(select(Operation)).all()) == 1
+
+
+def test_restore_reaplica_permisos_restrictivos(
+    services: SimpleNamespace, settings: Settings, session: Session
+) -> None:
+    """RF-14 y escenario 14: extraído con umask generoso, la restauración repone 0600 y 0700."""
+    op, _, doc = _seed_data(services, session)
+    archive = services.backup.create_backup()
+    session.close()
+
+    antiguo_umask = os.umask(0o000)
+    try:
+        services.backup.restore_backup(archive, confirm=True)
+    finally:
+        os.umask(antiguo_umask)
+
+    db_path = settings.sqlite_path()
+    assert db_path is not None
+    assert stat.S_IMODE(db_path.stat().st_mode) == 0o600
+    doc_path = settings.documents_dir / doc.internal_filename
+    assert stat.S_IMODE(doc_path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(settings.documents_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE(settings.backup_dir.stat().st_mode) == 0o700
+    session.expire_all()
+    assert session.get(Operation, op.id) is not None
+    assert doc_path.read_bytes() == PDF_BYTES
+
+
+def test_restore_tolera_sistemas_sin_chmod(
+    services: SimpleNamespace,
+    settings: Settings,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CB-03: sin chmod POSIX la restauración continúa y mantiene el permiso del sistema."""
+    op, _, doc = _seed_data(services, session)
+    archive = services.backup.create_backup()
+    session.close()
+
+    def _sin_chmod(self: Path, mode: int, *, follow_symlinks: bool = True) -> None:
+        raise OSError("chmod no soportado")
+
+    monkeypatch.setattr(Path, "chmod", _sin_chmod)
+    services.backup.restore_backup(archive, confirm=True)
+
+    session.expire_all()
+    assert session.get(Operation, op.id) is not None
+    assert (settings.documents_dir / doc.internal_filename).is_file()
 
 
 def test_restore_rechaza_zip_manipulado_sin_destruir_datos(

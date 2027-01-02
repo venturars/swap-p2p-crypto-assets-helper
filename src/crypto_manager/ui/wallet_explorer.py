@@ -538,7 +538,8 @@ def _parse_amount(text: str) -> Decimal | None:
     if not value:
         return None
     try:
-        amount = Decimal(value)
+        # La coma decimal española se normaliza a punto antes de construir el Decimal.
+        amount = Decimal(value.replace(",", "."))
     except InvalidOperation as exc:
         raise DomainError("Importe no válido", code="FILTRO_NO_VALIDO") from exc
     if not amount.is_finite():

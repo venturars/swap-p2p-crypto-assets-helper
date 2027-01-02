@@ -16,7 +16,7 @@ from crypto_manager.models import BankTransaction, Document
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.repositories.audit import record_audit
 from crypto_manager.repositories.base import escape_like
-from crypto_manager.repositories.retention import active_filter
+from crypto_manager.repositories.retention import active_filter, is_blocked
 
 _MAGIC: dict[str, bytes] = {
     ".pdf": b"%PDF-",
@@ -167,7 +167,7 @@ class DocumentService:
 
     def _get(self, doc_id: str) -> Document:
         doc = self.session.get(Document, doc_id)
-        if doc is None:
+        if doc is None or is_blocked(self.session, "documents", doc_id):
             raise NotFoundError(f"Documento {doc_id} no encontrado")
         return doc
 

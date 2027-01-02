@@ -28,9 +28,11 @@ from crypto_manager.models import (
     SyncHistory,
     TransferLink,
     TransferLinkLeg,
+    Wallet,
 )
 from crypto_manager.models.types import as_utc, utcnow
 from crypto_manager.operations.errors import DomainError
+from crypto_manager.operations.transfer_links import desactivar_enlaces_por_purga
 from crypto_manager.operations.wallets import WalletRegistryService, block_until
 from crypto_manager.repositories.audit import record_audit
 from crypto_manager.repositories.retention import is_blocked
@@ -89,6 +91,9 @@ _MODEL: dict[str, Any] = {
     "sync_history": SyncHistory,
 }
 
+# Tablas cuyo bloqueo vive en su propia columna ``blocked_until``, no en ``retention_blocks``.
+_OWN_BLOCKED_MODEL: dict[str, Any] = {"wallets": Wallet, "audit_log": AuditLog}
+
 
 def _as_utc_moment(value: datetime | date) -> datetime:
     if isinstance(value, date) and not isinstance(value, datetime):
@@ -113,11 +118,32 @@ class RetentionService:
         *,
         until: datetime | None = None,
         reason: str = "Bloqueo RGPD por plazo prudencial",
-    ) -> RetentionBlock:
-        """Bloquea una fila de cualquier tabla personal: deja de leerse y exportarse."""
+    ) -> RetentionBlock | None:
+        """Bloquea una fila de cualquier tabla personal: deja de leerse y exportarse.
+
+        ``wallets`` y ``audit_log`` guardan la marca en su columna ``blocked_until`` propia y no
+        crean fila en ``retention_blocks``; el resto de tablas se registra en esa tabla. El asiento
+        ``block`` en ``audit_log`` se conserva en ambas rutas y no se duplica si la columna propia
+        ya cubre la fecha pedida.
+        """
         if entity_type not in PERSONAL_ENTITIES:
             raise DomainError("Tipo de entidad no sujeto a bloqueo", code="ENTIDAD_NO_BLOQUEABLE")
         until_utc = as_utc(until) if until is not None else None
+        if entity_type in _OWN_BLOCKED_MODEL:
+            skip_audit = self._block_own_column(entity_type, entity_id, until_utc)
+            if skip_audit:
+                return None
+            record_audit(
+                self.session,
+                _AUDIT_ENTITY[entity_type],
+                str(entity_id),
+                "block",
+                None,
+                {"blocked": True, "blocked_until": until_utc},
+                reason=reason,
+            )
+            self.session.flush()
+            return None
         row = self.session.scalars(
             select(RetentionBlock).where(
                 RetentionBlock.entity_type == entity_type,
@@ -144,6 +170,21 @@ class RetentionService:
         )
         self.session.flush()
         return row
+
+    def _block_own_column(
+        self, entity_type: str, entity_id: str | int, until: datetime | None
+    ) -> bool:
+        """Escribe ``blocked_until`` en la fila propia. Devuelve True si el bloqueo ya cubría la fecha."""
+        raw = str(entity_id)
+        row = self.session.get(_OWN_BLOCKED_MODEL[entity_type], int(raw)) if raw.isdigit() else None
+        if row is None:
+            return False
+        covered = until is not None and row.blocked_until is not None and row.blocked_until >= until
+        if not covered:
+            if row.blocked_until is None or (until is not None and row.blocked_until < until):
+                row.blocked_until = until
+            self.session.flush()
+        return covered
 
     def block_due(self, *, now: datetime | None = None) -> dict[str, int]:
         """Aplica el plazo de seis años a efectivo, enlaces y sus asientos de auditoría."""
@@ -273,6 +314,14 @@ class RetentionService:
             ids = _int_ids(entity_ids)
             if not ids:
                 return 0
+            legs = list(
+                self.session.scalars(
+                    select(TransferLinkLeg).where(TransferLinkLeg.cash_movement_id.in_(ids))
+                ).all()
+            )
+            desactivar_enlaces_por_purga(
+                self.session, legs, reason="Baja por purga RGPD de movimiento"
+            )
             self.session.execute(
                 delete(TransferLinkLeg).where(TransferLinkLeg.cash_movement_id.in_(ids))
             )
@@ -292,6 +341,14 @@ class RetentionService:
             ids = _int_ids(entity_ids)
             if not ids:
                 return 0
+            legs = list(
+                self.session.scalars(
+                    select(TransferLinkLeg).where(TransferLinkLeg.bank_transaction_id.in_(ids))
+                ).all()
+            )
+            desactivar_enlaces_por_purga(
+                self.session, legs, reason="Baja por purga RGPD de movimiento"
+            )
             self.session.execute(
                 delete(TransferLinkLeg).where(TransferLinkLeg.bank_transaction_id.in_(ids))
             )
@@ -300,10 +357,8 @@ class RetentionService:
                 .where(Payment.bank_transaction_id.in_(ids))
                 .values(bank_transaction_id=None)
             )
-            for doc in self.session.scalars(
-                select(Document).where(Document.bank_transaction_id.in_(ids))
-            ).all():
-                self._unlink_file(doc)
+            # La ficha `documents` y su fichero en disco se conservan: solo se anula la referencia.
+            # El borrado del fichero corresponde a la purga del documento mismo, con su baja confirmada.
             self.session.execute(
                 update(Document)
                 .where(Document.bank_transaction_id.in_(ids))

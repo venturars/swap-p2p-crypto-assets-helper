@@ -1069,6 +1069,47 @@ def test_fecha_no_valida_no_cambia_la_lista(session: Session, settings: Settings
     assert ROW_SELECTED_CLASS in _filas(widget)[0]._dom_classes, "CB-04: la selección no cambia"
 
 
+def test_filtro_de_importe_acepta_coma_y_decimales_largos(
+    session: Session, settings: Settings
+) -> None:
+    """Escenario 6 y RF-05: la coma decimal se normaliza y el filtro admite hasta 64 decimales,
+    con igualdad numérica; un separador de millar mal formado sigue rechazándose (CB-04)."""
+    datos = _datos(session)
+    a = session.get(Wallet, datos["a"])
+    _tx(
+        session,
+        a,
+        code="USDC_BASE",
+        direction="incoming",
+        amount="0.000000000000000001",
+        frm=EXTERNAL,
+        to=WALLET_A,
+        day=5,
+    )
+    session.commit()
+    session.close()
+    widget = _abrir(settings)
+    assert len(_filas(widget)) == 5
+
+    _ctl(widget, widgets.Text, "Importe").value = "0,000000000000000001"
+    _ctl(widget, widgets.Button, "Aplicar filtros").click()
+
+    assert len(_filas(widget)) == 1, "coma normalizada e igualdad numérica, sin error de escala"
+    assert "0,000000000000000001" in _texto_lista(widget)
+
+    # Escala de la columna ExactDecimal(64): 64 decimales se aceptan aunque no iguale ninguna fila.
+    _ctl(widget, widgets.Text, "Importe").value = "0." + "0" * 63 + "1"
+    _ctl(widget, widgets.Button, "Aplicar filtros").click()
+    assert "Importe no válido" not in _textos(widget)
+    assert len(_filas(widget)) == 0
+
+    # CB-04: texto con separadores mezclados sigue rechazándose y la lista no cambia.
+    _ctl(widget, widgets.Text, "Importe").value = "1.234,567,89"
+    _ctl(widget, widgets.Button, "Aplicar filtros").click()
+    assert "Importe no válido" in _textos(widget)
+    assert len(_filas(widget)) == 0, "CB-04: la lista anterior no cambia"
+
+
 def test_limpiar_restaura_la_lista_completa(session: Session, settings: Settings) -> None:
     """Los filtros se limpian y la lista vuelve a mostrar todas las transacciones."""
     _datos(session)

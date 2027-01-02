@@ -87,26 +87,42 @@ def _decimal_amount(value: Any) -> Decimal:
     return amount
 
 
+def _canonical_amount_text(value: Any) -> str:
+    """Importe del payload en texto decimal canónico corto, sin exponente.
+
+    «10.5» y «10.50» dan el mismo texto, así la escritura del importe no cambia la huella.
+    """
+    return format(_decimal_amount(value).normalize(), "f")
+
+
 def _fingerprint(provider: str, account_id: int, tx: dict[str, Any]) -> str:
     """Huella estable de un movimiento: no depende de la posición en el listado de la API.
 
-    Usa el identificador local de la cuenta y los campos inmutables del payload; la posición
-    varía cuando entra un movimiento nuevo o cambia la ventana de consulta, y con ella cambiaría
-    la huella de los movimientos ya importados.
+    Usa el identificador local de la cuenta, los campos inmutables del payload y el importe en
+    forma canónica. La clave añade el identificador estable (`entry_reference`) y, cuando falta,
+    el concepto (remittance unida como la construye `get_transactions`) y la contraparte (nombre
+    del acreedor o deudor según la dirección), de modo que apuntes del mismo día e importe con
+    conceptos distintos no colapsen. La posición varía cuando entra un movimiento nuevo o cambia
+    la ventana de consulta, y con ella cambiaría la huella de los movimientos ya importados.
     """
-    canonical = json.dumps(
-        {
-            "provider": provider,
-            "account_id": account_id,
-            "entry_reference": tx.get("entry_reference"),
-            "booking_date": tx.get("booking_date"),
-            "value_date": tx.get("value_date"),
-            "amount": str(_decimal_amount(tx.get("transaction_amount"))),
-            "indicator": tx.get("credit_debit_indicator"),
-        },
-        sort_keys=True,
-        default=str,
-    )
+    entry_reference = tx.get("entry_reference")
+    indicator = tx.get("credit_debit_indicator")
+    body: dict[str, Any] = {
+        "provider": provider,
+        "account_id": account_id,
+        "entry_reference": entry_reference,
+        "booking_date": tx.get("booking_date"),
+        "value_date": tx.get("value_date"),
+        "amount": _canonical_amount_text(tx.get("transaction_amount")),
+        "indicator": indicator,
+    }
+    if not entry_reference:
+        remittance = tx.get("remittance_information") or []
+        creditor = (tx.get("creditor") or {}).get("name")
+        debtor = (tx.get("debtor") or {}).get("name")
+        body["descripcion"] = " | ".join(str(x) for x in remittance) or None
+        body["contraparte"] = creditor if indicator != "CRDT" else debtor
+    canonical = json.dumps(body, sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 

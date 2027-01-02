@@ -10,6 +10,7 @@ y delegan en el servicio real sobre la base temporal.
 
 from __future__ import annotations
 
+import html
 import importlib
 import re
 import subprocess
@@ -120,18 +121,46 @@ def _recuento_tablas(session: Session) -> dict[str, int]:
 
 
 def _registrar_servicios(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
-    """Sustituye los servicios de sincronización por dobles que registran cada llamada."""
+    """Sustituye los servicios de sincronización por dobles que registran cada llamada.
+
+    Devuelven el contrato real: `sync_now` el diccionario con `sync` y `sync_wallet` la lista
+    de resultados por red, todos `completed`, para que la pantalla siga su ruta de éxito.
+    """
     llamadas: list[tuple[Any, ...]] = []
 
-    def sync_now(self: BankSyncService) -> None:
+    def sync_now(self: BankSyncService) -> dict[str, Any]:
         llamadas.append(("banco",))
+        return {"sync": {"inserted": 0, "duplicates": 0}}
 
-    def sync_wallet(self: WalletService, wallet_id: int, chain_id: int | None = None) -> None:
+    def sync_wallet(
+        self: WalletService, wallet_id: int, chain_id: int | None = None
+    ) -> list[dict[str, Any]]:
         llamadas.append(("wallet", wallet_id, chain_id))
+        return [_resultado_red(chain_id if chain_id is not None else CHAIN)]
 
     monkeypatch.setattr(BankSyncService, "sync_now", sync_now)
     monkeypatch.setattr(WalletService, "sync_wallet", sync_wallet)
     return llamadas
+
+
+def _resultado_red(
+    chain_id: int = CHAIN,
+    status: str = "completed",
+    error_summary: str | None = None,
+    network: str = "Base",
+) -> dict[str, Any]:
+    """Entrada de la lista que devuelve `WalletService.sync_wallet` para una red."""
+    return {
+        "wallet_id": 1,
+        "chain_id": chain_id,
+        "network": network,
+        "status": status,
+        "start_block": None,
+        "end_block": 100,
+        "records_inserted": 0,
+        "records_skipped": 0,
+        "error_summary": error_summary,
+    }
 
 
 def test_export_y_cuaderno_usan_transfers_hub() -> None:
@@ -1082,8 +1111,11 @@ def test_boton_pie_wallet_reaplica_filtro_y_vuelve_a_primera_pagina(
     un fallo conserva lo cargado."""
     sincronizaciones: list[int | None] = []
 
-    def sincronizar(self: WalletService, wallet_id: int, chain_id: int | None = None) -> None:
+    def sincronizar(
+        self: WalletService, wallet_id: int, chain_id: int | None = None
+    ) -> list[dict[str, Any]]:
         sincronizaciones.append(wallet_id)
+        return [_resultado_red()]
 
     monkeypatch.setattr(WalletService, "sync_wallet", sincronizar)
     grabadas = _grabar_listados(monkeypatch)
@@ -1180,6 +1212,107 @@ def test_boton_pie_sincroniza_antes_de_recargar(
     llamadas.clear()
     _boton(viewer, "Sincronizar todo").click()
     assert llamadas == [("banco",), ("wallet", wallet.id, CHAIN)]
+
+
+def test_pie_wallet_red_fallida_avisa_saneado_y_no_recarga(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 7 y RF-11: red `failed` → el aviso del pie muestra el `error_summary` saneado,
+    sin el banner de éxito y sin recargar el listado."""
+    url = "https://base.gateway.tenderly.co/clave-rpc-secreta"
+    wallet = cartera(session)
+    cadena(
+        session, wallet, code="ETH_TEST", dia=DIA, importe="1", direccion="incoming", simbolo="ETH"
+    )
+    session.commit()
+
+    def sincronizar(
+        self: WalletService, wallet_id: int, chain_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        return [_resultado_red(status="failed", error_summary=f"429 Client Error ({url})")]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", sincronizar)
+    grabadas = _grabar_listados(monkeypatch)
+
+    viewer = build_transfers_hub(settings)
+    caja = _seccion_box(viewer, "Envío desde wallet")
+    _, _, _, listado = _pie_listado(caja)
+    _desplegable(viewer, "Cartera").value = wallet.id
+
+    llamadas = len(grabadas["wallet"])
+    antes = listado.value
+    _pie_seccion(viewer, "Envío desde wallet").click()
+
+    aviso = html.unescape(_aviso_de(caja, "Fallo al sincronizar la cartera en la red").value)
+    assert "429 Client Error" in aviso
+    assert "<endpoint>" in aviso
+    assert url not in aviso and "clave-rpc-secreta" not in aviso
+    assert "Cartera sincronizada" not in _html(caja), "no aparece el banner de éxito"
+    assert len(grabadas["wallet"]) == llamadas, "el listado no se recarga"
+    assert listado.value == antes, "el listado conserva las filas cargadas"
+
+
+def test_sincronizar_wallet_seccion_informa_el_fallo_de_la_red(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 8 y RF-11: en la sección «Sincronización» la red fallida informa su error
+    saneado en lugar del banner de éxito, y las demás redes continúan."""
+    url = "https://rpc.example.org/endpoint-secreto"
+    primera, segunda = (cartera(session) for _ in range(2))
+    for wallet in (primera, segunda):
+        cadena(
+            session,
+            wallet,
+            code="ETH_TEST",
+            dia=DIA,
+            importe="1",
+            direccion="incoming",
+            simbolo="ETH",
+        )
+    session.commit()
+    visitadas: list[int] = []
+
+    def sincronizar(
+        self: WalletService, wallet_id: int, chain_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        visitadas.append(wallet_id)
+        if wallet_id == primera.id:
+            return [_resultado_red(status="failed", error_summary=f"timeout contra {url}")]
+        return [_resultado_red()]
+
+    monkeypatch.setattr(WalletService, "sync_wallet", sincronizar)
+    viewer = build_transfers_hub(settings)
+    opciones = _opciones_wallet(viewer)
+    _desplegable(viewer, "Ingreso").value = _pata_wallet(opciones, primera.alias)
+    _desplegable(viewer, "Envío").value = _pata_wallet(opciones, segunda.alias)
+
+    _boton(viewer, "Sincronizar wallet").click()
+
+    assert visitadas == [primera.id, segunda.id], "las demás redes siguen sincronizándose"
+    vista = html.unescape(_html(_seccion_box(viewer, "Sincronización")))
+    assert "Fallo al sincronizar la cartera de la red base: timeout contra <endpoint>" in vista
+    assert url not in vista and "endpoint-secreto" not in vista
+    assert "Cartera de base sincronizada." in vista, "la red completa conserva su banner de éxito"
+
+
+def test_pie_banco_resume_contadores_ais_en_formato_espanol(
+    settings: Settings, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escenario 13 y RF-12: el aviso del pie bancario resume `result["sync"]` con
+    `format_sync_counters` (números en formato español), no con el diccionario crudo."""
+
+    def sincronizar(self: BankSyncService) -> dict[str, Any]:
+        return {"sync": {"inserted": 1234, "duplicates": 0, "skipped": 5}}
+
+    monkeypatch.setattr(BankSyncService, "sync_now", sincronizar)
+
+    viewer = build_transfers_hub(settings)
+    caja = _seccion_box(viewer, "Envío por transferencia bancaria")
+    _pie_seccion(viewer, "Envío por transferencia bancaria").click()
+
+    aviso = html.unescape(_aviso_de(caja, "Sincronización AIS").value)
+    assert "Sincronización AIS: 1.234 insertados, 0 duplicados, 5 omitidos" in aviso
+    assert "inserted" not in aviso and "{" not in aviso, "no se muestra el diccionario crudo"
 
 
 def test_boton_pie_estilo_y_ubicacion_por_seccion(settings: Settings, session: Session) -> None:

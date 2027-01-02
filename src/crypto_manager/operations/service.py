@@ -142,6 +142,8 @@ class OperationService:
         return tx
 
     def get_operation(self, op_id: str) -> Operation | None:
+        if is_blocked(self.session, "operations", op_id):
+            return None
         return self.session.get(Operation, op_id)
 
     def list_operations(
@@ -164,7 +166,9 @@ class OperationService:
         text = text or params.get("text") or params.get("query")
         limit = params.get("limit", limit)
 
-        stmt = select(Operation)
+        stmt = select(Operation).where(
+            active_filter(self.session, "operations", Operation.id),
+        )
         if operation_type:
             stmt = stmt.where(Operation.operation_type == operation_type)
         if status:
@@ -432,6 +436,7 @@ class AccountingService:
         operations_this_month = len(
             self.session.scalars(
                 select(Operation.id).where(
+                    active_filter(self.session, "operations", Operation.id),
                     Operation.occurred_at >= month_start_local.astimezone(UTC),
                     Operation.occurred_at < month_end_utc,
                 )
@@ -440,12 +445,20 @@ class AccountingService:
 
         unmatched_bank = len(
             self.session.scalars(
-                select(BankTransaction.id).where(BankTransaction.operation_id.is_(None))
+                select(BankTransaction.id).where(
+                    active_filter(self.session, "bank_transactions", BankTransaction.id),
+                    BankTransaction.operation_id.is_(None),
+                )
             ).all()
         )
         unmatched_chain = len(
             self.session.scalars(
-                select(BlockchainTransaction.id).where(BlockchainTransaction.operation_id.is_(None))
+                select(BlockchainTransaction.id).where(
+                    active_filter(
+                        self.session, "blockchain_transactions", BlockchainTransaction.id
+                    ),
+                    BlockchainTransaction.operation_id.is_(None),
+                )
             ).all()
         )
 
@@ -615,7 +628,7 @@ class BankSyncService:
             else (primary.asc(), tie_breaker.asc())
         )
         stmt = stmt.order_by(*order)
-        return [_bank_transaction_dict(tx) for tx in self.session.scalars(stmt).all()]
+        return [_bank_transaction_dict(tx, self.session) for tx in self.session.scalars(stmt).all()]
 
     def summary(self, filters: BankTransactionFilter | None = None) -> dict[str, Any]:
         """Resumen agregado en EUR de los mismos movimientos que ``list_transactions``.
@@ -636,7 +649,7 @@ class BankSyncService:
         tx = self.session.scalar(stmt)
         if tx is None or is_blocked(self.session, "bank_transactions", transaction_id):
             raise NotFoundError(f"Transacción bancaria {transaction_id} no encontrada")
-        return _bank_transaction_dict(tx)
+        return _bank_transaction_dict(tx, self.session)
 
 
 def _summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -676,8 +689,11 @@ def _cash_movement_dict(mov: CashMovement) -> dict[str, Any]:
     }
 
 
-def _bank_transaction_dict(tx: BankTransaction) -> dict[str, Any]:
-    """Serializa un movimiento bancario y sus documentos para la capa de UI."""
+def _bank_transaction_dict(tx: BankTransaction, session: Session) -> dict[str, Any]:
+    """Serializa un movimiento bancario y sus documentos para la capa de UI.
+
+    Los documentos bloqueados por retención quedan fuera: la ficha no lee filas bloqueadas.
+    """
     return {
         "id": tx.id,
         "account_id": tx.account_id,
@@ -707,6 +723,7 @@ def _bank_transaction_dict(tx: BankTransaction) -> dict[str, Any]:
                 "uploaded_at": doc.uploaded_at,
             }
             for doc in sorted(tx.documents, key=lambda d: (d.uploaded_at, d.id), reverse=True)
+            if not is_blocked(session, "documents", doc.id)
         ],
     }
 

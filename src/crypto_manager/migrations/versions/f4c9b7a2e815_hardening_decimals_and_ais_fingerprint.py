@@ -46,29 +46,39 @@ def _decimal_check(column: str, *, positive: bool = False) -> str:
 
 
 def _ais_fingerprint(account_id: int, tx: dict) -> str:
-    """Misma huella estable que `banking.enable_banking._fingerprint`, sin depender del módulo."""
+    """Misma huella estable que `banking.enable_banking._fingerprint`, sin depender del módulo.
+
+    Clave idéntica a la del importador: importe en texto decimal canónico corto (sin exponente,
+    «10.5» y «10.50» dan el mismo texto) e identificador `entry_reference` o, cuando falta,
+    concepto (remittance unida) y contraparte (acreedor o deudor según la dirección).
+    """
     import hashlib
     import json
 
     raw_amount = tx.get("transaction_amount")
     amount = raw_amount.get("amount") if isinstance(raw_amount, dict) else raw_amount
     try:
-        amount_text = str(Decimal("0.00") if amount is None else Decimal(str(amount)))
+        decimal_amount = Decimal("0.00") if amount is None else Decimal(str(amount))
     except (InvalidOperation, ValueError) as exc:
         raise RuntimeError("No se puede recalcular la huella AIS: importe no decimal") from exc
-    canonical = json.dumps(
-        {
-            "provider": "enable_banking",
-            "account_id": account_id,
-            "entry_reference": tx.get("entry_reference"),
-            "booking_date": tx.get("booking_date"),
-            "value_date": tx.get("value_date"),
-            "amount": amount_text,
-            "indicator": tx.get("credit_debit_indicator"),
-        },
-        sort_keys=True,
-        default=str,
-    )
+    entry_reference = tx.get("entry_reference")
+    indicator = tx.get("credit_debit_indicator")
+    body = {
+        "provider": "enable_banking",
+        "account_id": account_id,
+        "entry_reference": entry_reference,
+        "booking_date": tx.get("booking_date"),
+        "value_date": tx.get("value_date"),
+        "amount": format(decimal_amount.normalize(), "f"),
+        "indicator": indicator,
+    }
+    if not entry_reference:
+        remittance = tx.get("remittance_information") or []
+        creditor = (tx.get("creditor") or {}).get("name")
+        debtor = (tx.get("debtor") or {}).get("name")
+        body["descripcion"] = " | ".join(str(x) for x in remittance) or None
+        body["contraparte"] = creditor if indicator != "CRDT" else debtor
+    canonical = json.dumps(body, sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -176,6 +186,9 @@ def upgrade() -> None:
 
     with op.batch_alter_table("tax_events") as batch:
         batch.alter_column("quantity", existing_type=sa.Numeric(38, 6), type_=sa.String(length=64))
+        batch.create_check_constraint(
+            op.f("ck_tax_events_quantity_non_negative"), _decimal_check("quantity")
+        )
 
     with op.batch_alter_table("transfer_link_legs") as batch:
         batch.drop_constraint(op.f("ck_transfer_link_legs_fx_rate_positive"), type_="check")
@@ -205,6 +218,7 @@ def downgrade() -> None:
         )
 
     with op.batch_alter_table("tax_events") as batch:
+        batch.drop_constraint(op.f("ck_tax_events_quantity_non_negative"), type_="check")
         batch.alter_column("quantity", existing_type=sa.String(length=64), type_=sa.Numeric(38, 6))
 
     with op.batch_alter_table("tax_lots") as batch:

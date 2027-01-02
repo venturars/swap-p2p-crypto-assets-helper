@@ -325,7 +325,8 @@ class WalletTransactionFilter(BaseModel):
     @field_validator("amount")
     @classmethod
     def check_amount(cls, value: Decimal | None) -> Decimal | None:
-        _check_scale(value, 2, "amount")
+        # Coherente con la columna ExactDecimal(64) de las cantidades cripto.
+        _check_scale(value, 64, "amount")
         return _positive_decimal(value, "amount")
 
     @field_validator("asset", "counterparty", "tx_hash", mode="before")

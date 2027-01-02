@@ -481,7 +481,10 @@ class TaxLot(Base):
 
 class TaxEvent(Base):
     __tablename__ = "tax_events"
-    __table_args__ = (Index("ix_tax_events_tax_year", "tax_year"),)
+    __table_args__ = (
+        Index("ix_tax_events_tax_year", "tax_year"),
+        CheckConstraint(_decimal_check("quantity"), name="quantity_non_negative"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     tax_year: Mapped[int] = mapped_column(Integer, nullable=False)

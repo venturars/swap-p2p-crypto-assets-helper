@@ -5,12 +5,14 @@ Raíz de composición del cuaderno `transfers_hub.ipynb`. Presenta lo devuelto p
 `BankSyncService`/`WalletService` para la sincronización, `CashService` para el alta manual y
 `TransferLinkService` para los candidatos y el enlace. Las secciones «Envío por transferencia
 bancaria» y «Envío desde wallet» son explicativas: muestran cómo se hace una transferencia desde
-el banco o desde la wallet propia y listan los movimientos ya registrados con filtro y paginación,
-sin ninguna acción que envíe dinero, firme o sincronice. No importa `models`, `banking`,
-`blockchain` ni `web3`. La calculadora es orientativa: sus cifras no se guardan ni se copian
-al enlace, que conserva la valoración real de cada movimiento, y la pantalla muestra la fuente
-de donde sale el tipo aplicado. Los errores salen saneados por `error_message`. Importes, tipos
-y precios son `Decimal` de extremo a extremo.
+el banco o desde la wallet propia y listan los movimientos ya registrados con filtro y paginación;
+sus pies sincronizan de solo lectura antes de recargar, y una red fallida muestra su error
+saneado sin banner de éxito ni recarga, sin enviar dinero ni firmar transacciones. No importa
+`models`, `banking`, `blockchain` ni `web3`. La calculadora es orientativa: sus cifras no se
+guardan ni se copian al enlace, que conserva la valoración real de cada movimiento, y la pantalla
+muestra la fuente de donde sale el tipo aplicado. Los errores salen saneados por `error_message`
+y los resúmenes de fallo de sincronización, por `mask_urls`. Importes, tipos y precios son
+`Decimal` de extremo a extremo.
 """
 
 from __future__ import annotations
@@ -40,11 +42,12 @@ from crypto_manager.operations.schemas import (
 )
 from crypto_manager.operations.service import BankSyncService, CashService, WalletService
 from crypto_manager.operations.transfer_links import TransferLinkService
-from crypto_manager.ui.errors import error_message
+from crypto_manager.ui.errors import error_message, mask_urls
 from crypto_manager.ui.formatting import (
     format_eur,
     format_number,
     format_plain,
+    format_sync_counters,
 )
 from crypto_manager.ui.theme import (
     FILTER_FIELD_CLASS,
@@ -183,6 +186,16 @@ def _filter_row(*controls: widgets.Widget, campos: bool = True) -> widgets.HBox:
 def render_error(exc: Exception, action: str = "completar la operación") -> str:
     """Error saneado en un banner; sin importes ni datos de contraparte."""
     return status_banner(f"Error al {action}: {error_message(exc)}", "error")
+
+
+def _red_fallida(results: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Primera red devuelta `failed` por `sync_wallet`; `None` si ninguna quedó en fallo."""
+    return next((entry for entry in results if str(entry.get("status")) == "failed"), None)
+
+
+def _resumen_fallo(red: dict[str, Any]) -> str:
+    """Resumen de fallo de una red, saneado con `mask_urls`: no expone el endpoint del RPC."""
+    return mask_urls(str(red.get("error_summary") or "fallo sin resumen"))
 
 
 def _pct_text(pct: Decimal) -> str:
@@ -920,9 +933,21 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
             network = _leg_network(wallet_id, chain_id)
             try:
                 with _session() as session:
-                    WalletService(session, settings).sync_wallet(wallet_id, chain_id)
+                    results = WalletService(session, settings).sync_wallet(wallet_id, chain_id)
             except Exception as exc:
                 messages.append(render_error(exc, f"sincronizar la cartera de la red {network}"))
+                continue
+            failed = _red_fallida(results)
+            if failed is not None:
+                # Una red fallida informa su error saneado en lugar del banner de éxito; las
+                # demás redes siguen sincronizándose.
+                messages.append(
+                    status_banner(
+                        f"Fallo al sincronizar la cartera de la red {network}: "
+                        f"{_resumen_fallo(failed)}",
+                        "error",
+                    )
+                )
                 continue
             messages.append(status_banner(f"Cartera de {network} sincronizada.", "ok"))
         return messages
@@ -1027,24 +1052,44 @@ def build_transfers_hub(settings: Settings | None = None) -> widgets.VBox:
         if not bank_error.value:
             detalle = result.get("sync") if isinstance(result, dict) else None
             mensaje = (
-                f"Sincronización AIS: {detalle}" if detalle is not None else "Banco sincronizado."
+                f"Sincronización AIS: {format_sync_counters(detalle)}"
+                if detalle is not None
+                else "Banco sincronizado."
             )
             bank_error.value = status_banner(mensaje, "ok")
 
     def _on_sync_wallet_list(_button: widgets.Button) -> None:
-        """Sincroniza la cartera elegida en todas sus redes y recarga su listado."""
+        """Sincroniza la cartera elegida en todas sus redes y recarga su listado.
+
+        Con una red fallida el aviso muestra su `error_summary` saneado y no se recarga el
+        listado ni se muestra el banner de éxito. Una lista vacía (cartera sin redes) es un
+        aviso, no un fallo.
+        """
         if wallet_dd.value is None:
             _seccion(wallet_error, "recargar las transferencias de la cartera", _reload_wallet_list)
             return
         try:
             with _session() as session:
-                WalletService(session, settings).sync_wallet(wallet_dd.value)
+                results = WalletService(session, settings).sync_wallet(wallet_dd.value)
         except Exception as exc:
             wallet_error.value = render_error(exc, "sincronizar la cartera")
             return
+        failed = _red_fallida(results)
+        if failed is not None:
+            network = str(failed.get("network") or failed.get("chain_id") or "sin nombre")
+            wallet_error.value = status_banner(
+                f"Fallo al sincronizar la cartera en la red {network}: {_resumen_fallo(failed)}",
+                "error",
+            )
+            return
         _seccion(wallet_error, "recargar las transferencias de la cartera", _reload_wallet_list)
         if not wallet_error.value:
-            wallet_error.value = status_banner("Cartera sincronizada.", "ok")
+            if results:
+                wallet_error.value = status_banner("Cartera sincronizada.", "ok")
+            else:
+                wallet_error.value = status_banner(
+                    "La cartera no tiene redes para sincronizar.", "warning"
+                )
 
     btn_calc.on_click(_on_calc)
     btn_bank.on_click(_on_bank)

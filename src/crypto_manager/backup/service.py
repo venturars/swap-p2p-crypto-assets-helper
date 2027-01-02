@@ -310,3 +310,14 @@ class BackupService:
 
         reset_engine()
         self.session.expire_all()
+
+        # Los ficheros extraídos heredan el umask del proceso: al terminar se reponen los
+        # permisos restrictivos sobre la base y los justificantes restaurados (RF-14).
+        self.settings.ensure_directories()
+        restaurados = [db_path] + [item for item in docs_root.rglob("*") if item.is_file()]
+        for ruta in restaurados:
+            try:
+                ruta.chmod(0o600)
+            except OSError:
+                # En sistemas sin chmod POSIX se mantiene el permiso del sistema.
+                pass

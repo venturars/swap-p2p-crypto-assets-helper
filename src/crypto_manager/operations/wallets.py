@@ -23,7 +23,6 @@ from crypto_manager.models import (
     TaxEvent,
     TaxLot,
     Token,
-    TransferLink,
     TransferLinkLeg,
     Wallet,
     WalletNetwork,
@@ -32,6 +31,7 @@ from crypto_manager.models import (
 from crypto_manager.models.types import utcnow
 from crypto_manager.operations.errors import DomainError, NotFoundError
 from crypto_manager.operations.schemas import WalletCreate, WalletEdit
+from crypto_manager.operations.transfer_links import desactivar_enlaces_por_purga
 from crypto_manager.repositories import catalog
 from crypto_manager.repositories.audit import record_audit
 
@@ -440,47 +440,13 @@ class WalletRegistryService:
         )
 
     def _clear_link_legs(self, tx_ids: Any) -> int:
-        """Da de baja los enlaces afectados y elimina sus patas antes de purgar la cartera."""
+        """Da de baja los enlaces afectados y elimina todas sus patas antes de purgar la cartera."""
         legs = list(
             self.session.scalars(
                 select(TransferLinkLeg).where(TransferLinkLeg.blockchain_transaction_id.in_(tx_ids))
             ).all()
         )
-        if not legs:
-            return 0
-        link_ids = {leg.link_id for leg in legs}
-        now = utcnow()
-        for link in self.session.scalars(
-            select(TransferLink).where(TransferLink.id.in_(link_ids))
-        ).all():
-            if not link.is_active:
-                continue
-            before = {
-                "link_date": link.link_date,
-                "is_active": link.is_active,
-                "deactivated_at": link.deactivated_at,
-            }
-            link.is_active = False
-            link.deactivated_at = now
-            link.updated_at = now
-            after = {
-                "link_date": link.link_date,
-                "is_active": link.is_active,
-                "deactivated_at": link.deactivated_at,
-            }
-            record_audit(
-                self.session,
-                "transfer_link",
-                str(link.id),
-                "deactivate",
-                before,
-                after,
-                reason="Baja por purga de cartera",
-            )
-        for leg in legs:
-            self.session.delete(leg)
-        self.session.flush()
-        return len(legs)
+        return desactivar_enlaces_por_purga(self.session, legs, reason="Baja por purga de cartera")
 
     def _delete_count(self, statement: Any) -> int:
         result = self.session.execute(statement)

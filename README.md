@@ -52,6 +52,6 @@ uv run alembic check           # esquema igual a los modelos
 - [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación y finalidad de datos personales.
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.
-- [docs/status.md](docs/status.md) — estado de las fases, decisiones cerradas y procedimiento para migrar una base anterior a las migraciones.
+- [docs/status.md](docs/status.md) — estado de las capacidades, decisiones cerradas y procedimiento para migrar una base anterior a las migraciones.
 
 La aplicación **no genera ni presenta declaraciones fiscales** ni modelos 172, 173 o 721. Prepara información trazable para revisión de un profesional cualificado.
