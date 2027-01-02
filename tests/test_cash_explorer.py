@@ -186,7 +186,7 @@ def test_alta_actualiza_lista_resumen_y_saldo(settings: Settings, session: Sessi
         direction="outgoing",
     )
     viewer = cash_explorer.build_cash_explorer(settings)
-    assert "Saldo de efectivo EUR:</strong> 90.15" in _html(viewer)
+    assert "Saldo de efectivo EUR:</strong> 90,15" in _html(viewer)
 
     _rellenar_alta(
         viewer,
@@ -199,15 +199,15 @@ def test_alta_actualiza_lista_resumen_y_saldo(settings: Settings, session: Sessi
 
     html = _html(viewer)
     assert "Movimiento registrado." in html
-    assert "Saldo de efectivo EUR:</strong> 90.05" in html
+    assert "Saldo de efectivo EUR:</strong> 90,05" in html
     assert "Ferretería Ejemplo" in html
-    assert '<div class="cm-cell">0.10</div>' in html
+    assert '<div class="cm-cell">0,10</div>' in html
     assert _contar_movimientos(session) == 4
 
 
 def test_saldo_negativo_se_muestra_con_signo_menos() -> None:
     # CB-08 en la presentación: el saldo negativo lleva signo menos.
-    assert "-10.00" in render_cash_balance(Decimal("-10.00"))
+    assert "-10,00" in render_cash_balance(Decimal("-10.00"))
 
 
 def test_sin_movimientos_muestra_estado_vacio(settings: Settings) -> None:
@@ -216,7 +216,7 @@ def test_sin_movimientos_muestra_estado_vacio(settings: Settings) -> None:
 
     html = _html(viewer)
     assert "No hay movimientos de efectivo que cumplan los criterios." in html
-    assert "Saldo de efectivo EUR:</strong> 0.00" in html
+    assert "Saldo de efectivo EUR:</strong> 0,00" in html
     assert "<td>0</td>" in html
     assert _filas_lista(viewer) == []
     assert not [w for w in _walk(viewer) if _es_seleccion(w)]
@@ -232,7 +232,7 @@ def test_resumen_presenta_totales_con_recuento() -> None:
             "count": 3,
         }
     )
-    assert "<td>120.15</td><td>30.00</td><td>90.15</td><td>3</td>" in html
+    assert "<td>120,15</td><td>30,00</td><td>90,15</td><td>3</td>" in html
 
 
 # --- Corrección y ficha ---
@@ -264,7 +264,7 @@ def test_correccion_desde_el_cuaderno(settings: Settings, session: Session) -> N
 
     html = _html(viewer)
     assert "Corrección registrada." in html
-    assert "Saldo de efectivo EUR:</strong> 55.00" in html
+    assert "Saldo de efectivo EUR:</strong> 55,00" in html
     actualizaciones = _auditoria_update(session, mov_id)
     assert len(actualizaciones) == 1
     assert Decimal(str(actualizaciones[0].before_json["amount_eur"])) == Decimal("50.00")
@@ -291,14 +291,14 @@ def test_ficha_muestra_importe_exacto(settings: Settings, session: Session) -> N
         description="Material",
     )
     viewer = cash_explorer.build_cash_explorer(settings)
-    assert "99.99 EUR" in _html(viewer), "RF-07: al cargar manda la primera fila"
+    assert "99,99 EUR" in _html(viewer), "RF-07: al cargar manda la primera fila"
 
     _boton_seleccion(_fila_por_texto(viewer, "Ferretería Ejemplo")).click()
 
     html = _html(viewer)
     assert "Importe EUR</div>" in html
-    assert "12.30 EUR" in html
-    assert "99.99 EUR" not in html, "CB-04: la ficha señala la fila elegida"
+    assert "12,30 EUR" in html
+    assert "99,99 EUR" not in html, "CB-04: la ficha señala la fila elegida"
     for valor in ("Ferretería Ejemplo", "Material", "salida"):
         assert valor in html
     # RF-10: la ficha no muestra recibo ni notas.
@@ -389,7 +389,7 @@ def test_error_saneado_no_repite_valores(
     html = _html(viewer)
     assert "Error al guardar el movimiento" in html
     assert "amount_eur" in html
-    assert "5.55" not in html
+    assert "5,55" not in html
     assert "Ref-secreta-9" not in html
     assert _contar_movimientos(session) == 0
 
@@ -447,7 +447,7 @@ def test_error_de_validacion_no_repite_el_valor() -> None:
     texto = render_error(error.value, "guardar el movimiento")
     assert "counterparty_reference" in texto
     assert "amount_eur" in texto
-    assert "5.55" not in texto
+    assert "5,55" not in texto
     assert "X" * 300 not in texto
 
 
@@ -652,7 +652,7 @@ def test_seleccion_del_movimiento_desde_la_fila(settings: Settings, session: Ses
     assert all(
         _boton_seleccion(f).description == "Seleccionar" for i, f in enumerate(filas) if i != 2
     )
-    assert "10.00 EUR" in _html(viewer), "La ficha muestra el importe exacto de la fila pulsada"
+    assert "10,00 EUR" in _html(viewer), "La ficha muestra el importe exacto de la fila pulsada"
 
 
 def test_la_seleccion_acompana_a_paginas_filtros_y_correccion(
@@ -676,35 +676,35 @@ def test_la_seleccion_acompana_a_paginas_filtros_y_correccion(
     _boton_seleccion(filas[1]).click()  # día 11, visible en la primera página
     filas = _filas_lista(viewer)
     assert ROW_SELECTED_CLASS in filas[1]._dom_classes
-    assert "11.00 EUR" in _html(viewer)
+    assert "11,00 EUR" in _html(viewer)
 
     _button(viewer, "»").click()
     filas = _filas_lista(viewer)
     assert len(filas) == 2
     assert ROW_SELECTED_CLASS in filas[0]._dom_classes, "CB-04: fuera de página manda la primera"
     assert sum(ROW_SELECTED_CLASS in f._dom_classes for f in filas) == 1
-    assert "2.00 EUR" in _html(viewer)
-    assert "11.00 EUR" not in _html(viewer), (
+    assert "2,00 EUR" in _html(viewer)
+    assert "11,00 EUR" not in _html(viewer), (
         "CB-04: la ficha no señala un movimiento fuera de página"
     )
 
     _button(viewer, "1").click()
     filas = _filas_lista(viewer)
     assert ROW_SELECTED_CLASS in filas[0]._dom_classes
-    assert "12.00 EUR" in _html(viewer)
+    assert "12,00 EUR" in _html(viewer)
 
     _by_description(viewer, widgets.Text, "Texto").value = "Mov 0"
     _button(viewer, "Aplicar filtros").click()
     filas = _filas_lista(viewer)
     assert len(filas) == 9
     assert ROW_SELECTED_CLASS in filas[0]._dom_classes, "CB-04: al filtrar manda la primera visible"
-    assert "9.00 EUR" in _html(viewer)
-    assert "12.00 EUR" not in _html(viewer)
+    assert "9,00 EUR" in _html(viewer)
+    assert "12,00 EUR" not in _html(viewer)
 
     _button(viewer, "Corregir seleccionado").click()
     html = _html(viewer)
     assert f"Corregir movimiento {ids[9]}" in html, "RF-08: corrige la fila elegida"
-    assert _by_description(viewer, widgets.Text, "Importe EUR").value == "9.00"
+    assert _by_description(viewer, widgets.Text, "Importe EUR").value == "9"
     assert _by_description(viewer, widgets.Text, "Fecha").value == "2026-06-09"
 
 
@@ -760,7 +760,7 @@ def test_importes_de_la_lista_son_decimal_sin_float() -> None:
         "description": None,
     }
     hijos = cash_explorer._movement_widgets([fila], None, lambda _mov_id: None)
-    assert '<div class="cm-cell">0.10</div>' in _unir_html(hijos)
+    assert '<div class="cm-cell">0,10</div>' in _unir_html(hijos)
 
 
 def test_fecha_de_la_lista_es_dia_de_madrid() -> None:
@@ -796,7 +796,7 @@ def test_lista_muestra_las_cinco_columnas_de_siempre() -> None:
     valores = [
         re.sub(r"<[^>]+>", "", w.value) for w in _walk(fila_widget) if isinstance(w, widgets.HTML)
     ]
-    assert valores == ["2026-06-10", "salida", "2.50", "Ana", "Material"]
+    assert valores == ["2026-06-10", "salida", "2,50", "Ana", "Material"]
 
 
 # --- Botón «Hoy», descripción multilínea y formulario sin recibo ni notas (RF-08 a RF-10) ---

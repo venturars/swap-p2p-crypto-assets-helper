@@ -6,7 +6,7 @@ esquema (dirección única, pareja cartera y red única) se comprueban con la ba
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -24,6 +24,8 @@ from crypto_manager.models import (
     BlockchainTransaction,
     SyncHistory,
     Token,
+    TransferLink,
+    TransferLinkLeg,
     Wallet,
     WalletNetwork,
     WalletToken,
@@ -640,6 +642,44 @@ def test_purga_destruye_bloqueados_vencidos(session: Session) -> None:
     assert purga.entity_id == str(creada["id"])
     assert WALLET_A not in str(purga.reason or "")
     assert "Para purgar" not in str(purga.reason or "")
+
+
+def test_purga_con_movimiento_enlazado_da_de_baja_el_enlace(session: Session) -> None:
+    """La purga retira las patas de enlace antes de borrar la transacción, sin romper FKs."""
+    service = WalletRegistryService(session)
+    creada = _alta(service)
+    fila = _wallet_row(session, creada["id"])
+    assert fila is not None
+    _add_transaction(session, fila, "0x" + "d" * 64)
+    btc = session.scalars(select(BlockchainTransaction)).one()
+    link = TransferLink(link_date=date(2026, 3, 1), notes="", is_active=True)
+    session.add(link)
+    session.flush()
+    session.add(
+        TransferLinkLeg(
+            link_id=link.id,
+            side="outgoing",
+            blockchain_transaction_id=btc.id,
+            asset_code="USDC_BASE",
+            eur_value=Decimal("1.00"),
+            fx_rate_eur_usd=Decimal("1.08"),
+            fx_rate_date=date(2026, 3, 1),
+            fx_source="manual",
+        )
+    )
+    session.commit()
+    resultado = service.deactivate_wallet(creada["id"], confirm=True)
+    session.commit()
+
+    contadores = service.purge_expired_blocks(now=resultado["blocked_until"] + timedelta(days=1))
+    session.commit()
+
+    assert contadores["transfer_link_legs"] == 1
+    assert session.scalars(select(TransferLinkLeg)).all() == []
+    assert session.get(TransferLink, link.id) is not None
+    assert session.get(TransferLink, link.id).is_active is False
+    assert session.get(BlockchainTransaction, btc.id) is None
+    assert session.get(Wallet, creada["id"]) is None
 
 
 def test_purga_no_toca_carteras_activas(session: Session) -> None:

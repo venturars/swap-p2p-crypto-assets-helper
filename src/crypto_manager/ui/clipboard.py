@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 
+from crypto_manager.operations.errors import DomainError
+
 _CLIPBOARD_TOOLS = (
     ("wl-copy",),
     ("xclip", "-selection", "clipboard"),
@@ -17,8 +19,12 @@ _CLIPBOARD_TOOLS = (
 )
 
 
+class ClipboardError(DomainError, RuntimeError):
+    """No hay herramienta local de portapapeles; mensaje seguro para la interfaz."""
+
+
 def copy_text(text: str) -> None:
-    """Copia texto al portapapeles local. Lanza ``RuntimeError`` si no hay herramienta."""
+    """Copia texto al portapapeles local. Lanza ``ClipboardError`` si no hay herramienta."""
     if sys.platform == "darwin":
         comando = ["pbcopy"]
     elif sys.platform.startswith("win"):
@@ -29,5 +35,8 @@ def copy_text(text: str) -> None:
             [],
         )
     if not comando:
-        raise RuntimeError("No hay una herramienta de portapapeles disponible en este sistema.")
+        raise ClipboardError(
+            "No hay una herramienta de portapapeles disponible en este sistema.",
+            code="PORTAPAPELES_NO_DISPONIBLE",
+        )
     subprocess.run(comando, input=text, text=True, check=True, timeout=5)

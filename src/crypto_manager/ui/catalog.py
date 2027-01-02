@@ -177,7 +177,12 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
     red_chain = widgets.IntText(description="chain_id", layout=FIELD_LAYOUT, style=field_style())
     red_name = widgets.Text(description="Nombre", layout=FIELD_LAYOUT, style=field_style())
     red_explorer = widgets.Text(description="Explorador", layout=FIELD_LAYOUT, style=field_style())
-    red_rpc = widgets.Text(description="RPC", layout=FIELD_LAYOUT, style=field_style())
+    red_rpc = widgets.Text(
+        description="RPC",
+        placeholder="Nueva URL RPC; vacío conserva la actual",
+        layout=FIELD_LAYOUT,
+        style=field_style(),
+    )
     red_inicio = widgets.Text(
         description="Inicio",
         placeholder="AAAA-MM-DD (vacío = bloque 0)",
@@ -237,7 +242,8 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
         red_chain.value = 0 if nueva else actual["chain_id"]
         red_name.value = "" if nueva else actual["name"]
         red_explorer.value = "" if nueva else actual["explorer_url"]
-        red_rpc.value = "" if nueva else actual["rpc_url"]
+        # La URL guardada puede llevar clave: no se envía al estado del widget del navegador.
+        red_rpc.value = ""
         red_inicio.value = (
             ""
             if nueva or actual["sync_start_date"] is None
@@ -282,12 +288,13 @@ def build_catalog(settings: Settings | None = None) -> widgets.VBox:
 
     def _guardar_red(_: Any) -> None:
         chain = red_selector.value
-        cambios = {
+        cambios: dict[str, Any] = {
             "name": red_name.value,
             "explorer_url": red_explorer.value,
-            "rpc_url": red_rpc.value,
             "sync_start_date": _parse_start_date(red_inicio.value),
         }
+        if red_rpc.value.strip():
+            cambios["rpc_url"] = red_rpc.value
 
         def accion(servicio: CatalogService) -> str:
             servicio.update_network(chain, cambios, reason="edición desde el cuaderno")

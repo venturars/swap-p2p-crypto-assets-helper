@@ -21,7 +21,6 @@ from typing import Any
 import ipywidgets as widgets
 from sqlalchemy.orm import Session
 
-from crypto_manager.config.logging import redact_text
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.errors import DomainError
@@ -30,6 +29,8 @@ from crypto_manager.operations.schemas import WalletTransactionFilter
 from crypto_manager.operations.service import WalletService
 from crypto_manager.operations.wallets import WalletRegistryService
 from crypto_manager.ui.clipboard import copy_text
+from crypto_manager.ui.errors import error_message, mask_urls
+from crypto_manager.ui.formatting import format_eur, format_number
 from crypto_manager.ui.theme import (
     CELL_LAYOUT,
     FILTER_FIELD_CLASS,
@@ -88,14 +89,14 @@ def _abbreviate_addresses(text: str) -> str:
     return _ADDRESS_PATTERN.sub(lambda match: _abbrev(match.group(0)), text)
 
 
-def _num(value: Decimal | int) -> str:
-    """Muestra un importe tal cual está en la base, sin redondear ni estimar."""
-    return format(Decimal(value), "f")
+def _num(value: Decimal | int | None) -> str:
+    """Importe en formato español: punto de millar y coma decimal; «sin valor» si falta."""
+    return "sin valor" if value is None else format_number(value)
 
 
 def _eur(value: Decimal | None) -> str:
     """Valor en EUR con su unidad, o «sin valor» si no hay tipo o la moneda no se valora."""
-    return "sin valor" if value is None else f"{_num(value.normalize())} EUR"
+    return "sin valor" if value is None else f"{format_eur(value)} EUR"
 
 
 def _when(value: datetime | None) -> str:
@@ -124,8 +125,9 @@ def _row(cells: list[Any]) -> str:
 
 
 def _error_text(exc_or_text: Any) -> str:
-    """Texto de error saneado: sin credenciales y con direcciones abreviadas."""
-    return _abbreviate_addresses(redact_text(str(exc_or_text)))
+    """Texto de error saneado: sin URLs ni credenciales y con direcciones abreviadas."""
+    text = error_message(exc_or_text) if isinstance(exc_or_text, Exception) else str(exc_or_text)
+    return _abbreviate_addresses(mask_urls(text))
 
 
 def render_wallet_summary(summary: dict[str, Any]) -> str:
@@ -536,7 +538,8 @@ def _parse_amount(text: str) -> Decimal | None:
     if not value:
         return None
     try:
-        amount = Decimal(value)
+        # La coma decimal española se normaliza a punto antes de construir el Decimal.
+        amount = Decimal(value.replace(",", "."))
     except InvalidOperation as exc:
         raise DomainError("Importe no válido", code="FILTRO_NO_VALIDO") from exc
     if not amount.is_finite():
@@ -772,7 +775,7 @@ def build_wallet_explorer(
         for index in range(first, last):
             numero = widgets.Button(
                 description=str(index + 1),
-                tooltip=f"Página {index + 1}",
+                tooltip=f"Página {format_number(index + 1)}",
                 layout=widgets.Layout(width="auto"),
             )
             if index == current:
@@ -805,7 +808,7 @@ def build_wallet_explorer(
             current, _copy_counterparty, state["selected"], _select_tx
         )
         page_view.value = (
-            f"<p>Página {state['page'] + 1} de {pages} · {_esc(len(rows))} transacciones</p>"
+            f"<p>Página {format_number(state['page'] + 1)} de {format_number(pages)} · {format_number(len(rows))} transacciones</p>"
             if rows
             else ""
         )
@@ -871,7 +874,7 @@ def build_wallet_explorer(
         start = state["volume_page"] * PAGE_SIZE
         volume_view.value = render_volume(rows[start : start + PAGE_SIZE])
         volume_page_view.value = (
-            f"<p>Página {state['volume_page'] + 1} de {pages} · {_esc(len(rows))} filas</p>"
+            f"<p>Página {format_number(state['volume_page'] + 1)} de {format_number(pages)} · {format_number(len(rows))} filas</p>"
             if rows
             else ""
         )

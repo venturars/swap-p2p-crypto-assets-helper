@@ -36,7 +36,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settin
         "DATABASE_URL": f"sqlite:///{db_path}",
         "DOCUMENTS_DIR": str(tmp_path / "private_documents"),
         "BACKUP_DIR": str(tmp_path / "backups"),
-        "SYNC_ON_STARTUP": "false",
+        "BACKUP_ENCRYPTION_KEY": "clave-de-prueba-para-cifrado-local-solo-tests",
         "LOG_LEVEL": "INFO",
         "DISPLAY_TIMEZONE": "Europe/Madrid",
     }

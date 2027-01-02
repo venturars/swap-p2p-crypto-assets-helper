@@ -4,7 +4,7 @@ Solo presenta lo que devuelven los servicios ``AccountOverviewService``, ``Trans
 y ``aggregate_profit``. No importa ``models``, ``banking``, ``blockchain`` ni ``web3``. Los
 importes, tipos y precios son ``Decimal`` de extremo a extremo; ninguno pasa por ``float``.
 Los errores se muestran saneados con ``error_message``. El resultado es caja operativa, no el
-cálculo fiscal FIFO de la Fase 5.
+cálculo fiscal FIFO (pendiente).
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from crypto_manager.operations.schemas import (
 )
 from crypto_manager.operations.transfer_links import TransferLinkService
 from crypto_manager.ui.errors import error_message
+from crypto_manager.ui.formatting import format_eur, format_number
 from crypto_manager.ui.theme import (
     CELL_LAYOUT,
     FILTER_FIELD_CLASS,
@@ -117,10 +118,8 @@ def _esc(value: Any) -> str:
 
 
 def _num(value: Decimal | int | None) -> str:
-    """Importe tal cual está en el servicio; «sin valor» si falta."""
-    if value is None:
-        return "sin valor"
-    return format(Decimal(value), "f")
+    """Importe en formato español: punto de millar y coma decimal; «sin valor» si falta."""
+    return "sin valor" if value is None else format_number(value)
 
 
 def _row(cells: list[Any]) -> str:
@@ -185,7 +184,7 @@ def _eur_label(value: Decimal | None) -> str:
     """Valor EUR de un candidato: dos decimales con sufijo, o «sin tipo» si no hay tipo local."""
     if value is None:
         return _NO_TYPE
-    return f"{Decimal(value):.2f}".replace(".", ",") + " EUR"
+    return format_eur(value) + " EUR"
 
 
 def _full_id(leg: dict[str, Any]) -> str:
@@ -561,7 +560,7 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
         for index in range(first, last):
             numero = widgets.Button(
                 description=str(index + 1),
-                tooltip=f"Página {index + 1}",
+                tooltip=f"Página {format_number(index + 1)}",
                 layout=widgets.Layout(width="auto"),
             )
             if index == current:
@@ -593,7 +592,9 @@ def build_accounts_hub(settings: Settings | None = None) -> widgets.VBox:
             state["selected"] = selectable[0] if selectable else None
         links_view.children = [render_links(current, state["selected"], _select)]
         page_view.value = (
-            f"<p>Página {state['page'] + 1} de {pages} · {len(rows)} enlaces</p>" if rows else ""
+            f"<p>Página {format_number(state['page'] + 1)} de {format_number(pages)} · {format_number(len(rows))} enlaces</p>"
+            if rows
+            else ""
         )
         pagination_box.children = _pagination_buttons(pages) if rows else []
         _show_detail(state["selected"])

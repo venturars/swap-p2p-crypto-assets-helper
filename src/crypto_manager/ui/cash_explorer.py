@@ -31,6 +31,7 @@ from crypto_manager.operations.schemas import (
 )
 from crypto_manager.operations.service import CashService
 from crypto_manager.ui.errors import error_message
+from crypto_manager.ui.formatting import format_number, format_plain
 from crypto_manager.ui.theme import (
     CELL_LAYOUT,
     FILTER_FIELD_CLASS,
@@ -70,9 +71,9 @@ def _esc(value: Any) -> str:
     return html.escape("" if value is None else str(value))
 
 
-def _num(value: Decimal | int) -> str:
-    """Muestra un importe tal cual está en la base, sin redondear ni estimar."""
-    return format(Decimal(value), "f")
+def _num(value: Decimal | int | None) -> str:
+    """Importe en formato español: punto de millar y coma decimal; «sin valor» si falta."""
+    return "sin valor" if value is None else format_number(value)
 
 
 def _dash(value: Any) -> str:
@@ -388,7 +389,7 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
         for index in range(first, last):
             numero = widgets.Button(
                 description=str(index + 1),
-                tooltip=f"Página {index + 1}",
+                tooltip=f"Página {format_number(index + 1)}",
                 layout=widgets.Layout(width="auto"),
             )
             if index == current:
@@ -412,7 +413,7 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
             state["selected"] = current[0]["id"] if current else None
         list_box.children = _movement_widgets(current, state["selected"], _select_movement)
         page_view.value = (
-            f"<p>Página {state['page'] + 1} de {pages} · {len(rows)} movimientos</p>"
+            f"<p>Página {format_number(state['page'] + 1)} de {format_number(pages)} · {format_number(len(rows))} movimientos</p>"
             if rows
             else ""
         )
@@ -531,7 +532,7 @@ def build_cash_explorer(settings: Settings | None = None) -> widgets.VBox:
         state["editing"] = mov_id
         form_title.value = f"<h4>Corregir movimiento {_esc(mov_id)}</h4>"
         form_date.value = _local_day(row["occurred_at"])
-        form_amount.value = _num(row["amount_eur"])
+        form_amount.value = format_plain(row["amount_eur"])
         form_direction.value = row["direction"]
         form_counterparty.value = row["counterparty_reference"] or ""
         form_description.value = row["description"] or ""

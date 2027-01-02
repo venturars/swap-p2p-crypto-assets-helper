@@ -24,12 +24,13 @@ Los cuadernos de `src/crypto_manager/ui/` son la interfaz interactiva. La base S
 
 | Variable                                                                               | Uso                                                                                                                                                                                |
 | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`, `DOCUMENTS_DIR`, `BACKUP_DIR`                                          | Rutas locales de la BD, documentos y copias.                                                                                                                                       |
+| `DATABASE_URL`, `DOCUMENTS_DIR`, `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`                 | Rutas locales de la BD, documentos y copias, y clave de cifrado de los respaldos (generarla con `openssl rand -base64 32`; obligatoria para crear y restaurar copias).            |
 | `JUPYTER_TOKEN`, `jupyter_port` (`JUPYTER_PORT`)                                       | Token y puerto del servidor local; el token nunca se muestra en celdas ni logs.                                                                                                    |
 | `DEFAULT_COMMISSION_PCT`                                                               | Comisión global por defecto (`0.025` = 2,5 %), sustituible por operación.                                                                                                          |
 | `FX_API_BASE_URL`, `FX_RATE_SOURCE`, `FX_RATE_PROVIDER`, `USD_STABLECOIN_SYMBOLS`      | Fuente del tipo EUR/USD para valorar saldos en EUR (`frankfurter` con caché en `exchange_rates`, o `manual` leyendo solo esa tabla) y símbolos de stablecoins USD con paridad 1:1. |
 | `RPC_MAX_BLOCK_RANGE`                                                                  | Lotes máximos de `eth_getLogs`; el cliente reduce el rango si el proveedor anuncia un tope menor.                                                                                  |
 | `ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY_PATH`, `ENABLEBANKING_REDIRECT_URL` | Lectura AIS autónoma de Revolut (opcional; ver `bank_explorer.ipynb`). La clave RSA queda fuera del repositorio.                                                                   |
+| `COINGECKO_API_BASE_URL`, `COINGECKO_IDS`                                              | Precios cripto orientativos de la calculadora vía CoinGecko público (sin clave) y mapeo `SÍMBOLO:id`.                                                                           |
 | `TAX_REPURCHASE_RULE`                                                                  | `allow_loss` (por defecto) o `defer_loss`; política fiscal de recompra con pérdidas.                                                                                               |
 
 ## Comprobaciones
@@ -49,9 +50,8 @@ uv run alembic check           # esquema igual a los modelos
 - [AGENTS.md](AGENTS.md) — mapa de documentos y comandos para quien trabaja en el repositorio.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — capas, invariantes, flujos y verificación de fronteras.
 - [docs/ERD.md](docs/ERD.md) — diagrama entidad-relación y finalidad de datos personales.
-- [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) — fases 1 a 6, criterios de aceptación y tests.
 - [docs/SECURITY.md](docs/SECURITY.md) — seguridad, privacidad y criterio RGPD/LOPDGDD orientativo.
 - [docs/tree.md](docs/tree.md) — estructura del proyecto.
-- [docs/status.md](docs/status.md) — estado de las fases, decisiones cerradas y procedimiento para migrar una base anterior a las migraciones.
+- [docs/status.md](docs/status.md) — estado de las capacidades, decisiones cerradas y procedimiento para migrar una base anterior a las migraciones.
 
 La aplicación **no genera ni presenta declaraciones fiscales** ni modelos 172, 173 o 721. Prepara información trazable para revisión de un profesional cualificado.

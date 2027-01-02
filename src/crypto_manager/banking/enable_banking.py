@@ -13,7 +13,7 @@ import hashlib
 import json
 import time
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import uuid4
 
@@ -25,7 +25,6 @@ from sqlalchemy import select
 
 from crypto_manager.banking.base import BankProvider
 from crypto_manager.config.constants import ASSET_EUR
-from crypto_manager.config.logging import redact_text
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import BankAccount, BankTransaction, ImportBatch, SyncHistory
 from crypto_manager.models.types import iso_utc, utcnow
@@ -36,7 +35,13 @@ _BACKOFF_SECONDS = (1, 2, 4, 8)
 
 
 class EnableBankingError(RuntimeError):
-    """Error de integración con la API de Enable Banking, sin secretos en el mensaje."""
+    """Error de integración con la API de Enable Banking, sin secretos en el mensaje.
+
+    Lleva ``code`` para que la capa de presentación lo distinga del resto de excepciones sin
+    importar ``banking`` (contrato de fronteras).
+    """
+
+    code = "AIS_EXTERNO"
 
 
 def _b64url(data: bytes) -> str:
@@ -73,24 +78,51 @@ def _decimal_amount(value: Any) -> Decimal:
         value = value.get("amount")
     if value is None:
         return Decimal("0.00")
-    return Decimal(str(value))
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise EnableBankingError("Importe no válido en la respuesta de Enable Banking") from None
+    if not amount.is_finite():
+        raise EnableBankingError("Importe no finito en la respuesta de Enable Banking")
+    return amount
 
 
-def _fingerprint(provider: str, account_uid: str, tx: dict[str, Any], index: int) -> str:
-    canonical = json.dumps(
-        {
-            "provider": provider,
-            "account_uid": account_uid,
-            "entry_reference": tx.get("entry_reference"),
-            "booking_date": tx.get("booking_date"),
-            "value_date": tx.get("value_date"),
-            "amount": str(_decimal_amount(tx.get("transaction_amount"))),
-            "indicator": tx.get("credit_debit_indicator"),
-            "index": index,
-        },
-        sort_keys=True,
-        default=str,
-    )
+def _canonical_amount_text(value: Any) -> str:
+    """Importe del payload en texto decimal canónico corto, sin exponente.
+
+    «10.5» y «10.50» dan el mismo texto, así la escritura del importe no cambia la huella.
+    """
+    return format(_decimal_amount(value).normalize(), "f")
+
+
+def _fingerprint(provider: str, account_id: int, tx: dict[str, Any]) -> str:
+    """Huella estable de un movimiento: no depende de la posición en el listado de la API.
+
+    Usa el identificador local de la cuenta, los campos inmutables del payload y el importe en
+    forma canónica. La clave añade el identificador estable (`entry_reference`) y, cuando falta,
+    el concepto (remittance unida como la construye `get_transactions`) y la contraparte (nombre
+    del acreedor o deudor según la dirección), de modo que apuntes del mismo día e importe con
+    conceptos distintos no colapsen. La posición varía cuando entra un movimiento nuevo o cambia
+    la ventana de consulta, y con ella cambiaría la huella de los movimientos ya importados.
+    """
+    entry_reference = tx.get("entry_reference")
+    indicator = tx.get("credit_debit_indicator")
+    body: dict[str, Any] = {
+        "provider": provider,
+        "account_id": account_id,
+        "entry_reference": entry_reference,
+        "booking_date": tx.get("booking_date"),
+        "value_date": tx.get("value_date"),
+        "amount": _canonical_amount_text(tx.get("transaction_amount")),
+        "indicator": indicator,
+    }
+    if not entry_reference:
+        remittance = tx.get("remittance_information") or []
+        creditor = (tx.get("creditor") or {}).get("name")
+        debtor = (tx.get("debtor") or {}).get("name")
+        body["descripcion"] = " | ".join(str(x) for x in remittance) or None
+        body["contraparte"] = creditor if indicator != "CRDT" else debtor
+    canonical = json.dumps(body, sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -192,10 +224,8 @@ class EnableBankingProvider(BankProvider):
                 time.sleep(delay)
                 continue
             if not response.ok:
-                raise EnableBankingError(
-                    f"Enable Banking devolvió HTTP {response.status_code} "
-                    f"({redact_text(response.text[:200])})"
-                )
+                # El cuerpo puede incluir IBAN, nombres o importes del ASPSP: no se registra.
+                raise EnableBankingError(f"Enable Banking devolvió HTTP {response.status_code}")
             try:
                 return response.json()
             except ValueError as exc:
@@ -329,10 +359,24 @@ class EnableBankingProvider(BankProvider):
             while True:
                 data = self._request("GET", f"/accounts/{uid}/transactions", params=params)
                 for tx in data.get("transactions", []):
+                    raw_amount = tx.get("transaction_amount") or {}
+                    currency = raw_amount.get("currency") or ASSET_EUR
+                    if currency != ASSET_EUR:
+                        raise EnableBankingError(
+                            "Enable Banking devolvió un movimiento en divisa distinta de EUR"
+                        )
+                    try:
+                        date.fromisoformat(str(tx.get("booking_date")))
+                        if tx.get("value_date"):
+                            date.fromisoformat(str(tx["value_date"]))
+                    except (TypeError, ValueError):
+                        raise EnableBankingError(
+                            "Fecha no válida en la respuesta de Enable Banking"
+                        ) from None
                     indicator = tx.get("credit_debit_indicator")
                     direction = "incoming" if indicator == "CRDT" else "outgoing"
                     # El signo sigue la dirección: entradas positivas, salidas negativas.
-                    amount = _decimal_amount(tx.get("transaction_amount")).copy_abs()
+                    amount = _decimal_amount(raw_amount).copy_abs()
                     if direction == "outgoing":
                         amount = -amount
                     creditor = (tx.get("creditor") or {}).get("name")
@@ -345,8 +389,7 @@ class EnableBankingProvider(BankProvider):
                             "booking_date": tx.get("booking_date"),
                             "value_date": tx.get("value_date"),
                             "amount_eur": amount,
-                            "currency": (tx.get("transaction_amount") or {}).get("currency")
-                            or ASSET_EUR,
+                            "currency": currency,
                             "direction": direction,
                             "status": "completed" if tx.get("status") == "BOOK" else "pending",
                             "description": " | ".join(str(x) for x in remittance) or None,
@@ -394,7 +437,7 @@ class EnableBankingProvider(BankProvider):
         self.session.flush()
         inserted = 0
         duplicates = 0
-        for index, row in enumerate(rows):
+        for row in rows:
             account = account_by_uid.get(row["account_uid"])
             account_id = account.get("id") if account else None
             if account_id is None:
@@ -404,9 +447,7 @@ class EnableBankingProvider(BankProvider):
                 if db_account is None:
                     raise EnableBankingError("No hay cuenta bancaria registrada para la sesión AIS")
                 account_id = db_account.id
-            fingerprint = _fingerprint(
-                "enable_banking", row["account_uid"], row["raw_payload"], index
-            )
+            fingerprint = _fingerprint("enable_banking", account_id, row["raw_payload"])
             exists = self.session.execute(
                 select(BankTransaction.id).where(BankTransaction.fingerprint == fingerprint)
             ).scalar_one_or_none()

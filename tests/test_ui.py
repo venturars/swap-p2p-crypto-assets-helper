@@ -65,6 +65,13 @@ def test_criterio_comun_de_mensajes_de_error() -> None:
     assert "clave-secreta-321" not in dominio
     assert dominio.startswith("Fallo con")
 
+    mapeado = ui_errors.error_message(
+        errors.DomainError("Sin tipo para 2026-01-01", code="SIN_TIPO_EUR")
+    )
+    assert "Sin tipo EUR/USD" in mapeado
+    assert "2026-01-01" not in mapeado
+    assert ui_errors.error_message(errors.NotFoundError("Fila X")) == "Fila X"
+
     generico = ui_errors.error_message(RuntimeError("texto original con valor-999"))
     assert generico == ui_errors.GENERIC_ERROR_MESSAGE
     assert "valor-999" not in generico

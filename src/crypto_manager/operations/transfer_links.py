@@ -44,6 +44,7 @@ from crypto_manager.operations.schemas import (
     TransferLinkFilter,
 )
 from crypto_manager.repositories.audit import record_audit
+from crypto_manager.repositories.retention import active_filter, is_blocked
 
 _CENT = Decimal("0.01")
 _SIDES = ("incoming", "outgoing")
@@ -164,7 +165,10 @@ def _linked_sources(session: Session, exclude_link_id: int | None = None) -> set
     query = (
         select(TransferLinkLeg, TransferLink.id)
         .join(TransferLink, TransferLinkLeg.link_id == TransferLink.id)
-        .where(TransferLink.is_active.is_(True))
+        .where(
+            TransferLink.is_active.is_(True),
+            active_filter(session, "transfer_links", TransferLink.id),
+        )
     )
     used: set[tuple[str, int]] = set()
     for leg, link_id in session.execute(query).all():
@@ -254,6 +258,48 @@ def _link_dict(session: Session, link: TransferLink) -> dict[str, Any]:
     }
 
 
+def desactivar_enlaces_por_purga(
+    session: Session, legs: list[TransferLinkLeg], *, reason: str
+) -> int:
+    """Cierra los enlaces tocados por una purga y elimina todas sus patas.
+
+    Dados las patas a eliminar, recoge los ``link_id`` afectados, da de baja los enlaces activos
+    con asiento ``deactivate`` en ``audit_log`` y elimina todas las patas de esos enlaces para que
+    el llamador pueda borrar sus movimientos sin dejar enlaces a medias. Un enlace ya inactivo no
+    duplica el asiento; sin patas la llamada no hace nada. Devuelve las patas eliminadas.
+    """
+    if not legs:
+        return 0
+    link_ids = {leg.link_id for leg in legs}
+    now = utcnow()
+    for link in session.scalars(select(TransferLink).where(TransferLink.id.in_(link_ids))).all():
+        if not link.is_active:
+            continue
+        before = {
+            "link_date": link.link_date,
+            "is_active": link.is_active,
+            "deactivated_at": link.deactivated_at,
+        }
+        link.is_active = False
+        link.deactivated_at = now
+        link.updated_at = now
+        after = {
+            "link_date": link.link_date,
+            "is_active": link.is_active,
+            "deactivated_at": link.deactivated_at,
+        }
+        record_audit(
+            session, "transfer_link", str(link.id), "deactivate", before, after, reason=reason
+        )
+    afectadas = list(
+        session.scalars(select(TransferLinkLeg).where(TransferLinkLeg.link_id.in_(link_ids))).all()
+    )
+    for leg in afectadas:
+        session.delete(leg)
+    session.flush()
+    return len(afectadas)
+
+
 class TransferLinkService:
     """Alta, corrección, baja y consulta de enlaces de transferencia con auditoría."""
 
@@ -276,6 +322,7 @@ class TransferLinkService:
         rows: list[_Source] = []
         for tx in self.session.scalars(
             select(BankTransaction).where(
+                active_filter(self.session, "bank_transactions", BankTransaction.id),
                 BankTransaction.status == "completed",
                 BankTransaction.is_duplicate.is_(False),
                 BankTransaction.currency == ASSET_EUR,
@@ -284,13 +331,17 @@ class TransferLinkService:
         ).all():
             rows.append(_load_source(self.session, "bank", tx.id))
         for mov in self.session.scalars(
-            select(CashMovement).where(CashMovement.direction == side)
+            select(CashMovement).where(
+                active_filter(self.session, "cash_movements", CashMovement.id),
+                CashMovement.direction == side,
+            )
         ).all():
             rows.append(_load_source(self.session, "cash", mov.id))
         for tx in self.session.scalars(
             select(BlockchainTransaction)
             .join(Wallet, BlockchainTransaction.wallet_id == Wallet.id)
             .where(
+                active_filter(self.session, "blockchain_transactions", BlockchainTransaction.id),
                 BlockchainTransaction.confirmation_status == "confirmed",
                 BlockchainTransaction.reorged_at.is_(None),
                 BlockchainTransaction.direction == side,
@@ -586,12 +637,18 @@ class TransferLinkService:
 
     def get_link(self, link_id: int) -> dict[str, Any]:
         """Un enlace con sus movimientos, nota, beneficio y estado; sin llamadas a la red."""
+        if is_blocked(self.session, "transfer_links", link_id):
+            raise NotFoundError("Enlace de transferencia no encontrado")
         return _link_dict(self.session, self._required_link(link_id))
 
     def list_links(self, filters: TransferLinkFilter | None = None) -> list[dict[str, Any]]:
         """Enlaces activos (o también inactivos) filtrados; sin llamadas a la red."""
         flt = filters or TransferLinkFilter()
-        query = select(TransferLink)
+        if flt.date_from is not None and flt.date_to is not None and flt.date_from > flt.date_to:
+            raise DomainError("El rango de fechas está invertido", code="FILTRO_NO_VALIDO")
+        query = select(TransferLink).where(
+            active_filter(self.session, "transfer_links", TransferLink.id)
+        )
         if not flt.include_inactive:
             query = query.where(TransferLink.is_active.is_(True))
         if flt.date_from is not None:
@@ -601,3 +658,6 @@ class TransferLinkService:
         links = self.session.scalars(query.order_by(TransferLink.link_date, TransferLink.id)).all()
         rows = [_link_dict(self.session, link) for link in links]
         return rows
+
+
+__all__ = ["TransferLinkService", "check_notes", "desactivar_enlaces_por_purga"]

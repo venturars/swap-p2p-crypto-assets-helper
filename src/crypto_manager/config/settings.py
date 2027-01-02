@@ -12,7 +12,7 @@ from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from crypto_manager.config.constants import DISPLAY_TZ
-from crypto_manager.config.plan_lifecycle import project_root
+from crypto_manager.config.paths import project_root
 from crypto_manager.models.types import as_utc
 
 
@@ -29,8 +29,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/app.db"
     documents_dir: Path = Path("./private_documents")
     backup_dir: Path = Path("./backups")
+    backup_encryption_key: str = ""
     rpc_max_block_range: int = 10000
-    sync_on_startup: bool = True
     log_level: str = "INFO"
     display_timezone: str = DISPLAY_TZ
     allowed_document_extensions: str = ".pdf,.jpg,.jpeg,.png,.csv,.xlsx,.txt"

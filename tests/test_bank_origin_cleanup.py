@@ -35,7 +35,7 @@ from crypto_manager.ui.theme import CSS
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIA = "e7c4b2a9d310"
-HEAD = "d8f3a6c2e917"
+HEAD = "a7e1c3d9b502"
 RETIRADAS = {"provider", "provider_tx_id", "source_file", "source_format"}
 INDICE_RETIRADO = "uq_bank_transactions_account_provider_tx"
 PDF = b"%PDF-1.4\n%%EOF\n"
@@ -322,7 +322,7 @@ def test_ficha_en_cuadricula_sin_origen_ni_proveedor() -> None:
         "Operación vinculada",
     ]
     assert "cm-detail-amount" in detail
-    assert "-3.76 EUR" in detail
+    assert "-3,76 EUR" in detail
     for retirado in ("Proveedor", "Identificador proveedor", "Origen"):
         assert retirado not in detail, retirado
     assert "&lt;b&gt;Ejemplo&lt;/b&gt;" in detail
@@ -388,7 +388,7 @@ def test_lista_sin_columnas_de_origen_ni_adjuntos() -> None:
         "Descripción",
     ]
     assert "Origen" not in tabla and "Adjuntos" not in tabla
-    assert "2026-06-01" in tabla and "entrada" in tabla and "10.00" in tabla
+    assert "2026-06-01" in tabla and "entrada" in tabla and "10,00" in tabla
 
 
 # --- Explorador ---
@@ -492,8 +492,8 @@ def test_sincronizacion_repetida_no_duplica_tras_retirar_origen(
         "creditor": {"name": "Carlos"},
         "remittance_information": [],
     }
-    fp_1 = _fingerprint("enable_banking", "acc-1", payload_1, 0)
-    fp_2 = _fingerprint("enable_banking", "acc-1", payload_2, 1)
+    fp_1 = _fingerprint("enable_banking", 1, payload_1)
+    fp_2 = _fingerprint("enable_banking", 1, payload_2)
     _sembrar_previa(settings)
     eng = _engine(settings)
     try:

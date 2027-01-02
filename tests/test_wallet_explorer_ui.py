@@ -897,7 +897,7 @@ def test_navegar_durante_la_ejecucion_pinta_el_estado_lanzado(
     assert "Beta" in _textos(widget) and "Alfa" not in _textos(widget), (
         "el refresco carga la cartera actualmente seleccionada"
     )
-    assert "Valor total en EUR: 4 EUR" in _textos(widget), "el resumen refrescado es el de Beta"
+    assert "Valor total en EUR: 4,00 EUR" in _textos(widget), "el resumen refrescado es el de Beta"
     assert set(hilos) == {threading.main_thread().name}, (
         "ningún widget cambia fuera del hilo principal"
     )
@@ -982,7 +982,9 @@ def test_copia_sin_portapapeles_muestra_error(
     session.close()
 
     def _sin_herramienta(_texto: str) -> None:
-        raise RuntimeError("No hay una herramienta de portapapeles disponible en este sistema.")
+        raise clipboard.ClipboardError(
+            "No hay una herramienta de portapapeles disponible en este sistema."
+        )
 
     monkeypatch.setattr(wallet_explorer, "copy_text", _sin_herramienta)
     widget = _abrir(settings)
@@ -1067,6 +1069,47 @@ def test_fecha_no_valida_no_cambia_la_lista(session: Session, settings: Settings
     assert ROW_SELECTED_CLASS in _filas(widget)[0]._dom_classes, "CB-04: la selección no cambia"
 
 
+def test_filtro_de_importe_acepta_coma_y_decimales_largos(
+    session: Session, settings: Settings
+) -> None:
+    """Escenario 6 y RF-05: la coma decimal se normaliza y el filtro admite hasta 64 decimales,
+    con igualdad numérica; un separador de millar mal formado sigue rechazándose (CB-04)."""
+    datos = _datos(session)
+    a = session.get(Wallet, datos["a"])
+    _tx(
+        session,
+        a,
+        code="USDC_BASE",
+        direction="incoming",
+        amount="0.000000000000000001",
+        frm=EXTERNAL,
+        to=WALLET_A,
+        day=5,
+    )
+    session.commit()
+    session.close()
+    widget = _abrir(settings)
+    assert len(_filas(widget)) == 5
+
+    _ctl(widget, widgets.Text, "Importe").value = "0,000000000000000001"
+    _ctl(widget, widgets.Button, "Aplicar filtros").click()
+
+    assert len(_filas(widget)) == 1, "coma normalizada e igualdad numérica, sin error de escala"
+    assert "0,000000000000000001" in _texto_lista(widget)
+
+    # Escala de la columna ExactDecimal(64): 64 decimales se aceptan aunque no iguale ninguna fila.
+    _ctl(widget, widgets.Text, "Importe").value = "0." + "0" * 63 + "1"
+    _ctl(widget, widgets.Button, "Aplicar filtros").click()
+    assert "Importe no válido" not in _textos(widget)
+    assert len(_filas(widget)) == 0
+
+    # CB-04: texto con separadores mezclados sigue rechazándose y la lista no cambia.
+    _ctl(widget, widgets.Text, "Importe").value = "1.234,567,89"
+    _ctl(widget, widgets.Button, "Aplicar filtros").click()
+    assert "Importe no válido" in _textos(widget)
+    assert len(_filas(widget)) == 0, "CB-04: la lista anterior no cambia"
+
+
 def test_limpiar_restaura_la_lista_completa(session: Session, settings: Settings) -> None:
     """Los filtros se limpian y la lista vuelve a mostrar todas las transacciones."""
     _datos(session)
@@ -1112,7 +1155,8 @@ def test_error_se_muestra_saneado(
     assert "Error al cargar la cartera" in texto
     assert "clave-secreta-123" not in texto
     assert WALLET_A not in texto
-    assert CORTA_A in texto
+    assert CORTA_A not in texto
+    assert "No se pudo completar la acción" in texto
 
 
 def test_render_error_acepta_la_accion_pedida() -> None:
@@ -1120,6 +1164,16 @@ def test_render_error_acepta_la_accion_pedida() -> None:
 
     assert "Error al aplicar el filtro" in texto
     assert "clave-456" not in texto
+
+
+def test_render_error_enmascara_url_de_rpc_con_clave() -> None:
+    """Un HTTPError con la URL completa del RPC no filtra la clave al banner."""
+    url = "https://base.gateway.tenderly.co/secreto-rpc-123"
+    texto = render_error(RuntimeError(f"403 Client Error: Forbidden ({url})"), "sincronizar")
+
+    assert url not in texto
+    assert "secreto-rpc-123" not in texto
+    assert "No se pudo completar la acción" in texto
 
 
 def test_render_escapa_valores_de_la_base(session: Session, settings: Settings) -> None:
@@ -1188,9 +1242,9 @@ def test_saldo_negativo_se_muestra_en_cero_con_aviso(session: Session, settings:
     texto = render_wallet_summary(resumen)
 
     assert "Historial incompleto" in texto
-    assert "-0.000020" not in texto
+    assert "-0,000020" not in texto
     assert "<td>0</td>" in texto
-    assert "<td>0 EUR</td>" in texto
+    assert "<td>0,00 EUR</td>" in texto
 
 
 def test_build_wallet_explorer_sin_carteras(settings: Settings) -> None:
@@ -1236,7 +1290,7 @@ def test_build_wallet_explorer_cambia_de_cartera(session: Session, settings: Set
 
     texto = _textos(widget)
     assert "Beta" in texto
-    assert "Valor total en EUR: 8 EUR" in texto
+    assert "Valor total en EUR: 8,00 EUR" in texto
 
 
 def test_ui_no_importa_modelos_ni_web3() -> None:

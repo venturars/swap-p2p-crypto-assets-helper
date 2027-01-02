@@ -12,7 +12,7 @@ from pathlib import Path
 
 import requests
 
-from crypto_manager.config.plan_lifecycle import project_root
+from crypto_manager.config.paths import project_root
 from crypto_manager.config.settings import Settings, get_settings
 
 _ENV_FILE = ".env"

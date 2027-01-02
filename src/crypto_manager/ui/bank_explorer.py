@@ -18,12 +18,13 @@ from typing import Any
 import ipywidgets as widgets
 from sqlalchemy.orm import Session
 
-from crypto_manager.config.logging import redact_text
 from crypto_manager.config.settings import Settings, get_settings
 from crypto_manager.database.session import ensure_schema
 from crypto_manager.operations.errors import DomainError
 from crypto_manager.operations.schemas import BankTransactionFilter
 from crypto_manager.operations.service import AccountingService, BankSyncService
+from crypto_manager.ui.errors import error_message, mask_urls
+from crypto_manager.ui.formatting import format_number, format_sync_counters
 from crypto_manager.ui.theme import (
     JOIN_ACTIVE_CLASS,
     JOIN_CLASS,
@@ -35,6 +36,7 @@ from crypto_manager.ui.theme import (
     style_tag,
     table_html,
 )
+from crypto_manager.ui.threads import main_thread_dispatcher
 
 _SORT_OPTIONS = [("Fecha", "date"), ("Importe", "amount"), ("Contraparte", "counterparty")]
 _DIRECTION_OPTIONS = [
@@ -59,9 +61,9 @@ def _esc(value: Any) -> str:
     return html.escape("" if value is None else str(value))
 
 
-def _num(value: Decimal | int) -> str:
-    """Muestra un importe tal cual está en la base, sin redondear ni estimar."""
-    return format(Decimal(value), "f")
+def _num(value: Decimal | int | None) -> str:
+    """Importe en formato español: punto de millar y coma decimal; «sin valor» si falta."""
+    return "sin valor" if value is None else format_number(value)
 
 
 def _dash(value: Any) -> str:
@@ -74,8 +76,9 @@ def _row(cells: list[Any]) -> str:
 
 
 def _error_text(exc_or_text: Any) -> str:
-    """Texto de error saneado, sin credenciales ni secretos."""
-    return redact_text(str(exc_or_text))
+    """Texto de error saneado, sin URLs, credenciales ni secretos."""
+    text = error_message(exc_or_text) if isinstance(exc_or_text, Exception) else str(exc_or_text)
+    return mask_urls(text)
 
 
 def _parse_date(text: str, field: str) -> date | None:
@@ -281,7 +284,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         for index in range(first, last):
             numero = widgets.Button(
                 description=str(index + 1),
-                tooltip=f"Página {index + 1}",
+                tooltip=f"Página {format_number(index + 1)}",
                 layout=widgets.Layout(width="auto"),
             )
             if index == current:
@@ -391,26 +394,36 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         if previous is not None:
             previous.close()
 
-    def _finish_local(callback: Any, timeout: float) -> None:
+    def _finish_local(callback: Any, timeout: float, en_principal: Any) -> None:
         """Espera el retorno en segundo plano y completa la autorización con el ``code``.
 
-        Solo asigna textos y llama a ``_refresh_all``. Un error del banco o el vencimiento del
-        plazo no crean sesión; el titular puede volver a iniciar la autorización.
+        Los widgets y ``_refresh_all`` se despachan al hilo principal del kernel. Un error del
+        banco o el vencimiento del plazo no crean sesión; el titular puede volver a iniciarla.
         """
+
+        def _publicar(contenido: str) -> None:
+            def orden() -> None:
+                ais_view.value = contenido
+                _refresh_all()
+
+            en_principal(orden)
+
         try:
             code = callback.wait_code(timeout)
             with _service() as service:
                 result = service.complete_and_sync(code)
-            ais_view.value = status_banner(
-                f"Autorización completada y sincronizada: {result['sync']}", "ok"
+            _publicar(
+                status_banner(
+                    f"Autorización completada y sincronizada: {format_sync_counters(result['sync'])}",
+                    "ok",
+                )
             )
         except Exception as exc:
-            ais_view.value = render_error(exc, "completar la autorización AIS")
+            _publicar(render_error(exc, "completar la autorización AIS"))
         finally:
             callback.close()
             if state.get("callback") is callback:
                 state["callback"] = None
-        _refresh_all()
 
     def _on_ais_auth(_button: widgets.Button) -> None:
         _close_callback()
@@ -423,6 +436,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             return
         callback = result["callback"]
         state["callback"] = callback
+        en_principal = main_thread_dispatcher()
         ais_view.value = (
             status_banner(
                 "El navegador mostrará un aviso de certificado autofirmado la primera vez: "
@@ -437,7 +451,7 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
         )
         threading.Thread(
             target=_finish_local,
-            args=(callback, result["timeout_seconds"]),
+            args=(callback, result["timeout_seconds"], en_principal),
             name="bank-local-callback",
             daemon=True,
         ).start()
@@ -451,7 +465,9 @@ def build_bank_explorer(settings: Settings | None = None) -> widgets.VBox:
             ais_view.value = render_error(exc, "sincronizar por AIS")
             _load_sync_info()
             return
-        ais_view.value = status_banner(f"Sincronización AIS: {result['sync']}", "ok")
+        ais_view.value = status_banner(
+            f"Sincronización AIS: {format_sync_counters(result['sync'])}", "ok"
+        )
         _refresh_all()
 
     def _on_ais_disconnect(_button: widgets.Button) -> None:

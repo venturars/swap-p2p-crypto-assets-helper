@@ -15,7 +15,6 @@ from crypto_manager.models import ExchangeRate
 from crypto_manager.models.types import utcnow
 from crypto_manager.operations.errors import DomainError, ExternalError
 
-_AMOUNT_QUANT = Decimal("0.000001")
 RATE_QUANT = Decimal("0.0001")
 
 
@@ -30,33 +29,6 @@ def resolve_commission_pct(override: Decimal | None, settings: Settings) -> Deci
     if not (Decimal(0) <= pct < Decimal(1)):
         raise DomainError("La comisión debe estar en [0, 1)")
     return pct
-
-
-def quote_commission(
-    eur_amount: Decimal,
-    rate_eur_usd: Decimal,
-    commission_pct: Decimal | None = None,
-    *,
-    settings: Settings | None = None,
-) -> dict[str, Decimal]:
-    """Calcula bruto, comisión y neto en unidades del activo (Decimal exacto).
-
-    `rate_eur_usd` es el contravalor en USD (o USDC 1:1) de 1 EUR.
-    """
-    from crypto_manager.config import get_settings
-
-    cfg = settings or get_settings()
-    if eur_amount <= 0 or rate_eur_usd <= 0:
-        raise DomainError("El importe y el tipo de cambio deben ser positivos")
-    pct = resolve_commission_pct(commission_pct, cfg)
-    gross = (eur_amount * rate_eur_usd).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP)
-    fee = (gross * pct).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP)
-    return {
-        "gross_asset": gross,
-        "commission_asset": fee,
-        "net_asset": gross - fee,
-        "commission_pct": pct,
-    }
 
 
 MANUAL_SOURCE = "manual"
@@ -166,7 +138,7 @@ class FrankfurterFxClient:
             payload = response.json()
             rate = round_rate(Decimal(str(payload["rate"])))
             resolved_date = date.fromisoformat(payload["date"])
-        except (requests.RequestException, KeyError, ValueError) as exc:
+        except (requests.RequestException, KeyError, ValueError, ArithmeticError) as exc:
             raise ExternalError(
                 "No se pudo obtener el tipo de cambio de la fuente configurada; "
                 "introduce un tipo manual para esa fecha desde el cuaderno de carteras"

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
+import os
+import stat
 import zipfile
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -15,7 +18,14 @@ from openpyxl import load_workbook
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from crypto_manager.backup.service import DB_ARCNAME, DOCS_ARCNAME, MANIFEST_ARCNAME
+from crypto_manager.backup.service import (
+    DB_ARCNAME,
+    DOCS_ARCNAME,
+    HEADER_ARCNAME,
+    MANIFEST_ARCNAME,
+    PAYLOAD_ARCNAME,
+    read_plain_backup,
+)
 from crypto_manager.config.settings import Settings
 from crypto_manager.models import CashMovement, Document, Operation
 from crypto_manager.operations.schemas import CashMovementCreate, OperationCreate
@@ -194,7 +204,10 @@ def test_create_backup_genera_zip_con_bd_documentos_y_manifiesto(
     archive = services.backup.create_backup(label="prueba")
     assert archive.is_file()
     assert archive.parent == settings.backup_dir
-    with zipfile.ZipFile(archive) as zf:
+    with zipfile.ZipFile(archive) as outer:
+        assert set(outer.namelist()) == {HEADER_ARCNAME, PAYLOAD_ARCNAME}
+    inner = read_plain_backup(archive, settings.backup_encryption_key)
+    with zipfile.ZipFile(io.BytesIO(inner)) as zf:
         names = set(zf.namelist())
         assert DB_ARCNAME in names
         assert MANIFEST_ARCNAME in names
@@ -261,6 +274,54 @@ def test_restore_con_confirm_recupera_bd_y_documentos(
     assert len(session.scalars(select(Operation)).all()) == 1
 
 
+def test_restore_reaplica_permisos_restrictivos(
+    services: SimpleNamespace, settings: Settings, session: Session
+) -> None:
+    """RF-14 y escenario 14: extraído con umask generoso, la restauración repone 0600 y 0700."""
+    op, _, doc = _seed_data(services, session)
+    archive = services.backup.create_backup()
+    session.close()
+
+    antiguo_umask = os.umask(0o000)
+    try:
+        services.backup.restore_backup(archive, confirm=True)
+    finally:
+        os.umask(antiguo_umask)
+
+    db_path = settings.sqlite_path()
+    assert db_path is not None
+    assert stat.S_IMODE(db_path.stat().st_mode) == 0o600
+    doc_path = settings.documents_dir / doc.internal_filename
+    assert stat.S_IMODE(doc_path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(settings.documents_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE(settings.backup_dir.stat().st_mode) == 0o700
+    session.expire_all()
+    assert session.get(Operation, op.id) is not None
+    assert doc_path.read_bytes() == PDF_BYTES
+
+
+def test_restore_tolera_sistemas_sin_chmod(
+    services: SimpleNamespace,
+    settings: Settings,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CB-03: sin chmod POSIX la restauración continúa y mantiene el permiso del sistema."""
+    op, _, doc = _seed_data(services, session)
+    archive = services.backup.create_backup()
+    session.close()
+
+    def _sin_chmod(self: Path, mode: int, *, follow_symlinks: bool = True) -> None:
+        raise OSError("chmod no soportado")
+
+    monkeypatch.setattr(Path, "chmod", _sin_chmod)
+    services.backup.restore_backup(archive, confirm=True)
+
+    session.expire_all()
+    assert session.get(Operation, op.id) is not None
+    assert (settings.documents_dir / doc.internal_filename).is_file()
+
+
 def test_restore_rechaza_zip_manipulado_sin_destruir_datos(
     services: SimpleNamespace, settings: Settings, session: Session, tmp_path: Path
 ) -> None:
@@ -268,19 +329,40 @@ def test_restore_rechaza_zip_manipulado_sin_destruir_datos(
     archive = services.backup.create_backup()
     tampered = tmp_path / "manipulado.zip"
     member = f"{DOCS_ARCNAME}/{doc.internal_filename}"
-    with zipfile.ZipFile(archive) as src, zipfile.ZipFile(tampered, "w") as dst:
+    inner = read_plain_backup(archive, settings.backup_encryption_key)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(inner)) as src, zipfile.ZipFile(buffer, "w") as dst:
         for info in src.infolist():
             data = src.read(info.filename)
             if info.filename == member:
                 data = b"%PDF-1.4\ncambiado\n%%EOF\n"
             dst.writestr(info.filename, data)
+    tampered.write_bytes(buffer.getvalue())
 
     with pytest.raises(ValueError, match="Verificación fallida"):
-        services.backup.restore_backup(tampered, confirm=True)
+        services.backup.restore_backup(tampered, confirm=True, allow_plain=True)
     session.expire_all()
     assert session.get(Operation, op.id) is not None
     assert session.get(Document, doc.id) is not None
     assert (settings.documents_dir / doc.internal_filename).read_bytes() == PDF_BYTES
+
+
+def test_copia_sin_clave_falla_y_copia_antigua_sin_cifrar_exige_permiso(
+    services: SimpleNamespace, settings: Settings, session: Session, tmp_path: Path
+) -> None:
+    """Sin BACKUP_ENCRYPTION_KEY no se crea copia; una copia antigua sin cifrar no se restaura a ciegas."""
+    from crypto_manager.operations.errors import DomainError
+
+    _seed_data(services, session)
+    sin_clave = settings.model_copy(update={"backup_encryption_key": ""})
+    with pytest.raises(DomainError, match="BACKUP_ENCRYPTION_KEY"):
+        services.backup.__class__(sin_clave, session).create_backup()
+
+    archive = services.backup.create_backup()
+    plain = tmp_path / "antigua-sin-cifrar.zip"
+    plain.write_bytes(read_plain_backup(archive, settings.backup_encryption_key))
+    with pytest.raises(ValueError, match="Copia sin cifrar"):
+        services.backup.restore_backup(plain, confirm=True)
 
 
 def test_exportaciones_no_incluyen_contrapartes_onchain(

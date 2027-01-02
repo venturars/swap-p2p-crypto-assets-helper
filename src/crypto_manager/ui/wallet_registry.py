@@ -44,6 +44,7 @@ from crypto_manager.ui.theme import (
     style_tag,
     table_html,
 )
+from crypto_manager.ui.threads import main_thread_dispatcher
 
 COPIADO_TEXTO = "Copiado ✓"
 COPY_RESET_SECONDS = 2.0
@@ -51,7 +52,7 @@ REGISTERED_TITLE = "Carteras registradas"
 FORM_TITLE = "Datos de la cartera"
 PENDING_DEACTIVATION = (
     "Pulse «Confirmar baja» para dar de baja la cartera. "
-    "Sus datos quedan bloqueados por el plazo legal."
+    "Sus datos quedan bloqueados por el plazo prudencial de seis años."
 )
 _SELECT_HINT = "Los tokens se muestran solo de las redes seleccionadas."
 _SELECCIONAR = "Seleccionar"
@@ -246,9 +247,14 @@ def _schedule_copy_reset(boton: widgets.Button, original: str) -> threading.Time
     El temporizador es un hilo ``daemon``: no retiene el proceso al cerrar el cuaderno.
     """
 
+    en_principal = main_thread_dispatcher()
+
     def _restaurar() -> None:
-        if boton.description == COPIADO_TEXTO:
-            boton.description = original
+        def orden() -> None:
+            if boton.description == COPIADO_TEXTO:
+                boton.description = original
+
+        en_principal(orden)
 
     temporizador = threading.Timer(COPY_RESET_SECONDS, _restaurar)
     temporizador.daemon = True

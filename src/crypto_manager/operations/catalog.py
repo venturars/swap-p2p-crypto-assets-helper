@@ -110,13 +110,22 @@ def _contract_address(value: object) -> str:
     return Web3.to_checksum_address(clean)
 
 
+def _mask_rpc_url(value: str) -> str:
+    """Esquema y host sin ruta ni consulta, para no exponer la clave del nodo en auditoría ni listados."""
+    parts = urlsplit(str(value or ""))
+    if not parts.scheme or not parts.netloc:
+        return "—"
+    base = f"{parts.scheme}://{parts.netloc}"
+    return f"{base}/…" if parts.path or parts.query else base
+
+
 def _network_view(row: CatalogNetwork) -> dict[str, Any]:
-    """Campos del catálogo sin URL de RPC: solo el nombre de la variable."""
+    """Campos del catálogo con la URL del RPC enmascarada: nunca lleva la clave a `audit_log`."""
     return {
         "chain_id": row.chain_id,
         "name": row.name,
         "explorer_url": row.explorer_url,
-        "rpc_url": row.rpc_url,
+        "rpc_url": _mask_rpc_url(row.rpc_url),
         "sync_start_date": row.sync_start_date,
         "activo": row.activo,
     }
@@ -442,4 +451,5 @@ class CatalogService:
         try:
             self.session.flush()
         except sa_exc.IntegrityError:
+            self.session.rollback()
             raise ConflictError(message, code=code) from None

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from crypto_manager.banking.enable_banking import (
+    EnableBankingError,
     EnableBankingProvider,
     _fingerprint,
     build_jwt,
@@ -243,6 +244,59 @@ def test_get_transactions_asigna_signo_por_direccion(
     assert otro[0]["direction"] == "outgoing"
 
 
+def test_fingerprint_estable_si_entra_un_movimiento_nuevo(
+    rsa_key: tuple[Settings, RSA.RsaKey], session: Session
+) -> None:
+    """Una nueva transacción no desplaza la huella de las ya importadas (sin duplicados).
+
+    El reimportar con otra escritura del importe («1500.5» y «200.250») tampoco la cambia:
+    el canonizado mantiene la huella estable y los apuntes cuentan como duplicados.
+    """
+    cfg, _ = rsa_key
+    http = _http_with_session()
+    provider = EnableBankingProvider(cfg, session, http=http)
+    provider.complete_authorization("code-from-callback")
+
+    first = provider.sync_transactions(date(2026, 6, 1), date(2026, 6, 30))
+    assert first["inserted"] == 2
+    huellas = {r.fingerprint for r in session.scalars(select(BankTransaction)).all()}
+
+    nuevo = {
+        "entry_reference": "ref-nuevo",
+        "booking_date": "2026-06-12",
+        "transaction_amount": {"currency": "EUR", "amount": "12.34"},
+        "credit_debit_indicator": "CRDT",
+        "status": "BOOK",
+    }
+    anteriores = [
+        {
+            "entry_reference": "ref-1",
+            "booking_date": "2026-06-10",
+            "value_date": "2026-06-10",
+            "transaction_amount": {"currency": "EUR", "amount": "1500.5"},
+            "credit_debit_indicator": "CRDT",
+            "status": "BOOK",
+        },
+        {
+            "entry_reference": "ref-2",
+            "booking_date": "2026-06-11",
+            "value_date": "2026-06-11",
+            "transaction_amount": {"currency": "EUR", "amount": "200.250"},
+            "credit_debit_indicator": "DEBT",
+            "status": "BOOK",
+        },
+    ]
+    http.handlers[("GET", "/accounts/acc-1/transactions")] = lambda _body, params: FakeResponse(
+        {"transactions": [nuevo, *anteriores], "continuation_key": None}
+    )
+
+    second = provider.sync_transactions(date(2026, 6, 1), date(2026, 6, 30))
+    assert second["inserted"] == 1
+    assert second["duplicates"] == 2
+    assert huellas <= {r.fingerprint for r in session.scalars(select(BankTransaction)).all()}
+    assert len(session.scalars(select(BankTransaction)).all()) == 3
+
+
 def test_fingerprint_sigue_el_importe_bruto_de_la_api(
     rsa_key: tuple[Settings, RSA.RsaKey], session: Session
 ) -> None:
@@ -255,7 +309,7 @@ def test_fingerprint_sigue_el_importe_bruto_de_la_api(
 
     esperado = _fingerprint(
         "enable_banking",
-        "acc-1",
+        1,
         {
             "entry_reference": "ref-2",
             "booking_date": "2026-06-11",
@@ -266,12 +320,136 @@ def test_fingerprint_sigue_el_importe_bruto_de_la_api(
             "creditor": {"name": "Carlos"},
             "remittance_information": [],
         },
-        1,
     )
     fila = session.scalars(
         select(BankTransaction).where(BankTransaction.fingerprint == esperado)
     ).one()
     assert fila.amount_eur == Decimal("-200.25")
+
+
+def test_fingerprint_canoniza_la_escritura_del_importe() -> None:
+    # Escenario 1: «10.5» y «10.50» producen la misma huella.
+    base = {
+        "entry_reference": "ref-canon",
+        "booking_date": "2026-06-12",
+        "value_date": None,
+        "transaction_amount": {"currency": "EUR", "amount": "10.5"},
+        "credit_debit_indicator": "CRDT",
+    }
+    variante = {**base, "transaction_amount": {"currency": "EUR", "amount": "10.50"}}
+    assert _fingerprint("enable_banking", 1, base) == _fingerprint("enable_banking", 1, variante)
+
+
+def test_sync_duplica_el_apunte_con_importe_equivalente(
+    rsa_key: tuple[Settings, RSA.RsaKey], session: Session
+) -> None:
+    # Escenario 1: el segundo apunte con importe equivalente se cuenta como duplicado.
+    cfg, _ = rsa_key
+    http = _http_with_session()
+    provider = EnableBankingProvider(cfg, session, http=http)
+    provider.complete_authorization("code-from-callback")
+    apuntes = [
+        {
+            "entry_reference": "ref-canon",
+            "booking_date": "2026-06-12",
+            "transaction_amount": {"currency": "EUR", "amount": importe},
+            "credit_debit_indicator": "CRDT",
+            "status": "BOOK",
+        }
+        for importe in ("10.5", "10.50")
+    ]
+    http.handlers[("GET", "/accounts/acc-1/transactions")] = {
+        "transactions": apuntes,
+        "continuation_key": None,
+    }
+
+    resultado = provider.sync_transactions(date(2026, 6, 1), date(2026, 6, 30))
+    assert resultado["inserted"] == 1
+    assert resultado["duplicates"] == 1
+    assert len(session.scalars(select(BankTransaction)).all()) == 1
+
+
+def test_fingerprint_sin_identificador_usa_concepto_y_contraparte() -> None:
+    # Escenario 2: sin entry_reference la clave añade concepto y contraparte.
+    base = {
+        "booking_date": "2026-06-12",
+        "transaction_amount": {"currency": "EUR", "amount": "10.00"},
+        "credit_debit_indicator": "CRDT",
+        "debtor": {"name": "Ana"},
+        "remittance_information": ["Café"],
+    }
+    otro_concepto = {**base, "remittance_information": ["Libro"]}
+    otra_contraparte = {**base, "debtor": {"name": "Bruno"}}
+    misma = _fingerprint("enable_banking", 1, dict(base))
+    assert _fingerprint("enable_banking", 1, otro_concepto) != misma
+    assert _fingerprint("enable_banking", 1, otra_contraparte) != misma
+    assert _fingerprint("enable_banking", 1, dict(base)) == misma
+
+
+def test_sync_apuntes_sin_identificador_ni_datos_cuentan_como_duplicado(
+    rsa_key: tuple[Settings, RSA.RsaKey], session: Session
+) -> None:
+    # CB-01: sin referencia, concepto ni contraparte la huella se decide por los demás campos.
+    cfg, _ = rsa_key
+    http = _http_with_session()
+    provider = EnableBankingProvider(cfg, session, http=http)
+    provider.complete_authorization("code-from-callback")
+    apunte = {
+        "booking_date": "2026-06-12",
+        "transaction_amount": {"currency": "EUR", "amount": "7.00"},
+        "credit_debit_indicator": "CRDT",
+        "status": "BOOK",
+    }
+    http.handlers[("GET", "/accounts/acc-1/transactions")] = {
+        "transactions": [apunte, dict(apunte)],
+        "continuation_key": None,
+    }
+
+    resultado = provider.sync_transactions(date(2026, 6, 1), date(2026, 6, 30))
+    assert resultado["inserted"] == 1
+    assert resultado["duplicates"] == 1
+    assert len(session.scalars(select(BankTransaction)).all()) == 1
+
+
+def test_divisa_o_fecha_invalidas_fallan_sin_importar(
+    rsa_key: tuple[Settings, RSA.RsaKey], session: Session
+) -> None:
+    # RF-03 y escenario 4: un apunte en USD o sin fecha de apunte aborta la sincronización.
+    cfg, _ = rsa_key
+    http = _http_with_session()
+    provider = EnableBankingProvider(cfg, session, http=http)
+    provider.complete_authorization("code-from-callback")
+
+    http.handlers[("GET", "/accounts/acc-1/transactions")] = {
+        "transactions": [
+            {
+                "entry_reference": "ref-usd",
+                "booking_date": "2026-06-12",
+                "transaction_amount": {"currency": "USD", "amount": "10.00"},
+                "credit_debit_indicator": "CRDT",
+                "status": "BOOK",
+            }
+        ],
+        "continuation_key": None,
+    }
+    with pytest.raises(EnableBankingError, match="divisa distinta de EUR"):
+        provider.sync_transactions(date(2026, 6, 1), date(2026, 6, 30))
+    assert session.scalars(select(BankTransaction)).all() == []
+
+    http.handlers[("GET", "/accounts/acc-1/transactions")] = {
+        "transactions": [
+            {
+                "entry_reference": "ref-sin-fecha",
+                "transaction_amount": {"currency": "EUR", "amount": "10.00"},
+                "credit_debit_indicator": "CRDT",
+                "status": "BOOK",
+            }
+        ],
+        "continuation_key": None,
+    }
+    with pytest.raises(EnableBankingError, match="Fecha no válida"):
+        provider.sync_transactions(date(2026, 6, 1), date(2026, 6, 30))
+    assert session.scalars(select(BankTransaction)).all() == []
 
 
 def test_sync_transactions_idempotente_y_auditable(

@@ -1,4 +1,4 @@
-"""Interfaz fiscal; sin reglas inventadas hasta verificar fuentes en Fase 5.
+"""Interfaz fiscal; sin reglas inventadas hasta verificar fuentes.
 
 Los criterios de clasificación, lotes, coste de adquisición, comisiones y tipos
 de cambio se implementarán únicamente tras contrastar la normativa aplicable
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 
 class TaxEngine:
-    """Motor fiscal (Fase 5).
+    """Motor fiscal (pendiente).
 
     Política por defecto (`TAX_REPURCHASE_RULE=allow_loss`): las ventas a
     pérdidas de criptoactivos computan la pérdida en el ejercicio de la entrega
@@ -24,7 +24,7 @@ class TaxEngine:
     diferir la pérdida si se configura.
     """
 
-    """Punto de entrada de fiscalidad; no implementado en Fase 1."""
+    """Punto de entrada de fiscalidad; pendiente de implementación."""
 
     def __init__(self, session: Session) -> None:
         self.session = session

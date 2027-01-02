@@ -14,11 +14,8 @@ import requests
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from crypto_manager.accounting.fx import (
-    FrankfurterFxClient,
-    quote_commission,
-    resolve_commission_pct,
-)
+from crypto_manager.accounting.fx import FrankfurterFxClient, resolve_commission_pct
+from crypto_manager.accounting.prices import quote_change
 from crypto_manager.config.settings import Settings
 from crypto_manager.documents.service import DocumentService, _sanitize_filename
 from crypto_manager.models.types import UTCDateTime, dumps_json, json_serializer
@@ -380,10 +377,10 @@ def test_fx_rechaza_comision_rango_importe_y_tipo_no_positivo(
         resolve_commission_pct(Decimal("1"), settings)
     with pytest.raises(DomainError, match=r"\[0, 1\)"):
         resolve_commission_pct(Decimal("-0.01"), settings)
-    with pytest.raises(DomainError, match="deben ser positivos"):
-        quote_commission(Decimal("0"), Decimal("1.15"), settings=settings)
-    with pytest.raises(DomainError, match="deben ser positivos"):
-        quote_commission(Decimal("100.00"), Decimal("0"), settings=settings)
+    with pytest.raises(DomainError, match="decimal positivo"):
+        quote_change(Decimal("0"), "EUR", "USD", settings=settings)
+    with pytest.raises(DomainError, match=r"\[0, 1\)"):
+        quote_change(Decimal("100.00"), "EUR", "USD", Decimal("1"), settings=settings)
 
     cliente = FrankfurterFxClient(
         settings,

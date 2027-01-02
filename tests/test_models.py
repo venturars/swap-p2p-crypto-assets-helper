@@ -54,6 +54,7 @@ EXPECTED_TABLES = {
     "import_batches",
     "transfer_links",
     "transfer_link_legs",
+    "retention_blocks",
 }
 
 ABSTRACT_METHODS = {
@@ -67,10 +68,10 @@ ABSTRACT_METHODS = {
 }
 
 
-def test_metadatos_tienen_23_tablas_con_fk_indices_y_unicidades() -> None:
+def test_metadatos_tienen_24_tablas_con_fk_indices_y_unicidades() -> None:
     tables = Base.metadata.tables
     assert set(tables) == EXPECTED_TABLES
-    assert len(tables) == 23
+    assert len(tables) == 24
 
     foreign_keys = [
         fk for table in tables.values() for col in table.columns for fk in col.foreign_keys
@@ -191,6 +192,34 @@ def test_decimal_exacto_tras_leer_de_sqlite(session: Session) -> None:
     assert isinstance(loaded.eur_amount, Decimal)
     assert loaded.eur_amount == Decimal("1234.56")
     assert loaded.crypto_amount == Decimal("1000.123456")
+
+
+def test_ExactDecimal_rechaza_texto_no_canonico_y_check_lo_impone(
+    session: Session,
+) -> None:
+    """El tipo y el CHECK de base impiden valores corruptos en columnas de cantidad exacta."""
+    type_dec = ExactDecimal()
+    for malo in ("-1", "+1", ".5", "1e-18", "abc", "1.2.3", "1" * 65):
+        with pytest.raises(ValueError):
+            type_dec.process_bind_param(malo, None)
+    assert type_dec.process_bind_param("0.000000000000000001", None) == "0.000000000000000001"
+
+    _, _, wallet = _seed_wallet_and_token(session)
+    session.commit()
+    for malo in ("abc", "1e-18", "-1", ".5"):
+        with pytest.raises(IntegrityError):
+            session.execute(
+                text(
+                    "INSERT INTO blockchain_transactions"
+                    " (chain_id, tx_hash, log_index, block_number, block_timestamp,"
+                    " token_id, asset_id, wallet_id, direction, amount, created_at, updated_at)"
+                    " VALUES (8453, :hash, 0, 1, '2026-01-01T00:00:00.000000Z', 1, 1, :wallet,"
+                    " 'incoming', :amount, '2026-01-01T00:00:00.000000Z',"
+                    " '2026-01-01T00:00:00.000000Z')"
+                ),
+                {"hash": "0x" + "a" * 64, "wallet": wallet.id, "amount": malo},
+            )
+        session.rollback()
 
 
 def _seed_wallet_and_token(session: Session) -> tuple[Asset, Token, Wallet]:

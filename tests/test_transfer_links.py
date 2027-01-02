@@ -677,6 +677,8 @@ def test_listado_filtra_fecha_y_bajas_sin_estado_pendiente(
     assert [row["id"] for row in por_fecha] == [usdc["id"]]
     assert por_fecha[0]["profit_eur"] == Decimal("0.74")
     assert "only_pending" not in TransferLinkFilter.model_fields
+    with pytest.raises(DomainError, match="invertido"):
+        servicio.list_links(TransferLinkFilter(date_from=JUNIO_12, date_to=JUNIO_10))
 
 
 def test_candidatos_solo_eur_y_stablecoins_sin_mirar_el_tipo(

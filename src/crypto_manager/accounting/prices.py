@@ -16,8 +16,14 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import requests
+from sqlalchemy.orm import Session
 
-from crypto_manager.accounting.fx import FrankfurterFxClient, resolve_commission_pct, round_rate
+from crypto_manager.accounting.fx import (
+    MANUAL_SOURCE,
+    FrankfurterFxClient,
+    resolve_commission_pct,
+    round_rate,
+)
 from crypto_manager.config.constants import ASSET_EUR
 from crypto_manager.config.settings import Settings
 from crypto_manager.operations.errors import DomainError, ExternalError
@@ -73,20 +79,23 @@ def asset_eur_quote(
     settings: Settings,
     fx: FrankfurterFxClient | None = None,
     coingecko: CoinGeckoPriceClient | None = None,
+    session: Session | None = None,
 ) -> tuple[Decimal, str | None]:
     """Valor en EUR de una unidad del activo y la fuente de donde sale la cotización.
 
     EUR vale por sí mismo y su fuente es `None`; USD y las stablecoins USD configuradas usan el
-    tipo EUR/USD del cliente Frankfurter sin `Session` (sin cachear en `exchange_rates`) y valen
-    `SOURCE_FX`; el resto de símbolos se valora en EUR con su precio de CoinGecko y vale
-    `SOURCE_COINGECKO`. Reglas de error: símbolo sin mapeo, `DomainError` con
-    código `ACTIVO_SIN_PRECIO`; fallo de red o cotización no usable, `ExternalError`.
+    tipo EUR/USD del cliente Frankfurter (sin cachear en `exchange_rates`, salvo la lectura de
+    tipos manuales con `FX_RATE_SOURCE=manual` cuando se pasa `session`) y valen `SOURCE_FX`;
+    el resto de símbolos se valora en EUR con su precio de CoinGecko y vale `SOURCE_COINGECKO`.
+    Reglas de error: símbolo sin mapeo, `DomainError` con código `ACTIVO_SIN_PRECIO`; fallo de
+    red o cotización no usable, `ExternalError`.
     """
     code = symbol.strip().upper()
     if code == ASSET_EUR:
         return Decimal(1), None
     if code == "USD" or code in settings.stablecoin_symbols():
-        client = fx or FrankfurterFxClient(settings)
+        read_session = session if settings.fx_rate_source == MANUAL_SOURCE else None
+        client = fx or FrankfurterFxClient(settings, read_session)
         rate = round_rate(Decimal(str(client.get_rate()["rate"])))
         return Decimal(1) / rate, SOURCE_FX
     client = coingecko or CoinGeckoPriceClient(settings)
@@ -99,12 +108,15 @@ def asset_price_eur(
     settings: Settings,
     fx: FrankfurterFxClient | None = None,
     coingecko: CoinGeckoPriceClient | None = None,
+    session: Session | None = None,
 ) -> Decimal:
-    """Valor en EUR de una unidad del activo, siempre leído de la API.
+    """Valor en EUR de una unidad del activo, siempre leído de la API o del tipo manual.
 
     Delega en `asset_eur_quote` y descarta la fuente: conserva firma y retorno `Decimal`.
     """
-    price, _ = asset_eur_quote(symbol, settings=settings, fx=fx, coingecko=coingecko)
+    price, _ = asset_eur_quote(
+        symbol, settings=settings, fx=fx, coingecko=coingecko, session=session
+    )
     return price
 
 
@@ -117,6 +129,7 @@ def quote_change(
     settings: Settings,
     fx: FrankfurterFxClient | None = None,
     coingecko: CoinGeckoPriceClient | None = None,
+    session: Session | None = None,
 ) -> dict[str, Any]:
     """Cambio orientativo: la comisión se descuenta en euros antes de convertir la salida.
 
@@ -142,8 +155,12 @@ def quote_change(
     pct = resolve_commission_pct(commission_pct, settings)
     origin = from_symbol.strip().upper()
     target = to_symbol.strip().upper()
-    price_from, from_source = asset_eur_quote(origin, settings=settings, fx=fx, coingecko=coingecko)
-    price_to, to_source = asset_eur_quote(target, settings=settings, fx=fx, coingecko=coingecko)
+    price_from, from_source = asset_eur_quote(
+        origin, settings=settings, fx=fx, coingecko=coingecko, session=session
+    )
+    price_to, to_source = asset_eur_quote(
+        target, settings=settings, fx=fx, coingecko=coingecko, session=session
+    )
     if price_to <= 0:
         raise ExternalError("La API de precios devolvió un destino sin valor EUR positivo")
     rate = price_from / price_to
